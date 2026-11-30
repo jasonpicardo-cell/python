@@ -1772,7 +1772,7 @@ def test_scalping_tab():
         const r248 = el.h.split('<tr class=').find(x => x.includes('data-k="24800"')) || '', snapTip = /data-f="1" title="chain snapshot, not live ticks · /.test(r248);
         console.log(JSON.stringify({ depth, order, order2, ceBuyers: /class="up">3.00× B/.test(row(25000).split('data-k')[0]), peSellers: /class="up">0.33× S/.test(row(25000)), ceSellers: /class="dn">0.33× S/.test(row(25100)), peBuyers: /class="dn">3.00× B/.test(row(25100)), no50: !order.some(k => k % 100), bankOk: !!bank && bank.rows.length === 11, noHeads: !/<th/.test(h), 
           atm: /atm/.test(row(25000)), blank: row(24900).includes('<td>–</td>'), fallback: /class="up">2.00× B/.test(row(24800)), none, names: (SYM = 'NIFTY', scGridNames().length),
-          fresh, snapTip, kq: row(25000).includes('<td title="90,000">90k</td><td title="30,000">30k</td>'), layout: /× B[^]*?<\\/td><td class="rg ce" style="--p:75%"[^>]*>50\\.0–150 <b class="">75%<\\/b><\\/td><td class="oi"><\\/td><td class="gk">–<\\/td><td class="sp">–<\\/td><td class="k" data-k="25000"[^]*?<\\/td><td class="sp">–<\\/td><td class="gk">–<\\/td><td class="oi"><\\/td><td class="rg">–<\\/td><td title="30,000">30k<\\/td>/.test(row(25000)) }));""")
+          fresh, snapTip, kq: row(25000).includes('<td>90,000</td><td>30,000</td>'), layout: /× B[^]*?<\\/td><td class="rg ce" style="--p:75%"[^>]*>50\\.0–150 <b class="">75%<\\/b><\\/td><td class="oi"><\\/td><td class="gk">–<\\/td><td class="sp">–<\\/td><td class="k" data-k="25000"[^]*?<\\/td><td class="sp">–<\\/td><td class="gk">–<\\/td><td class="oi"><\\/td><td class="rg">–<\\/td><td>30,000<\\/td>/.test(row(25000)) }));""")
         r4 = _sp.run(["node", "-e", js4], capture_output=True, text=True, timeout=20)
         o4 = json.loads(r4.stdout or "null") or {"err": r4.stderr[-600:]}
         assert "order" in o4, o4
@@ -1933,7 +1933,7 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 940], [5, 941], [6
           ce: _bfCell(3000, 1000, false, 1.5), pe: _bfCell(1000, 3000, true, -0.7), none: _bfCell(3000, 1000, false, null),
           agg: [_bfAgg([0.5, 0.3]), _bfAgg([0.1, -0.2]), _bfAgg([null]), _bfAgg([-0.5, -0.3], { w: 0.2 }), _bfAgg([-0.5, -0.3], { w: -0.05 }), _bfAgg([-0.5, -0.3], null), _bfAgg([-0.5, -0.3], { w: null })],
           sp, desk1, desk2, desk0, walls: [_bfWall(D, 24000), _bfWall(D, 24500), _bfWall(D, 24200), _bfWall(null, 24000)],
-          kf: [0, 999, 1000, 1500, 9999, 10000, 100000, 2698865, null, NaN].map(_bfK), q: [_bfQ(100000), _bfQ(null)],
+          kf: [0, 999, 1000, 1500, 9999, 10000, 100000, 2698865, null, NaN].map(_bfK), q: [_bfQ(100000), _bfQ(null)], q2: _bfQ(2698865),
           fsrc: [_bfSrc(null, 0, 100), _bfSrc([1, 2, 3], 90, 100), _bfSrc([1, 2, 3], 50, 100), _bfSrc([1, 2, 3], 0, 100)],
           ffd: [_bfFeed([], null), _bfFeed([{ f: 'snap', a: null }], null), _bfFeed([{ f: 'live', a: 2 }], { connected: false }), _bfFeed([{ f: 'live', a: 2 }, { f: 'stale', a: 40 }], {})].map(x => [x.ok, x.html.replace(/ title="[^"]*"/, '')]),
           fst: [_bfStale({ f: 'live', a: 1 }, true), _bfStale({ f: 'live', a: 1 }, false), _bfStale({ f: 'stale', a: 41.6 }, true), _bfStale({ f: 'snap', a: null }, true)],
@@ -1964,13 +1964,13 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 940], [5, 941], [6
                   and "γ−" in ob["desk2"] and "flip" not in ob["desk2"].split("γ−")[1][:6] and "γ" not in ob["desk0"] and "walls" not in ob["desk0"]
                   and ob["walls"][0].endswith(">P</b>") and ob["walls"][1].endswith(">C</b>") and ob["walls"][2] == "" and ob["walls"][3] == ""
                   and "_bfSetup" not in d and "SETUP" not in blocks[0], str({k: ob[k] for k in ("desk1", "desk2", "desk0", "walls")})[:700] + f" sp180={ob['sp'][180]} same={same_sp}")
-            check("strike grids: book quantities in thousands (100000 -> 100k, 2698865 -> 2,699k, exact figure in the tooltip); empty shows a dash",
-                  ob["kf"] == ["0", "999", "1k", "1.5k", "10k", "10k", "100k", "2,699k", "–", "–"] and ob["q"] == ['<td title="1,00,000">100k</td>', "<td>–</td>"], str(ob["kf"]) + str(ob["q"]))
+            check("strike grids: book quantities in full with Indian grouping (100000 -> 1,00,000, 2698865 -> 26,98,865), no k shorthand; empty shows a dash; the badge tooltip keeps the short k form",
+                  ob["kf"] == ["0", "999", "1k", "1.5k", "10k", "10k", "100k", "2,699k", "–", "–"] and ob["q"] == ["<td>1,00,000</td>", "<td>–</td>"] and ob["q2"] == "<td>26,98,865</td>", str(ob["kf"]) + str(ob["q"]) + str(ob.get("q2")))
             check("strike grids: freshness helpers. _bfSrc ages a book total by the time since the poll (snap without one, stale past 30 s); _bfFeed reads no book / snapshot / not connected / live n/m; _bfStale names the reason; dimmed cells carry data-f and the reason in the tooltip",
                   ob["fsrc"] == [{"f": "snap", "a": None}, {"f": "live", "a": 13}, {"f": "stale", "a": 53}, {"f": "live", "a": 3}]
                   and ob["ffd"] == [[False, ' · <b class="fd bad">no book</b>'], [False, ' · <b class="fd bad">snapshot</b>'], [False, ' · <b class="fd bad">not connected</b>'], [True, ' · <b class="fd ok">live 1/2</b>']]
                   and ob["fst"] == ["", "feed not live", "book 42 s old", "chain snapshot, not live ticks"]
-                  and ob["fq"] == '<td data-f="1" title="5,000 · book 41 s old">5k</td>' and 'data-f="1" title="feed not live · more bids than offers' in ob["fc"] and "<b class=\"bf" not in ob["fc"],
+                  and ob["fq"] == '<td data-f="1" title="book 41 s old">5,000</td>' and 'data-f="1" title="feed not live · more bids than offers' in ob["fc"] and "<b class=\"bf" not in ob["fc"],
                   str({k: ob[k] for k in ("fsrc", "ffd", "fst", "fq", "fc")})[:900])
             # IV change per strike (server rollup) and the ATM straddle in the caption
             import ast as _ast2

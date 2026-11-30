@@ -28582,7 +28582,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   };
   // Book quantities in thousands (100000 -> 100k, 2698865 -> 2,699k), the exact figure in the cell's tooltip.
   const _bfK = v => v == null || !isFinite(v) ? '–' : Math.abs(v) < 1000 ? String(Math.round(v)) : Math.abs(v) < 1e4 ? (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : Math.round(v / 1000).toLocaleString('en-IN') + 'k';
-  const _bfQ = (v, st) => v == null || !isFinite(v) ? '<td>–</td>' : `<td ${st ? 'data-f="1" ' : ''}title="${Math.round(v).toLocaleString('en-IN')}${st ? ' · ' + st : ''}">${_bfK(v)}</td>`;
+  const _bfQ = (v, st) => v == null || !isFinite(v) ? '<td>–</td>' : `<td${st ? ` data-f="1" title="${st}"` : ''}>${Math.round(v).toLocaleString('en-IN')}</td>`;   // full figure, Indian grouping (1,00,000)
   // The premium's day range: "low–high" plus where the LTP sits in it (0% = day low, 100% = day high; HIGH / LOW within 5% of an end),
 // and the cell fills from the left up to that point like a progress bar.
   // The exchange's day high / low from the chain, widened by a newer LTP. Information only, not a direction call.
