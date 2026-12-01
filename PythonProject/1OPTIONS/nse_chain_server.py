@@ -7240,6 +7240,8 @@ def _pro_live(sym: str) -> dict:
     return out
 
 
+_BOOK_MAX_NAMES = 90   # /api/trade/state?b=: strike grid contracts per request (memory lookup, no broker call)
+
 def _trade_state_payload(q: str = "", u: str = "", t: str = "", b: str = "") -> dict:
     eng = _trade_engine()
     if eng is None:
@@ -7266,7 +7268,8 @@ def _trade_state_payload(q: str = "", u: str = "", t: str = "", b: str = "") -> 
                         "bids": (d.get("bids") or [])[:5], "asks": (d.get("asks") or [])[:5]}
     st["quotes"] = qs
     # total bid / offer quantity per strike for the chart's strike grid (memory only, no broker call)
-    bk_names = [x for x in (b or "").split(",") if _re_q.match(r"^(NFO:)?[A-Z0-9]{8,30}$", x)][:24]
+    # every grid cell: Depth up to +-20 = 41 strikes x CE / PE = 82 (a 24 cap once left the upper half of a +-10 grid on the snapshot)
+    bk_names = [x for x in (b or "").split(",") if _re_q.match(r"^(NFO:)?[A-Z0-9]{8,30}$", x)][:_BOOK_MAX_NAMES]
     try:
         st["book"] = _zmod().book_totals(bk_names) if bk_names else {}
     except Exception:

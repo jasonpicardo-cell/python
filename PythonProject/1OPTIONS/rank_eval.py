@@ -9,9 +9,10 @@ a fade works) or --move points onward (BREAK: it ran through). Unresolved within
 Boxed events: the strike is #1 on either side and has held #1 for --held seconds. Control: the same
 approaches to strikes on show that carry no rank at all. If boxed rejects are no different from control,
 the box is noise for scalping. Both rankings are run: the whole-book totals the grid uses (tbq/tsq) and the
-5 best levels (b5/a5), which are harder to fake. Like the grid, both rank OTM + ATM cells only (CE at or above the
-ATM strike, PE at or below); "all" ranks every cell, as the grid first did: ITM books are lopsided by structure,
-so #1 sat mostly on ITM strikes 100-300 points away, where spot seldom goes.
+5 best levels (b5/a5), which are harder to fake. Like the grid, both score each book against its own norm
+(fast minus slow average of ln(bid/offer)) and rank only strikes within _BFR.reach of spot; "all" drops the reach.
+History: ranked on the raw ratio, #1 sat on books lopsided by structure: ITM strikes 100-300 points away on every
+cell, then the far-OTM edge (400-499 points, always x B) on OTM + ATM cells, where spot seldom goes.
 
 Read with care: few sessions, approaches on one day are not independent, and the per-day lines show whether
 one day carries the result. Pure Python, no broker calls.
@@ -29,8 +30,8 @@ import nse_tick_recorder as rec
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HS = (60, 180, 300)          # outcome horizons, seconds
-MODES = ("tot", "d5", "all")  # grid ranking (totals, OTM + ATM cells) / same on the 5 best levels / totals on every cell (the old grid)
-DEPTH = 10                   # grid default: ATM +/- 10 strikes, 50s shown
+MODES = ("tot", "d5", "all")  # grid ranking (totals, strikes within reach) / same on the 5 best levels / totals on every cell on show
+DEPTH = 20                   # grid default: ATM +/- 20 strikes, 50s shown
 OPEN_S, LAST_EVENT_S, CLOSE_S = (9 * 60 + 20) * 60, (15 * 60 + 15) * 60, (15 * 60 + 30) * 60
 
 
@@ -52,33 +53,40 @@ def bfr_params(html=None):
     return out
 
 
-def bf_max(rows, now, key, st, R):
+def bf_max(rows, now, key, st, R, spot=None):
     """Twin of _bfMax. rows: [(strike, {'ce': (b, x, sym, fresh), 'pe': (...)})] in grid order.
-    st: {'ema': {sym: (v, t)}, 'held': {key|side: {strike: (rank, since)}}}.
-    Returns {'ce': {strike: (rank, v, held)}, 'pe': {...}}."""
+    st: {'ema': {sym: (v, u, t)}, 'held': {key|side: {strike: (rank, since)}}}. spot None = no reach limit.
+    Score |z|, z = fast (tau) minus slow (base) average of ln(bid/offer) for the same contract.
+    Returns {'ce': {strike: (rank, z, held, v, u)}, 'pe': {...}}."""
     m = {"ce": {}, "pe": {}}
     for p in ("ce", "pe"):
-        c = []
+        hk = f"{key}|{p}"
+        prev, held, c = st["held"].get(hk, {}), {}, []
         for k, sides in rows:
             b, x, sym, fresh = sides[p]
             if not (b and b > 0 and x and x > 0) or not fresh:
                 continue
             ln = math.log(b / x)
             e = st["ema"].get(sym)
-            v = e[0] + (ln - e[0]) * (1 - math.exp(-max(0.0, now - e[1]) / R["tau"])) if e else ln
-            st["ema"][sym] = (v, now)
-            c.append((k, v, b + x))
-        qs = sorted(q for _, _, q in c)
+            if e:
+                dt = max(0.0, now - e[2])
+                v = e[0] + (ln - e[0]) * (1 - math.exp(-dt / R["tau"]))
+                u = e[1] + (ln - e[1]) * (1 - math.exp(-dt / R["base"]))
+            else:
+                v = u = ln
+            st["ema"][sym] = (v, u, now)
+            if spot and abs(k - spot) > R["reach"] * spot * (1.25 if k in prev else 1):
+                continue
+            c.append((k, v, u, b + x))
+        qs = sorted(q for *_, q in c)
         med = qs[len(qs) >> 1] if qs else 0
-        hk = f"{key}|{p}"
-        prev, held = st["held"].get(hk, {}), {}
-        cand = [(k, v, abs(v) * (R["keep"] if k in prev else 1)) for k, v, q in c if q >= R["floor"] * med and abs(v) >= R["min"]]
-        cand.sort(key=lambda e: -e[2])                      # stable, like Array.prototype.sort
-        for i, (k, v, _) in enumerate(cand[:3]):
+        cand = [(k, v, u, abs(v - u) * (R["keep"] if k in prev else 1)) for k, v, u, q in c if q >= R["floor"] * med and abs(v - u) >= R["min"]]
+        cand.sort(key=lambda e: -e[3])                      # stable, like Array.prototype.sort
+        for i, (k, v, u, _) in enumerate(cand[:3]):
             rank = i + 1
             since = prev[k][1] if k in prev and prev[k][0] == rank else now
             held[k] = (rank, since)
-            m[p][k] = (rank, v, now - since)
+            m[p][k] = (rank, v - u, now - since, v, u)
         st["held"][hk] = held
     return m
 
@@ -141,7 +149,6 @@ def day_events(path, R, near, move, held_min):
         ai = min(range(len(strikes)), key=lambda j: abs(strikes[j] - spot))
         show = strikes[max(0, ai - DEPTH): ai + DEPTH + 1]
         snap = {}
-        atm = show[min(range(len(show)), key=lambda j: abs(show[j] - spot))]
         for mode in MODES:
             bk = book["d5" if mode == "d5" else "tot"]
             grid = []
@@ -149,14 +156,13 @@ def day_events(path, R, near, move, held_min):
                 sides = {}
                 for p in ("ce", "pe"):
                     e = bk.get((k, p))
-                    ok = mode == "all" or (k >= atm if p == "ce" else k <= atm)    # the grid ranks OTM + ATM cells only
-                    sides[p] = (e[0], e[1], f"{k}{p}", ok and now - e[2] <= R["cellAge"]) if e else (None, None, f"{k}{p}", False)
+                    sides[p] = (e[0], e[1], f"{k}{p}", now - e[2] <= R["cellAge"]) if e else (None, None, f"{k}{p}", False)
                 grid.append((k, sides))
-            mx = bf_max(grid, now, mode, states[mode], R)
+            mx = bf_max(grid, now, mode, states[mode], R, None if mode == "all" else spot)
             lv = {}
             for p in ("ce", "pe"):
-                for k, (rank, v, h) in mx[p].items():
-                    lean = (1 if v > 0 else -1) * (1 if p == "ce" else -1)   # CE buyers / PE sellers = bullish book
+                for k, (rank, v, h, *_) in mx[p].items():
+                    lean = (1 if v > 0 else -1) * (1 if p == "ce" else -1)   # bids heavier than usual on CE / offers on PE = bullish book
                     cur = lv.get(k)
                     if cur is None or rank < cur[0]:
                         lv[k] = (rank, h, lean)
@@ -255,8 +261,8 @@ def main():
     if not allev:
         print("No events. Record more sessions (nse_tick_recorder.py runs inside the server).")
         return
-    for mode, title in (("tot", "whole-book totals, OTM + ATM cells (what the grid ranks)"), ("d5", "5 best levels (b5/a5), OTM + ATM cells"),
-                        ("all", "totals on every cell (the old grid: ITM books are lopsided by structure)")):
+    for mode, title in (("tot", "whole-book totals vs own norm, strikes within reach (what the grid ranks)"), ("d5", "5 best levels (b5/a5) vs own norm, within reach"),
+                        ("all", "totals vs own norm on every cell on show (no reach)")):
         ev = [e for e in allev if e["mode"] == mode]
         print(f"\n== ranking on {title} ==")
         for h in HS:

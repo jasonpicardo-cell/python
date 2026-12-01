@@ -1706,6 +1706,10 @@ def test_scalping_tab():
     check("strike grid: one element, directly below the chart box and its volume pane (HTML, so zoom cannot touch it), opaque, fed by the state poll's b= list",
           d.count('id="scGrid"') == 1 and '<div class="sc-grid sc-grid-below" id="scGrid"' in d and ".sc-grid.sc-grid-below { position: static;" in d and ".sc-grid { --g-bg: #0b0d12;" in d
           and "&b=${encodeURIComponent(bnames.join(','))}" in seg and 'parse_qs' in s_ and '(_qs.get("b") or [""])[0]' in s_ and "book_totals" in s_)
+    _bmx = re.search(r"^_BOOK_MAX_NAMES = (\d+)", s_, re.M); _dmx = re.search(r"Depth ±<select data-g=\"n\">\$\{\[([\d, ]+)\]", seg)
+    check("strike grid: the server returns live book totals for every contract of the deepest grid (Depth +-max = 2 x (2 max + 1) names; a cap of 24 once left the strikes above ATM on a +-10 grid dimmed as snapshot)",
+          bool(_bmx and _dmx) and int(_bmx.group(1)) >= 2 * (2 * max(int(x) for x in _dmx.group(1).split(",")) + 1) and "[:_BOOK_MAX_NAMES]" in s_ and "][:24]\n    try:\n        st[\"book\"]" not in s_,
+          str((_bmx and _bmx.group(1), _dmx and _dmx.group(1))))
     check("chart: 2m is built from Kite 1-minute bars (anchored 09:15) and EMA 50/100 are on by default",
           "interval must be 1, 2, 3, 5, 10 or 15 minutes" in open("nse_adapter_zerodha.py", encoding="utf-8").read() and "row('e50'" in seg and "row('e100'" in seg)
     check("chart: VWAP is a thick blue line, and the EMA colours/values sit in a strip under the chart, above RSI",
@@ -1790,66 +1794,86 @@ def test_scalping_tab():
         for (let k = 24300; k <= 25700; k += 50) state.lastData.strikes.push({ strike: k, ce_symbol: 'C' + k, pe_symbol: 'P' + k });
         const cls = () => [...el.h.matchAll(/<tr class="([^"]*)">[^]*?data-k="(\\d+)"/g)].filter(m => /mx/.test(m[1])).map(m => m[2] + ':' + m[1].trim());
         SC.bookAt = Date.now() / 1000; SC.st = { feed: { connected: true, streaming: true } }; const fresh0 = () => { _BFM.ema = {}; _BFM.held = {}; };
-        fresh0(); SC.book = { C25000: [90000, 30000, 1], C25200: [10000, 50000, 1], C24900: [20000, 10000, 1], C25100: [11000, 10000, 1], P24800: [40000, 10000, 1], P25000: [10000, 20000, 1], P24700: [10000, 30000, 1], P25300: [10000, 10000, 1] }; scRenderGrid(); const a = cls();
+        const seed = () => { const t = Date.now() / 1000 - 100; for (const k in SC.book) _BFM.ema[k] = { v: 0, u: 0, t }; };   // a balanced norm 100 s ago
+        fresh0(); SC.book = { C25000: [90000, 30000, 1], C25200: [10000, 50000, 1], C24900: [20000, 10000, 1], C25100: [11000, 10000, 1], P24800: [40000, 10000, 1], P25000: [10000, 20000, 1], P24700: [10000, 30000, 1], P25300: [10000, 10000, 1] }; scRenderGrid(); const cold = cls();
+        fresh0(); seed(); scRenderGrid(); const a = cls();
         const badges = [...el.h.matchAll(/<i class="mr (c|p)" title="#(\\d) [^"]*">([①②③])<\\/i>/g)].map(m => m[1] + m[2] + m[3]).sort();
-        fresh0(); SC.book = { C25000: [90000, 10000, 1], P25000: [10000, 80000, 1], C24900: [10000, 20000, 1], P24900: [30000, 10000, 1] }; scRenderGrid(); const b = cls();
-        SC.bookAt = Date.now() / 1000 - 60; fresh0(); scRenderGrid(); const st = cls(); SC.bookAt = Date.now() / 1000;
+        fresh0(); SC.book = { C25000: [90000, 10000, 1], P25000: [10000, 80000, 1], C24900: [10000, 20000, 1], P24900: [30000, 10000, 1] }; seed(); scRenderGrid(); const b = cls();
+        SC.bookAt = Date.now() / 1000 - 60; fresh0(); seed(); scRenderGrid(); const st = cls(); SC.bookAt = Date.now() / 1000;
         SC.book = {}; scRenderGrid(); const c = cls();
-        const ks = [...el.h.matchAll(/data-k="(\\d+)"/g)].map(m => +m[1]), dflt = { n: ks.length, has50: ks.some(k => k % 100), lo: Math.min(...ks), hi: Math.max(...ks), sel10: /<option value="10" selected>/.test(el.h), unchecked: /data-g="h50">/.test(el.h) };
+        const ks = [...el.h.matchAll(/data-k="(\\d+)"/g)].map(m => +m[1]), dflt = { n: ks.length, has50: ks.some(k => k % 100), lo: Math.min(...ks), hi: Math.max(...ks), sel20: /<option value="20" selected>/.test(el.h), unchecked: /data-g="h50">/.test(el.h) };
         const ag = [..._bfAggSet(state.lastData, 25012)];
-        console.log(JSON.stringify({ a, b, c, dflt, ag, badges, st }));""")
+        console.log(JSON.stringify({ a, b, c, cold, dflt, ag, badges, st }));""")
         rm = _sp.run(["node", "-e", jsm], capture_output=True, text=True, timeout=20)
         om = json.loads(rm.stdout or "null") or {"err": rm.stderr[-600:]}
-        check("strike grids: the top 3 bid/offer ratios per side (|ln r|, so 0.2x S beats 3x B) are boxed red / yellow / green from the strike column out to the CE / PE edge; OTM + ATM cells only (CE at or above ATM, PE at or below: an ITM 2x B at 24900 CE is not ranked); ratio 1 is never ranked; one row can carry both (strike cell split); no box without book totals; dark and light colours",
-              om.get("a") == ["24700:mxp mp2", "24800:mxp mp1", "25000:atm mxc mc2 mxp mp3", "25200:mxc mc1"]
-              and om.get("b") == ["24900:mxp mp2", "25000:atm mxc mc1 mxp mp1"] and om.get("c") == []
+        check("strike grids: the top 3 books per side off their own norm (|z|, so 5x S beats 3x B) are boxed traffic-light red / yellow / green (1st / 2nd / 3rd), filled green when that contract's book is more bid-heavy than its norm (buy lean) and red when more offer-heavy (fcb / fcs / fpb / fps, per contract, both themes), from the strike column out to the CE / PE edge; only strikes within 0.8% of spot, ITM or OTM (24800 / 24700 PE at 212+ pts are not ranked; 24900 CE, ITM, is); a book with no change from its norm is never ranked, so a cold start ranks nothing; one row can carry both (strike cell split); no box without book totals or on stale cells; dark and light colours",
+              om.get("a") == ["24900:mxc mc3 fcb", "25000:atm mxc mc2 fcb mxp mp1 fps", "25200:mxc mc1 fcs"]
+              and om.get("b") == ["24900:mxc mc2 fcs mxp mp2 fpb", "25000:atm mxc mc1 fcb mxp mp1 fps"] and om.get("c") == [] and om.get("cold") == []
               and ".sc-grid { --g-m1: #ff3b3b; --g-m2: #ffd400; --g-m3: #22e06b; } body.light-mode .sc-grid { --g-m1: #dc2626; --g-m2: #ca8a04; --g-m3: #16a34a; }" in d
-              and ".sc-grid tr.mc1 { --g-mc: var(--g-m1); }" in d and ".sc-grid tr.mp3 { --g-mp: var(--g-m3); }" in d
+              and ".sc-grid tr.mc1 { --g-mc: var(--g-m1); }" in d and ".sc-grid tr.fcb > td:not(.k):not(.k ~ td), .sc-grid tr.fpb > td.k ~ td { box-shadow: inset 0 0 0 999px var(--g-fb); }" in d
+              and "body.light-mode .sc-grid { --g-fb: rgba(5,150,105,.20); --g-fs: rgba(220,38,38,.17); }" in d and "fill ${e.z > 0 ? `green: buyers building" in d and ".sc-grid tr.mp3 { --g-mp: var(--g-m3); }" in d
               and ".sc-grid tr.mxc:not(.mxp) > td.k::before { right: -1px;" in d and ".sc-grid tr.mxp:not(.mxc) > td.k::after { left: -1px;" in d
               and ".sc-grid tr.mxc.mxp > td.k::before { right: 50%; } .sc-grid tr.mxc.mxp > td.k::after { left: 50%; }" in d
-              and om.get("badges") == ["c1①", "c2②", "p1①", "p2②", "p3③"] and om.get("st") == []
-              and "&& (p === 'ce' ? r.strike >= o.atm : r.strike <= o.atm); }, now," in d and "#homeGrid td.k .mr { pointer-events: none; }" in d and "_bfGrid({ gid: 'hg'," in d and "_bfGrid({ gid: 'sc'," in d, str(om))
-        # _bfMax on its own: fresh cells only, size floor, minimum ratio, ~30 s smoothing, keep-bonus against a newcomer, time held
+              and om.get("badges") == ["c1①", "c2②", "c3③", "p1①"] and om.get("st") == []
+              and "return !!s && !_bfStale(s, FD.ok); }, now, `${o.gid || ''}|${state.symbol || 'NIFTY'}|${o.expiry || ''}`, spot);" in d and "#homeGrid td.k .mr { pointer-events: none; }" in d and "_bfGrid({ gid: 'hg'," in d and "_bfGrid({ gid: 'sc'," in d, str(om))
+        # _bfMax on its own. Spot 25000 -> reach 200 pts. t=0: every book balanced except 24800 (4x B all along: structural);
+        # t=100: books move. 24850 stale, 24900 under the size floor, 24950 (1.05x) under the minimum, 25250 out of reach.
+        BFSEQ = {0: {k: (10000, 10000) for k in range(24800, 25300, 50)}}
+        BFSEQ[0][24800] = (40000, 10000)
+        BFSEQ[100] = dict(BFSEQ[0]); BFSEQ[100].update({25000: (30000, 10000), 25050: (25000, 10000), 25100: (20000, 10000), 25150: (16000, 10000),
+                                                       24950: (10500, 10000), 24900: (500, 100), 24850: (90000, 1000), 25250: (90000, 1000)})
+        BFSEQ[200] = dict(BFSEQ[100]); BFSEQ[200][25150] = (21000, 10000)
         jsx = d[d.index("  const _bfK = v =>"):d.index("\n", d.index("  const _bfK = v =>"))] + "\n" + d[d.index("  const _BFR = {"):d.index("  // Rank badge")] + """
+        const SEQ = """ + json.dumps({str(t): {str(k): v for k, v in s.items()} for t, s in BFSEQ.items()}) + """;
         const R = (k, ce, pe) => ({ strike: k, ce_symbol: 'C' + k, pe_symbol: 'P' + k, ce, pe });
-        const live = (r, p) => r[p], all = () => true, rk = m => Object.fromEntries(Object.entries(m.ce).map(([k, e]) => [k, e.rank]));
-        const rows = [R(100, [30000, 10000], [1, 1]), R(200, [25000, 10000], [1, 1]), R(300, [20000, 10000], [1, 1]), R(400, [16000, 10000], [1, 1]), R(500, [14000, 10000], [1, 1]), R(600, [500, 100], [1, 1]), R(700, [90000, 1000], [1, 1])];
+        const rowsAt = t => Object.entries(SEQ[t]).map(([k, ce]) => R(+k, ce, [1, 1]));
+        const live = (r, p) => r[p], all = () => true, fr = r => r.strike !== 24850, rk = m => Object.fromEntries(Object.entries(m.ce).map(([k, e]) => [k, e.rank]));
         const out = {};
-        out.base = rk(_bfMax(rows, live, (r, p) => r.strike !== 700, 0, 'x'));      // 700 stale, 600 under the size floor, 500 (1.4x) under the minimum
-        rows[3].ce = [21000, 10000]; const m2 = _bfMax(rows, live, (r, p) => r.strike !== 700, 1000, 'x'); out.keep = rk(m2); out.held = m2.ce[100].held;
-        out.noKeep = rk(_bfMax(rows, live, (r, p) => r.strike !== 700, 1000, 'y'));
+        out.cold = rk(_bfMax(rowsAt(0), live, fr, 0, 'x', 25000));
+        out.base = rk(_bfMax(rowsAt(100), live, fr, 100, 'x', 25000));
+        const m2 = _bfMax(rowsAt(200), live, fr, 200, 'x', 25000); out.keep = rk(m2); out.held = m2.ce[25000].held;
+        out.noKeep = rk(_bfMax(rowsAt(200), live, fr, 200, 'y', 25000));
+        out.z = +m2.ce[25000].z.toFixed(3);
+        _BFM.ema = {}; const r1 = [R(25200, [10000, 10000], [1, 1])]; _bfMax(r1, live, all, 0, 'r', 25000); r1[0].ce = [30000, 10000];
+        out.edge = rk(_bfMax(r1, live, all, 100, 'r', 25000)); out.stay = rk(_bfMax(r1, live, all, 101, 'r', 24970)); out.out = rk(_bfMax(r1, live, all, 101, 'r2', 24970));
         _BFM.ema = {}; const z = [R(1, [40000, 10000], [1, 1])]; _bfMax(z, live, all, 0, 's'); z[0].ce = [10000, 40000];
-        out.smooth = +_bfMax(z, live, all, 1, 's').ce[1].v.toFixed(3); out.later = +_bfMax(z, live, all, 1000, 's').ce[1].v.toFixed(3);
+        const s1 = _bfMax(z, live, all, 1, 's'); out.smooth = +_BFM.ema.C1.v.toFixed(3); out.zs = +(_BFM.ema.C1.v - _BFM.ema.C1.u).toFixed(3);
+        _bfMax(z, live, all, 1000, 's'); out.later = +_BFM.ema.C1.v.toFixed(3);
         console.log(JSON.stringify(out));"""
         rx = _sp.run(["node", "-e", jsx], capture_output=True, text=True, timeout=20)
         ox = json.loads(rx.stdout or "null") or {"err": rx.stderr[-600:]}
-        check("strike grid ranks (_bfMax): stale cells, books under 25% of the side's median and ratios inside 1.5x are not ranked; the ratio is smoothed (~30 s) so one tick cannot flip it; a ranked strike keeps its place against a newcomer that beats it by under 15% (and counts time held); a fresh grid key has no such bonus",
-              ox.get("base") == {"100": 1, "200": 2, "300": 3} and ox.get("keep") == {"100": 1, "200": 2, "300": 3} and ox.get("held") == 1000
-              and ox.get("noKeep") == {"100": 1, "200": 2, "400": 3} and ox.get("smooth") == 1.295 and ox.get("later") == -1.386, str(ox))
+        check("strike grid ranks (_bfMax): |fast - slow| ln(bid/offer) per contract, so a book lopsided all along (24800 at 4x B) is never ranked and a cold start ranks nothing; stale cells, books under 25% of the median, moves inside 1.1x of the norm and strikes beyond 0.8% of spot are not ranked; a ranked strike keeps its place against a newcomer that beats it by under 15% (and counts time held) and stays ranked out to 1.25x the reach; the ratio is smoothed (~30 s)",
+              ox.get("cold") == {} and ox.get("base") == {"25000": 1, "25050": 2, "25100": 3} and ox.get("keep") == {"25000": 1, "25050": 2, "25100": 3} and ox.get("held") == 100
+              and ox.get("noKeep") == {"25000": 1, "25050": 2, "25150": 3} and ox.get("edge") == {"25200": 1} and ox.get("stay") == {"25200": 1} and ox.get("out") == {}
+              and ox.get("smooth") == 1.295 and ox.get("zs") == -0.089 and ox.get("later") == -1.386, str(ox))
         # rank_eval.py's twin (bf_max) gives the same ranks on the same sequence, with limits read from _BFR
         import importlib, sys as _sys
         _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         RE = importlib.import_module("rank_eval")
         RP = RE.bfr_params(d)
         def _rows(spec, stale=()):
-            return [(k, {"ce": (b, x, f"C{k}", k not in stale), "pe": (1, 1, f"P{k}", True)}) for k, b, x in spec]
-        spec = [(100, 30000, 10000), (200, 25000, 10000), (300, 20000, 10000), (400, 16000, 10000), (500, 14000, 10000), (600, 500, 100), (700, 90000, 1000)]
-        st = {"ema": {}, "held": {}}; rk = lambda m: {int(k): e[0] for k, e in m["ce"].items()}
-        p_base = rk(RE.bf_max(_rows(spec, {700}), 0, "x", st, RP))
-        spec[3] = (400, 21000, 10000)
-        m2 = RE.bf_max(_rows(spec, {700}), 1000, "x", st, RP); p_keep, p_held = rk(m2), m2["ce"][100][2]
-        p_nokeep = rk(RE.bf_max(_rows(spec, {700}), 1000, "y", st, RP))
-        st2 = {"ema": {}, "held": {}}; RE.bf_max(_rows([(1, 40000, 10000)]), 0, "s", st2, RP)
-        p_smooth = round(RE.bf_max(_rows([(1, 10000, 40000)]), 1, "s", st2, RP)["ce"][1][1], 3)
-        check("rank_eval.py: bf_max is a twin of _bfMax (same ranks, keep-bonus, time held and smoothing on the same sequence) and reads its limits from _BFR / _BFA",
-              RP == {"tau": 30.0, "floor": 0.25, "min": math.log(1.5), "keep": 1.15, "cellAge": 30.0}
-              and {str(k): v for k, v in p_base.items()} == ox.get("base") and {str(k): v for k, v in p_keep.items()} == ox.get("keep")
-              and p_held == ox.get("held") and {str(k): v for k, v in p_nokeep.items()} == ox.get("noKeep") and p_smooth == ox.get("smooth"),
-              str((RP, p_base, p_keep, p_held, p_nokeep, p_smooth)))
-        check("strike grids default to Depth +-10 with Hide 50 off (Scalper and Home), and the caption's book shift still averages only the backtested strikes (NIFTY round hundreds, ATM +-5; twin of bias_eval.grid_rows)",
-              om.get("dflt") == {"n": 21, "has50": True, "lo": 24500, "hi": 25500, "sel10": True, "unchecked": True}
+            return [(k, {"ce": (b, x, f"C{k}", k not in stale), "pe": (1, 1, f"P{k}", True)}) for k, (b, x) in spec.items()]
+        st = {"ema": {}, "held": {}}; rk = lambda m: {str(int(k)): e[0] for k, e in m["ce"].items()}
+        p_cold = rk(RE.bf_max(_rows(BFSEQ[0], {24850}), 0, "x", st, RP, 25000))
+        p_base = rk(RE.bf_max(_rows(BFSEQ[100], {24850}), 100, "x", st, RP, 25000))
+        m2 = RE.bf_max(_rows(BFSEQ[200], {24850}), 200, "x", st, RP, 25000); p_keep, p_held, p_z = rk(m2), m2["ce"][25000][2], round(m2["ce"][25000][1], 3)
+        p_nokeep = rk(RE.bf_max(_rows(BFSEQ[200], {24850}), 200, "y", st, RP, 25000))
+        st1 = {"ema": {}, "held": {}}; RE.bf_max(_rows({25200: (10000, 10000)}), 0, "r", st1, RP, 25000)
+        p_edge = rk(RE.bf_max(_rows({25200: (30000, 10000)}), 100, "r", st1, RP, 25000))
+        p_stay = rk(RE.bf_max(_rows({25200: (30000, 10000)}), 101, "r", st1, RP, 24970)); p_out = rk(RE.bf_max(_rows({25200: (30000, 10000)}), 101, "r2", st1, RP, 24970))
+        st2 = {"ema": {}, "held": {}}; RE.bf_max(_rows({1: (40000, 10000)}), 0, "s", st2, RP)
+        RE.bf_max(_rows({1: (10000, 40000)}), 1, "s", st2, RP); p_smooth, p_zs = round(st2["ema"]["C1"][0], 3), round(st2["ema"]["C1"][0] - st2["ema"]["C1"][1], 3)
+        check("rank_eval.py: bf_max is a twin of _bfMax (same ranks, norm, reach and its hysteresis, keep-bonus, time held and smoothing on the same sequence) and reads its limits from _BFR / _BFA",
+              RP == {"tau": 30.0, "base": 1200.0, "floor": 0.25, "min": math.log(1.1), "keep": 1.15, "reach": 0.008, "cellAge": 30.0}
+              and p_cold == ox.get("cold") and p_base == ox.get("base") and p_keep == ox.get("keep") and p_held == ox.get("held") and p_z == ox.get("z")
+              and p_nokeep == ox.get("noKeep") and p_edge == ox.get("edge") and p_stay == ox.get("stay") and p_out == ox.get("out")
+              and p_smooth == ox.get("smooth") and p_zs == ox.get("zs"),
+              str((RP, p_cold, p_base, p_keep, p_held, p_z, p_nokeep, p_edge, p_stay, p_out, p_smooth, p_zs, ox)))
+        check("strike grids default to Depth +-20 with Hide 50 off (Scalper and Home; the Home grid starts collapsed), and the caption's book shift still averages only the backtested strikes (NIFTY round hundreds, ATM +-5; twin of bias_eval.grid_rows)",
+              om.get("dflt") == {"n": 29, "has50": True, "lo": 24300, "hi": 25700, "sel20": True, "unchecked": True}
               and om.get("ag") == [24500, 24600, 24700, 24800, 24900, 25000, 25100, 25200, 25300, 25400, 25500]
-              and "e200: true, gridN: 10, hide50: false," in d and "Object.assign({ n: 10, h50: false }, JSON.parse(localStorage.getItem('homeGridPrefV1')" in d
+              and "e200: true, gridN: 20, hide50: false," in d and "Object.assign({ c: true, n: 20, h50: false }, JSON.parse(localStorage.getItem('homeGridPrefV1')" in d
+              and "v >= 1 && v <= 20 ? Math.round(v) : 20; };" in d and "Math.round(+_hgPref.n) : 20;" in d and "Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed" in d
               and "SC.pref.hide50 === true;" in d and "h50 = isNf && _hgPref.h50 === true," in d and "if (AG.has(r.strike)) SCR[" in d, str(om))
         F = o4["fresh"]
         check("strike grids: feed freshness. The caption shows live / live n/m / stale Ns / snapshot / stream off; cells from the chain snapshot, older than 30 s, or under a feed that is not live are dimmed (data-f) with the reason in the tooltip and no shift arrows, and a grid that is not live shows no book shift; both grids wired the same way",
@@ -4439,22 +4463,28 @@ x = localStorage.dump(); out.b = { m: x.masterMute, h: JSON.parse(x.homeGridPref
 localStorage = mk({});
 """ + mig + """
 out.c = localStorage.dump();
+localStorage = mk({ defaultsRevV1: '1', masterMute: '0', chartCfg: JSON.stringify({ show: { orbFib: false } }), homeGridPrefV1: JSON.stringify({ c: false, n: 10, h50: true }),
+  scalpPrefsV2: JSON.stringify({ lots: 2, gridN: 10, hide50: true }), uiStateV1: JSON.stringify({ chk: { hgH50: true }, sel: { hgN: '10' } }) });
+""" + mig + """
+x = localStorage.dump(); out.d = { m: x.masterMute, c: JSON.parse(x.chartCfg), h: JSON.parse(x.homeGridPrefV1), p: JSON.parse(x.scalpPrefsV2), u: JSON.parse(x.uiStateV1), r: x.defaultsRevV1 };
 console.log(JSON.stringify(out));"""
         rd = subprocess.run(["node", "-e", jsd], capture_output=True, text=True, timeout=20)
         od = json.loads(rd.stdout or "null") or {"err": rd.stderr[-600:]}
         A = od.get("a") or {}
-        check("defaults update (once per browser): Fib on, Mute everything on, both strike grids Depth 10 / Hide 50 off, in the saved prefs and in uiStateV1; other saved settings untouched; runs once, so later choices stick; listed for Reset Defaults",
-              A.get("c") == {"interval": 3, "show": {"orbFib": True, "cpr": False}} and A.get("h") == {"c": True, "n": 10, "h50": False}
-              and A.get("p") == {"lots": 3, "gridN": 10, "hide50": False} and A.get("m") == "1" and A.get("r") == "1"
-              and A.get("u") == {"chk": {"chk_orbFib": True, "masterMute": True, "hgH50": False, "chk_cpr": False}, "sel": {"hgN": "10"}, "num": {}}
-              and od.get("b") == {"m": "0", "h": {"n": 3}} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "1"}
+        check("defaults update (once per browser per rev): rev 1 Fib on, Mute everything on, both strike grids Hide 50 off; rev 2 both grids Depth 20 and the Home grid collapsed; in the saved prefs and in uiStateV1; other saved settings untouched; a browser already on rev 1 gets only rev 2 (its mute / Fib / Hide 50 choices stay); runs once, so later choices stick; listed for Reset Defaults",
+              A.get("c") == {"interval": 3, "show": {"orbFib": True, "cpr": False}} and A.get("h") == {"c": True, "n": 20, "h50": False}
+              and A.get("p") == {"lots": 3, "gridN": 20, "hide50": False} and A.get("m") == "1" and A.get("r") == "2"
+              and A.get("u") == {"chk": {"chk_orbFib": True, "masterMute": True, "hgH50": False, "chk_cpr": False}, "sel": {"hgN": "20"}, "num": {}}
+              and od.get("b") == {"m": "0", "h": {"n": 3}} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "2"}
+              and od.get("d") == {"m": "0", "c": {"show": {"orbFib": False}}, "h": {"c": True, "n": 20, "h50": True}, "p": {"lots": 2, "gridN": 20, "hide50": True},
+                                  "u": {"chk": {"hgH50": True}, "sel": {"hgN": "20"}}, "r": "2"}
               and d.index("(function _defaultsRev() {") < d.index("const _CHART_CFG = 'chartCfg';") and "'defaultsRevV1'," in d, str(od))
     except Exception as ex:  # noqa: BLE001
         check("defaults update runs in node", False, str(ex))
     check("Mute everything is ON by default (muted unless the key is '0'): the Alerts checkbox and _masterMuted agree, and Reset Defaults says so",
           "try { return localStorage.getItem('masterMute') !== '0'; } catch (_) { return true; }" in d
           and "mm.checked = localStorage.getItem('masterMute') !== '0';" in d and "localStorage.getItem('masterMute') === '1'" not in d
-          and "Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±10 with Hide 50 OFF." in d)
+          and "Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed" in d)
 
 
 _POI_SAMPLE = (
