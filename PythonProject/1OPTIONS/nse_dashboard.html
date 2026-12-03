@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="light-mode">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -20,6 +20,7 @@
        chart, the Squeeze pane, Trade entries and the tiles sit on true black.
        --box is for floating containers (toasts, tooltips, result rows). */
     --wash: transparent;
+    --spot-ln: #dce1eb;   /* the index line in the context pane and the mirrored crosshair: near-white here, near-black in the bright theme */
     --box: #000000;
     --border: #262a33;
     --border-soft: #17191e;
@@ -702,7 +703,7 @@
     --muted:#4b5563;--muted-2:#6b7280;--border:#d9dce1;--accent:#2563eb;
     --pos:#059669;--neg:#dc2626;--gold:#d97706;--warm:#ea580c;
     --panel-3:#f3f4f6;--border-soft:#f0f1f3;--accent-dim:rgba(37,99,235,.12);
-    --wash:rgba(15,23,42,0.03);--box:#f3f4f6;
+    --wash:rgba(15,23,42,0.03);--box:#f3f4f6;--spot-ln:#111827;
     --pos-dim:rgba(5,150,105,.12);--neg-dim:rgba(220,38,38,.12); }
   body.light-mode .hi { background:#e5e7eb; color:#6b7280; }
   /* ── Light theme: colours written for a dark background ──────────────
@@ -969,8 +970,24 @@
   body.light-mode [style*="background:rgba(255,255,255,0.2"] { background:rgba(15,23,42,0.14) !important; }
   body.light-mode [style*="solid rgba(255,255,255"],
   body.light-mode [style*="solid rgba(255, 255, 255"] { border-color:rgba(15,23,42,0.12) !important; }
-  body.light-mode [stroke^="rgba(255,255,255"] { stroke:rgba(15,23,42,0.22); }
+  /* white-alpha strokes keep their weight: gridlines stay faint, real lines (ribbon core, crosshair) stay readable */
+  body.light-mode [stroke^="rgba(255,255,255"] { stroke:rgba(15,23,42,0.65); }
+  body.light-mode [stroke^="rgba(255,255,255,0.0"] { stroke:rgba(15,23,42,0.09); }
+  body.light-mode [stroke^="rgba(255,255,255,0.1"] { stroke:rgba(15,23,42,0.18); }
+  body.light-mode [stroke^="rgba(255,255,255,0.2"] { stroke:rgba(15,23,42,0.28); }
+  body.light-mode [stroke^="rgba(255,255,255,0.3"] { stroke:rgba(15,23,42,0.45); }
   body.light-mode [fill^="rgba(255,255,255"] { fill:rgba(15,23,42,0.04); }
+  /* pure-white and near-white SVG lines (live price, crosshair, spot traces, ribbon core, squeeze-on dots) vanish on a white page: draw them in ink.
+     CSS beats the presentation attribute, so this also covers the indicators' own colour settings. The same for the black floating boxes. */
+  body.light-mode svg [stroke="#fff" i], body.light-mode svg [stroke="#ffffff" i], body.light-mode svg [stroke="#e8e8e8" i] { stroke:#111827; }
+  body.light-mode svg [fill="#ffffff" i], body.light-mode svg [fill="#e8e8e8" i], body.light-mode #spBg, body.light-mode #rkBg { fill:#111827; }
+  body.light-mode #spTx, body.light-mode #rkTx { fill:#fff !important; }
+  body.light-mode svg text[style*="fill:#ffffff" i], body.light-mode svg text[style*="fill:#e8e8e8" i] { fill:#111827 !important; }
+  body.light-mode svg [fill="rgba(0,0,0,0.93)"], body.light-mode svg [fill="rgba(0,0,0,0.94)"], body.light-mode svg [fill="rgba(0,0,0,0.9)"] { fill:rgba(255,255,255,0.96); }
+  body.light-mode svg [style*="fill:#9ab"], body.light-mode svg [style*="fill:#789"], body.light-mode svg [style*="fill:#cdd"], body.light-mode svg [style*="fill:#dde"] { fill:var(--muted) !important; }
+  body.light-mode svg [stroke="#c8d6e5"] { stroke:#475569; } body.light-mode svg [style*="fill:#c8d6e5"], body.light-mode svg [style*="fill:#cfd8dc"] { fill:#475569 !important; }   /* previous-day close; neutral move-quality text */
+  body.light-mode svg [stroke="#00ff00" i] { stroke:#16a34a; } body.light-mode svg [stroke="#00e676" i] { stroke:#059669; }
+  body.light-mode svg tspan[fill="#00ff00" i], body.light-mode svg tspan[fill="#00e676" i], body.light-mode svg tspan[fill="#26de81" i], body.light-mode svg text[style*="fill:#00ff00" i], body.light-mode svg text[style*="fill:#00e676" i] { fill:#15803d !important; }
   body.light-mode #riskPill { color:var(--gold) !important; border-color:var(--gold) !important; }
   body.light-mode .layman-body { color:var(--muted) !important; }
   body.light-mode .lvl-tag, body.light-mode .lvl-val { filter:brightness(0.72) saturate(1.2); }
@@ -2113,8 +2130,17 @@ body.compact-esoteric .lore-decorative { display: none !important; }
      Mono so columns stay put while prices move.                       */
   #tab-scalp { --sc-up: var(--pos); --sc-dn: var(--neg); --sc-amber: #e8b339; --sc-blue: #7d9bff; --sc-line: #1b1f29; --sc-sunk: #06070a; --sc-chart: #06070a; font-size: 12px; }
   body.light-mode #tab-scalp { --sc-line: #d9dce1; --sc-sunk: #eef0f3; --sc-amber: #b45309; --sc-blue: #2563eb; }
-  /* the chart pane and the Indicators menu are dark in both themes (the candles are drawn for black): pin the dark palette inside them so their text stays readable on a light page */
-  .sc-chartwrap, .sc-indmenu { --text: #e8ebf2; --muted: #8b93a7; --muted-2: #5c6478; --border: #262a33; --border-soft: #17191e; --panel-3: #101114; --accent: #5b8cff; --pos: #2ecc8f; --neg: #ff5d6c; --sc-up: #2ecc8f; --sc-dn: #ff5d6c; --sc-amber: #e8b339; color: var(--text); }
+  /* chart pane and Indicators menu: one palette per theme. The chart's JS only ever names these variables (SC_UP, SC_RSI, …), so a
+     theme switch recolours the drawn SVG at once, without a redraw. Near-white lines in the dark theme (RSI, entry, squeeze-on) are
+     near-black in the bright one; yellow, cyan and lime get a darker shade that reads on white. */
+  #tab-scalp { --c-pane: #0a0c11; --c-menu: #0f1218; --c-chip: #0b0d12; --c-veil: rgba(11,13,18,.72); --c-ink: #05070a; --c-grid: #12151c; --c-sep: #262b36; --c-mid: #8b93a7; --c-dim: #7a8398; --c-lab: #9aa3b5; --c-axis: #6b7388; --c-time: #5b6377; --c-faint: #4d5568; --c-entry: #cfd6e6; --c-white: #e8e8e8; --c-flat: #6b7388;
+    --c-vwap: #2f9bff; --c-vio: #b794f6; --c-ef: #40c4ff; --c-es: #ffab40; --c-e50: #b388ff; --c-e100: #69f0ae; --c-e200: #eb3b5a; --c-rsi: #d6dcea; --c-rma: #ffd54f; --c-ob: #ef5350; --c-os: #26a69a; --c-bs: #4da3ff; --c-oth: #c58cff; --c-gp: #5b7a99; --c-vo: #6ea8ff; }
+  body.light-mode #tab-scalp { --sc-chart: #ffffff; --c-pane: #f8fafc; --c-menu: #ffffff; --c-chip: #ffffff; --c-veil: rgba(255,255,255,.82); --c-ink: #ffffff; --c-grid: #e9ecf0; --c-sep: #cbd1d9; --c-mid: #64748b; --c-dim: #4b5563; --c-lab: #374151; --c-axis: #4b5563; --c-time: #4b5563; --c-faint: #6b7280; --c-entry: #1f2937; --c-white: #111827; --c-flat: #64748b;
+    --c-vwap: #1d4ed8; --c-vio: #7c3aed; --c-ef: #0284c7; --c-es: #ea580c; --c-e50: #7c3aed; --c-e100: #0d9488; --c-e200: #be123c; --c-rsi: #1f2937; --c-rma: #b45309; --c-ob: #dc2626; --c-os: #0f766e; --c-bs: #2563eb; --c-oth: #7c3aed; --c-gp: #64748b; --c-vo: #2563eb; }
+  .sc-chartwrap, .sc-indmenu { color: var(--text); }
+  body.light-mode .sc-chartwrap { border-color: var(--border); } body.light-mode .sc-indmenu { box-shadow: 0 10px 30px rgba(15,23,42,.18); }
+  body.light-mode .sc-seg button.on { color: var(--accent); } body.light-mode .sc-indbtn .cnt, body.light-mode .sc-go { color: #fff; } body.light-mode .sc-go kbd { border-color: rgba(255,255,255,.55); }
+  body.light-mode .sc-danger { border-color: rgba(220,38,38,.4); } body.light-mode .sc-danger.on { border-color: var(--neg); } body.light-mode .sc-tape .t.big { background: rgba(15,23,42,.07); }
   #tab-scalp .sc-n, #tab-scalp .sc-ladder td, #tab-scalp .sc-tbl td, #tab-scalp .sc-depth, #tab-scalp .sc-tape, #tab-scalp input[type=number] { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
   .sc-note { margin: 6px 0; padding: 8px 12px; border-left: 3px solid var(--warm); background: rgba(255,157,77,.07); color: var(--warm); font-size: 11.5px; line-height: 1.5; }
   .sc-note.sc-bad { border-color: var(--neg); color: var(--neg); background: rgba(255,93,108,.07); }
@@ -2198,7 +2224,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-go kbd { font-size: 9px; border: 1px solid rgba(0,0,0,.35); border-radius: 3px; padding: 0 4px; margin-left: 5px; font-family: 'IBM Plex Mono', monospace; }
   .sc-buy { background: var(--pos); } .sc-sell { background: var(--neg); color: #1a0306; }
   .sc-go:disabled { opacity: .3; cursor: not-allowed; }
-  .sc-go.confirm { outline: 3px solid #fff; animation: scPulse .9s infinite; }
+  .sc-go.confirm { outline: 3px solid var(--text); animation: scPulse .9s infinite; }
   .sc-plan { font-size: 10.5px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
   .sc-plan b { color: var(--text); font-weight: 500; }
   .sc-presets { display: flex; gap: 4px; margin-bottom: 6px; }
@@ -2230,7 +2256,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-indbtn { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
   .sc-indbtn:hover, .sc-indbtn.on { border-color: var(--accent); }
   .sc-indbtn .cnt { background: var(--accent); color: #05070a; border-radius: 8px; padding: 0 6px; margin-left: 6px; font-size: 10px; }
-  .sc-indmenu { position: absolute; right: 0; top: calc(100% + 6px); width: 330px; z-index: 30; background: #0f1218; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+  .sc-indmenu { position: absolute; right: 0; top: calc(100% + 6px); width: 330px; z-index: 30; background: var(--c-menu); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
   .sc-indmenu .ih { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
   .sc-indmenu .ih button { background: none; border: 0; color: var(--accent); cursor: pointer; font-size: 11px; font-family: inherit; }
   .sc-indmenu .ir { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; padding: 7px 0; border-top: 1px solid var(--border-soft); }
@@ -2241,10 +2267,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-indmenu input[type=number] { width: 52px; background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px; font-size: 11.5px; }
   .sc-indmenu .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
   .sc-lg-row { position: absolute; left: 8px; right: 82px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 10.5px; color: var(--muted); pointer-events: none; font-family: 'IBM Plex Mono', monospace; }
-  .sc-lg-row .sc-lg { display: inline-flex; align-items: center; gap: 4px; background: rgba(11,13,18,.72); border-radius: 3px; padding: 0 4px; } .sc-lg-row .sc-lg b { color: var(--text); font-weight: 600; }
+  .sc-lg-row .sc-lg { display: inline-flex; align-items: center; gap: 4px; background: var(--c-veil); border-radius: 3px; padding: 0 4px; } .sc-lg-row .sc-lg b { color: var(--text); font-weight: 600; }
   .sc-lg-row .sc-lg i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
-  .sc-lg-row .sig { background: rgba(11,13,18,.72); border-radius: 3px; padding: 0 5px; font-weight: 600; } .sc-lg-row .sig.up { color: #2ecc8f; } .sc-lg-row .sig.dn { color: #ff5d6c; } .sc-lg-row .sig.wu { color: #7a8398; font-weight: 400; }
-  .sc-lg-row .sc-lgx { pointer-events: auto; background: rgba(11,13,18,.72); border: 0; color: #7a8398; cursor: pointer; font-size: 11px; border-radius: 3px; padding: 0 5px; } .sc-lg-row .sc-lgx:hover { color: #ff5d6c; }
+  .sc-lg-row .sig { background: var(--c-veil); border-radius: 3px; padding: 0 5px; font-weight: 600; } .sc-lg-row .sig.up { color: var(--sc-up); } .sc-lg-row .sig.dn { color: var(--sc-dn); } .sc-lg-row .sig.wu { color: var(--c-dim); font-weight: 400; }
+  .sc-lg-row .sc-lgx { pointer-events: auto; background: var(--c-veil); border: 0; color: var(--c-dim); cursor: pointer; font-size: 11px; border-radius: 3px; padding: 0 5px; } .sc-lg-row .sc-lgx:hover { color: var(--sc-dn); }
   .sc-chartwrap svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
   .sc-chartwrap text { font-family: 'IBM Plex Mono', monospace; }
   .sc-hint { font-size: 10px; color: var(--muted-2); margin-top: 5px; }
@@ -2326,7 +2352,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-tag.bad { color: var(--neg); border-color: var(--neg); } .sc-tag.ok { color: var(--pos); border-color: var(--pos-dim); }
   .sc-rail { position: relative; height: 22px; margin: 8px 0 6px; }
   .sc-rail .tr { position: absolute; left: 0; right: 0; top: 9px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,93,108,.55) var(--e), rgba(46,204,143,.55) var(--e)); }
-  .sc-rail .mk { position: absolute; top: 3px; width: 2px; height: 16px; background: #fff; border-radius: 1px; }
+  .sc-rail .mk { position: absolute; top: 3px; width: 2px; height: 16px; background: var(--text); border-radius: 1px; }
   .sc-rail .en { position: absolute; top: 5px; width: 1px; height: 12px; background: var(--muted); }
   .sc-rail .lb { position: absolute; top: -3px; font-size: 9.5px; color: var(--muted); font-family: 'IBM Plex Mono', monospace; transform: translateX(-50%); white-space: nowrap; }
   .sc-card .m { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 10.5px; color: var(--muted); margin-bottom: 7px; font-family: 'IBM Plex Mono', monospace; }
@@ -2384,7 +2410,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   body.sc-fx #tab-scalp { padding-top: 4px; }
 </style>
 </head>
-<body>
+<body class="light-mode">
 <div id="lossGuardBanner" class="loss-guard-banner"></div>
 <div id="replayBar" class="replay-bar">
   <span class="replay-live-pill">⏪ REPLAY<i class="hi" data-h="replay">i</i></span>
@@ -4938,7 +4964,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
             <input type="checkbox" id="masterMute"> 🔇 Mute everything on this browser
           </label>
           <span id="alertStatusLine" style="font-size:10px;color:var(--muted,#789);"></span>
-          <i class="hi" data-h="reset-defaults" style="margin-left:auto;">i</i><button class="btn" id="alertResetBtn" style="font-size:9px;padding:2px 9px;" title="Restore every alert and chart setting to the recommended Nifty defaults on THIS browser. Your trade journal, watchlist, scorecard and paper trades are not touched.">↺ Reset Defaults</button>
+          <i class="hi" data-h="reset-defaults" style="margin-left:auto;">i</i><button class="btn" id="alertResetBtn" style="font-size:9px;padding:2px 9px;" title="Restore every alert and chart setting to the recommended Nifty defaults, and the bright theme, on THIS browser. Your trade journal, watchlist, scorecard and paper trades are not touched.">↺ Reset Defaults</button>
         </div>
         <div id="alertMasterSlot" style="padding:4px 8px 8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;"></div>
         <div style="padding:4px 8px 8px;border-top:1px solid rgba(255,255,255,0.06);">
@@ -5169,10 +5195,11 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // saved values (and uiStateV1, which replays the controls on load) are rewritten once, before
   // anything reads them. Reset Defaults lands on the same values.
   // Rev 2 (2026-12-01): both strike grids Depth ±20; the Home grid (it floats over the price chart) starts collapsed.
+  // Rev 3 (2026-12-03): the bright theme is the default; a saved dark choice is dropped once, the ☀️/🌙 button still saves either.
   (function _defaultsRev() {
     try {
       const rev = +localStorage.getItem('defaultsRevV1') || 0;
-      if (rev >= 2) return;
+      if (rev >= 3) return;
       const j = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
       const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
       const h = j('homeGridPrefV1'), p = j('scalpPrefsV2'), u = j('uiStateV1');
@@ -5183,10 +5210,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         localStorage.setItem('masterMute', '1');
         if (u) u.chk = Object.assign(u.chk || {}, { chk_orbFib: true, masterMute: true, hgH50: false });
       }
-      if (h) { h.n = 20; h.c = true; put('homeGridPrefV1', h); }
-      if (p) { p.gridN = 20; put('scalpPrefsV2', p); }
-      if (u) { u.sel = Object.assign(u.sel || {}, { hgN: '20' }); put('uiStateV1', u); }
-      localStorage.setItem('defaultsRevV1', '2');
+      if (rev < 2) {
+        if (h) { h.n = 20; h.c = true; put('homeGridPrefV1', h); }
+        if (p) { p.gridN = 20; put('scalpPrefsV2', p); }
+        if (u) { u.sel = Object.assign(u.sel || {}, { hgN: '20' }); put('uiStateV1', u); }
+      }
+      localStorage.removeItem('nse_theme');
+      localStorage.setItem('defaultsRevV1', '3');
     } catch (_) {}
   })();
 
@@ -7533,8 +7563,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // FEATURE: Dark / light mode toggle
   // ======================================================================
   (function() {
-    const saved = localStorage.getItem('nse_theme');
-    if (saved === 'light') { document.body.classList.add('light-mode'); document.documentElement.classList.add('light-mode'); }
+    // bright by default (the class is in the markup); only a saved 'dark' removes it
+    let light = true; try { light = localStorage.getItem('nse_theme') !== 'dark'; } catch (_) {}
+    document.body.classList.toggle('light-mode', light); document.documentElement.classList.toggle('light-mode', light);
     const btn = document.getElementById('themeToggleBtn');
     if (btn) btn.innerHTML = (document.body.classList.contains('light-mode') ? '🌙' : '☀️') + '<i class="hi" data-h="theme-toggle">i</i>';
   })();
@@ -21843,7 +21874,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     return s;
   }
   function _xmSvg(id, top, bottom, tagY) {
-    return `<line id="${id}" x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="rgba(230,235,245,0.55)" stroke-width="1" stroke-dasharray="3,3" style="display:none;pointer-events:none;"/>` +
+    return `<line id="${id}" x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="var(--spot-ln)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="3,3" style="display:none;pointer-events:none;"/>` +
       (tagY != null ? `<g id="${id}T" style="display:none;pointer-events:none;"><rect x="0" y="${tagY - 9}" width="34" height="12" rx="2" fill="rgba(0,0,0,0.95)" stroke="rgba(255,255,255,0.25)"/><text x="17" y="${tagY}" text-anchor="middle" style="font-size:8.5px;fill:#e6ebf5;"></text></g>` : '');
   }
   function _xmTime(px, W, padL, padR) {
@@ -28463,7 +28494,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   document.addEventListener('click', e => {
     if (!e.target.closest || !e.target.closest('#hgCol')) return;
     _hgPref.c = !_hgPref.c; try { localStorage.setItem('homeGridPrefV1', JSON.stringify(_hgPref)); } catch (_) {}
-    homeGridRender();
+    homeGridRender(); homeGridPoll();
   });
   document.addEventListener('change', e => {
     if (e.target.id !== 'hgN' && e.target.id !== 'hgH50') return;
@@ -28507,7 +28538,11 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // Returns { ce: { strike: { rank, v, u, z, b, x, held } }, pe: {…} }; v / u = fast / slow ln(bid/offer), held = seconds at this rank.
   // min: at 1.5× off the norm nothing was ranked all of 2026-12-01 (rank_eval twin); at 1.1× 1-3 boxes show ~97% of the time.
   const _BFR = { tau: 30, base: 1200, floor: 0.25, min: Math.log(1.1), keep: 1.15, reach: 0.008 };
-  const _BFM = { ema: {}, held: {} };   // per contract { v, u, t }; per grid + side { strike: { rank, since } }
+  const _BFM = { ema: {}, held: {}, at: 0 };   // per contract { v, u, t }; per index, expiry and side { strike: { rank, since } }, one set for both grids; at = last ranking
+  const _bfEma = (sym, l, now) => {
+    const e = _BFM.ema[sym], dt = e ? Math.max(0, now - e.t) : 0;
+    return _BFM.ema[sym] = { v: e ? e.v + (l - e.v) * (1 - Math.exp(-dt / _BFR.tau)) : l, u: e ? e.u + (l - e.u) * (1 - Math.exp(-dt / _BFR.base)) : l, t: now };
+  };
   const _bfMax = (rows, live, fresh, now, key, spot) => {
     const m = { ce: {}, pe: {} };
     for (const p of ['ce', 'pe']) {
@@ -28515,9 +28550,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       for (const r of rows) {
         const [b, x] = live(r, p);
         if (!(b > 0 && x > 0) || !fresh(r, p)) continue;
-        const sym = r[p + '_symbol'], l = Math.log(b / x), e = _BFM.ema[sym], dt = e ? Math.max(0, now - e.t) : 0;
-        const v = e ? e.v + (l - e.v) * (1 - Math.exp(-dt / _BFR.tau)) : l, u = e ? e.u + (l - e.u) * (1 - Math.exp(-dt / _BFR.base)) : l;
-        _BFM.ema[sym] = { v, u, t: now };
+        const { v, u } = _bfEma(r[p + '_symbol'], Math.log(b / x), now);
         if (spot > 0 && Math.abs(r.strike - spot) > _BFR.reach * spot * (prev[r.strike] ? 1.25 : 1)) continue;
         c.push({ k: r.strike, v, u, z: v - u, b, x, q: b + x });
       }
@@ -28533,6 +28566,34 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     }
     return m;
   };
+  // Only the grid on screen feeds these averages, so another tab, a hidden window, a collapsed grid or a page reload leaves a gap,
+  // and a 20-minute norm restarted after a gap ranks nothing. The server keeps an hour of book totals per contract
+  // (/api/trade/book-hist, tick-store memory, no broker call): _bfGap notes each fresh contract not seen for `gap` s, _bfFill
+  // fetches its history and _bfReplay rebuilds the norm and the 2-minute shift (_bfZ) from it. History that does not reach back
+  // to the gap (the server restarted) is used only if it is at least one `base` long; otherwise the page keeps what it has.
+  const _BFH = { gap: 45, need: {}, busy: false, next: 0 };   // need: { contract: time last seen, 0 = never }
+  const _bfGap = (syms, now) => { for (const s of syms) { const e = _BFM.ema[s]; if (!(s in _BFH.need) && (!e || now - e.t > _BFH.gap)) _BFH.need[s] = e ? e.t : 0; } };
+  const _bfReplay = (sym, h, seen, off) => {   // h: [[t, bid, offer], …] oldest first, server clock; off = page clock − server clock
+    if (!h || h.length < 2) return false;
+    const a = h[0][0] + off, z = h[h.length - 1][0] + off;
+    if (seen && a > seen + _BFH.gap && z - a < _BFR.base) return false;
+    delete _BFM.ema[sym]; if (globalThis._bfSt) delete globalThis._bfSt[sym];
+    for (const [t, b, x] of h) if (b > 0 && x > 0) { _bfEma(sym, Math.log(b / x), t + off); _bfZ(sym, b, x, t + off); }
+    return true;
+  };
+  async function _bfFill() {
+    const names = Object.keys(_BFH.need).slice(0, 90), t0 = Date.now() / 1000;   // 90 = the server's _BOOK_MAX_NAMES
+    if (_BFH.busy || !names.length || t0 < _BFH.next) return;
+    _BFH.busy = true; _BFH.next = t0 + 60;   // a failure (or a server without the route) is retried in a minute
+    try {
+      const r = await fetch(`${scBase()}/api/trade/book-hist?b=${encodeURIComponent(names.join(','))}`, { signal: AbortSignal.timeout(5000) });
+      if (!r.ok) return;
+      const j = await r.json(); if (!j.hist) return;
+      const off = Date.now() / 1000 - j.now;
+      for (const s of names) { _bfReplay(s, j.hist[s], _BFH.need[s], off); delete _BFH.need[s]; }
+      _BFH.next = t0 + 2;
+    } catch (_) {} finally { _BFH.busy = false; }
+  }
   // Rank badge (①②③) at the strike cell's CE / PE edge, in the rank colour, with what put it there.
   const _bfMr = (MX, r, p) => {
     const e = MX[p][r.strike]; if (!e) return '';
@@ -28723,6 +28784,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const live = (r, p) => { const lv = book[r[p + '_symbol']]; return lv ? [lv[0], lv[1]] : [r[p + '_tbq'], r[p + '_tsq']]; };
     const SRC = {}; rows.forEach(r => ['ce', 'pe'].forEach(p => { const [b, x] = live(r, p); if (b > 0 && x > 0) SRC[r.strike + p] = _bfSrc(book[r[p + '_symbol']], o.bookAt, now); }));
     const FD = _bfFeed(Object.values(SRC), o.feed), W = _bfWalls(d, spot), AG = _bfAggSet(d, spot);
+    _bfGap(rows.flatMap(r => ['ce', 'pe'].filter(p => SRC[r.strike + p] && !_bfStale(SRC[r.strike + p], FD.ok)).map(p => r[p + '_symbol'])), now);   // before this render updates the averages
     const ratio = (b, x, put, r, st) => {
       if (!(b > 0) || !(x > 0)) return '<td>–</td>';
       if (st) return _bfCell(b, x, put, null, st);
@@ -28733,7 +28795,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       return put ? sp + gk + _bfOi(d, r, p) + _bfRange(r, p) + q : q + _bfRange(r, p) + _bfOi(d, r, p) + gk + sp;
     };
     const any = rows.some(r => (live(r, 'ce')[0] > 0) || (live(r, 'pe')[0] > 0));
-    const MX = _bfMax(rows, live, (r, p) => { const s = SRC[r.strike + p]; return !!s && !_bfStale(s, FD.ok); }, now, `${o.gid || ''}|${state.symbol || 'NIFTY'}|${o.expiry || ''}`, spot);   // top 3 books per side off their own norm: red / yellow / green box from the strike out to that side's edge
+    const fresh = (r, p) => { const s = SRC[r.strike + p]; return !!s && !_bfStale(s, FD.ok); };
+    if (FD.ok) { if (now - _BFM.at > _BFH.gap) _BFM.held = {}; _BFM.at = now; }   // ranks carry over a Home / Scalper switch, not a longer absence
+    const MX = !FD.ok ? { ce: {}, pe: {} } : _bfMax(rows, live, fresh, now, `${state.symbol || 'NIFTY'}|${o.expiry || ''}`, spot);   // top 3 books per side off their own norm: red / yellow / green box from the strike out to that side's edge
     const tbl = rows.map(r => `<tr class="${r.strike === o.atm ? 'atm' : ''}${MX.ce[r.strike] ? ` mxc mc${MX.ce[r.strike].rank} fc${MX.ce[r.strike].z > 0 ? 'b' : 's'}` : ''}${MX.pe[r.strike] ? ` mxp mp${MX.pe[r.strike].rank} fp${MX.pe[r.strike].z > 0 ? 'b' : 's'}` : ''}${o.sel != null && o.sel !== '' && String(r.strike) === String(o.sel) ? ' sel' : ''}">${cell(r, false)}<td class="k"${o.click ? ` data-k="${r.strike}" title="Show ${fmtInt(r.strike)} on the chart"` : ''}>${_bfMr(MX, r, 'ce')}${fmtInt(r.strike)}${_bfWall(d, r.strike, W)}${_bfIv(r)}${_bfMr(MX, r, 'pe')}</td>${cell(r, true)}</tr>`).join('');
     return `<div class="cap">${o.ctl || ''}${escapeHtml(state.symbol || 'NIFTY')} ${escapeHtml(String(o.expiry || ''))} · CE bid · offer · ratio · day range · OI · δ θ/h · spread | strike ΔIV | PE spread · δ θ/h · OI · day range · bid · offer · ratio · ATM ${fmtInt(o.atm)}${_bfStr(d)}${_bfVol(d)}${FD.html}${any && FD.ok ? _bfAgg(Object.values(SCR), W) : ''}${_bfWallRead(W)}${_bfDesk(d, spot, now, W)}</div>` +
       (any ? '' : '<div class="cap warn">No order-book totals yet: Zerodha sends them while the market is open (09:15–15:30), so they fill in when it opens.</div>') +
@@ -28751,12 +28815,14 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     try {
       const r = await fetch(`${scBase()}/api/trade/state?b=${encodeURIComponent(_hgNames.join(','))}`, { signal: AbortSignal.timeout(3000) });
       const j = await r.json(); _hgBook = j.book || {}; _hgBookAt = Date.now() / 1000; _hgFeed = j.feed || null;
+      homeGridRender(); _bfFill();
     } catch (_) {} finally { _hgBusy = false; }
   }
   setInterval(homeGridPoll, 1500);
   function homeGridRender() {
     const el = document.getElementById('homeGrid'); if (!el) return;
     try {
+      if (state.lastData) _bfSpot(String(state.lastData.symbol || ''), +state.lastData.underlying_value, Date.now() / 1000);   // on every tab: keeps the caption's 15-min move warm
       const svgEl = document.getElementById('chartSvg') || document.getElementById('renkoSvg');
       if (!['NIFTY', 'BANKNIFTY'].includes(state.symbol || 'NIFTY') || !svgEl || !svgEl.getClientRects().length) { el.style.display = 'none'; return; }   // an SVG has no offsetParent: ask for its boxes instead
       const d = state.lastData;
@@ -28771,7 +28837,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         rows.forEach((r, i) => { const x = Math.abs(r.strike - spot); if (x < bd) { bd = x; ai = i; } });
         const show = rows.slice(Math.max(0, ai - HN), ai + HN + 1), atm = rows[ai].strike;   // low to high
         _hgNames = show.flatMap(r => [r.ce_symbol, r.pe_symbol]);
-        html = _bfGrid({ gid: 'hg', d, rows: show, atm, expiry: d.expiry, book: _hgBook, bookAt: _hgBookAt, feed: _hgFeed, spot });
+        html = _bfGrid({ d, rows: show, atm, expiry: d.expiry, book: _hgBook, bookAt: _hgBookAt, feed: _hgFeed, spot });
       }
       el.style.display = '';
       { const ns = document.getElementById('hgN'), hc = document.getElementById('hgH50'); if (ns && document.activeElement !== ns) ns.value = String(HN); if (hc) hc.checked = h50; document.getElementById('hgH50Wrap').style.display = isNf ? '' : 'none'; }
@@ -29054,13 +29120,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const pad = (hi - lo) * 0.08 || lo * 0.001; lo -= pad; hi += pad;
       const yS = v => padT + (1 - (v - lo) / (hi - lo)) * plotH;
       for (const t of niceTicks(lo, hi, 4))
-        svg += `<text x="${(W - padR + 4).toFixed(1)}" y="${(yS(t) + 3).toFixed(1)}" style="font-size:8.5px;fill:rgba(220,225,235,0.75);">${fmtInt(Math.round(t))}</text>`;
+        svg += `<text x="${(W - padR + 4).toFixed(1)}" y="${(yS(t) + 3).toFixed(1)}" style="font-size:8.5px;fill:var(--spot-ln);fill-opacity:.75;">${fmtInt(Math.round(t))}</text>`;
       const P = px.map(p => [xs(p.sl), yS(p.v)]);
-      svg += `<path d="${pathOf(P)}" fill="none" stroke="rgba(220,225,235,0.85)" stroke-width="1.6"/>`;
+      svg += `<path d="${pathOf(P)}" fill="none" stroke="var(--spot-ln)" stroke-opacity="0.85" stroke-width="1.6"/>`;
       const last = px[px.length - 1];
-      svg += `<circle cx="${xs(last.sl).toFixed(1)}" cy="${yS(last.v).toFixed(1)}" r="2.2" fill="rgba(220,225,235,0.95)"/>`;
+      svg += `<circle cx="${xs(last.sl).toFixed(1)}" cy="${yS(last.v).toFixed(1)}" r="2.2" fill="var(--spot-ln)"/>`;
       const chg = last.v - px[0].v;
-      legend.push(`<span style="color:rgba(220,225,235,0.9);font-size:9.5px;">● ${escapeHtml(state.symbol || 'NIFTY')} <b>${fmtInt(Math.round(last.v))}</b> <span style="opacity:.7;">${chg >= 0 ? '+' : ''}${chg.toFixed(0)}</span></span>`);
+      legend.push(`<span style="color:var(--spot-ln);font-size:9.5px;">● ${escapeHtml(state.symbol || 'NIFTY')} <b>${fmtInt(Math.round(last.v))}</b> <span style="opacity:.7;">${chg >= 0 ? '+' : ''}${chg.toFixed(0)}</span></span>`);
     }
 
     // ── CVD: cumulative volume delta, from the candles ──────────────
@@ -34974,6 +35040,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'chartCfg',            // chart interval, EMAs, VWAP, pivot type, poll rate
     'voiceMode', 'masterMute', 'alertVolume', 'alertSound', 'alertDuration',
     'defaultsRevV1',       // marker for the one-time defaults update (_defaultsRev); harmless to rerun
+    'nse_theme',           // dark / bright: back to bright, the default
     'sq9Conv', 'tvWlOpen',
   ];
   // Never cleared. These are YOUR DATA, not settings - losing them to a
@@ -35024,18 +35091,17 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
                       // connection detail, not a preference: clearing it would
                       // point the dashboard at nothing and look like a crash
                       'serverUrl'];
-  // Deliberately in NEITHER list: nse_theme and nse_active_tab. Resetting a
-  // theme or jumping the user to a different tab is a surprise, not a fix -
-  // a "restore alert defaults" button should not change how the app looks or
-  // where you were standing. They are listed here so the omission is a
-  // decision on record rather than something that looks overlooked.
+  // Deliberately in NEITHER list: nse_active_tab. Jumping the user to a
+  // different tab is a surprise, not a fix. Listed here so the omission is a
+  // decision on record rather than something that looks overlooked. (The theme
+  // was here too until the bright theme became the default, 2026-12-03.)
   function _resetSettings() {
     const found = _SETTINGS_KEYS.filter(k => { try { return localStorage.getItem(k) !== null; } catch (_) { return false; } });
     const kept = _KEEP_KEYS.filter(k => { try { return localStorage.getItem(k) !== null; } catch (_) { return false; } });
     const msg = `Reset ${found.length} setting${found.length === 1 ? '' : 's'} on THIS browser to the recommended Nifty defaults?\n\n` +
       (found.length ? `Will be reset:\n  ${found.join(', ')}\n\n` : '') +
       (kept.length ? `Will be KEPT (your data):\n  ${kept.join(', ')}\n\n` : '') +
-      `Every checkbox, selector and number box returns to its default (chart zoom and a historical date are kept).\n` +
+      `Every checkbox, selector and number box returns to its default, and the theme to bright (chart zoom and a historical date are kept).\n` +
       `Other computers are unaffected. This page and any other open dashboard tab in this browser will reload.`;
     if (!confirm(msg)) return;
     window._settingsResetting = true;
@@ -35805,7 +35871,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         <text x="${W - padR + 3}" y="${(y(lastC.spot) + 3).toFixed(1)}" style="font-size:9px;fill:var(--text);">spot</text>
         <text x="${W - padR + 3}" y="${(y(lastC.flip) + 3).toFixed(1)}" style="font-size:9px;fill:var(--gold,#d4af37);">flip</text>
       </svg>
-      <div style="font-size:9.5px;color:#9ab;padding:2px 4px;">Spot (white) against the gamma flip level (gold) through the session. Spot is currently <b style="color:${above ? 'var(--pos)' : 'var(--neg)'};">${above ? 'ABOVE' : 'BELOW'}</b> the flip at ${fmtInt(Math.round(lastC.flip))} — ${above ? 'positive-gamma regime: dealer hedging leans against moves, so dips get bought and ranges hold' : 'negative-gamma regime: hedging chases price, so moves extend and volatility feeds itself'}. Watch whether price is chasing the flip or the flip is chasing price: the latter means positioning is being rebuilt around the new level.</div>`;
+      <div style="font-size:9.5px;color:#9ab;padding:2px 4px;">Spot (white, black in the bright theme) against the gamma flip level (gold) through the session. Spot is currently <b style="color:${above ? 'var(--pos)' : 'var(--neg)'};">${above ? 'ABOVE' : 'BELOW'}</b> the flip at ${fmtInt(Math.round(lastC.flip))} — ${above ? 'positive-gamma regime: dealer hedging leans against moves, so dips get bought and ranges hold' : 'negative-gamma regime: hedging chases price, so moves extend and volatility feeds itself'}. Watch whether price is chasing the flip or the flip is chasing price: the latter means positioning is being rebuilt around the new level.</div>`;
   }
 
   // ── 4. Volatility surface: IV across strikes and expiries ─────────
@@ -37074,7 +37140,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       ${beLines}
       ${spotLine}
       <polyline points="${sliderLine}" style="fill:none;stroke:var(--accent);stroke-width:1.6;stroke-dasharray:5,3"/>
-      ${nowLine ? `<polyline points="${nowLine}" style="fill:none;stroke:rgba(255,255,255,.45);stroke-width:1;stroke-dasharray:2,3"/>` : ''}
+      ${nowLine ? `<polyline points="${nowLine}" style="fill:none;stroke:var(--muted);stroke-width:1;stroke-dasharray:2,3"/>` : ''}
       ${cappedCurve ? `<polyline points="${cappedLine}" style="fill:none;stroke:var(--neg);stroke-width:1.4;stroke-dasharray:1,3"/>` : ''}
       <polyline points="${expiryLine}" style="fill:none;stroke:var(--text);stroke-width:1.8"/>
       ${greekLine}
@@ -41918,7 +41984,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   const scIsStruct = () => SC.pref.struct !== 'single';
   const scVerb = () => SC.pref.side === 'S' ? 'Sell' : 'Buy';
   const scPosSg = p => p.side === 'short' ? -1 : 1;
-  const SC_UP = '#2ecc8f', SC_DN = '#ff5d6c', SC_AMB = '#e8b339', SC_BLUE = '#7d9bff', SC_VIO = '#b794f6', SC_VWAP = '#2f9bff', SC_FLAT = '#6b7388';
+  const SC_UP = 'var(--sc-up)', SC_DN = 'var(--sc-dn)', SC_AMB = 'var(--sc-amber)', SC_BLUE = 'var(--sc-blue)', SC_VIO = 'var(--c-vio)', SC_VWAP = 'var(--c-vwap)', SC_FLAT = 'var(--c-flat)';   // theme palette: the CSS block at #tab-scalp
   const $sc = id => document.getElementById(id);
   const scBase = () => els.serverUrl.value.replace(/\/+$/, '');
   const scNum = (v, d = 2) => (v == null || !isFinite(v)) ? '–' : (+v).toFixed(d);
@@ -42237,7 +42303,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         }
       }
       if (typeof _turn !== 'undefined' && _turn.trig && (_turn.st === 'BUY' || _turn.st === 'SELL')) {
-        mk('ts', _turn.trig.stop, '#ff9d4d', '6,3', false, () => `turn stop ${fmtInt(Math.round(_turn.trig.stop))}`);
+        mk('ts', _turn.trig.stop, 'var(--warm)', '6,3', false, () => `turn stop ${fmtInt(Math.round(_turn.trig.stop))}`);
         mk('tt', _turn.trig.target, SC_BLUE, '6,3', false, () => `turn target ${fmtInt(Math.round(_turn.trig.target))}`);
       }
       return out;
@@ -42246,10 +42312,10 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     if (pos) {
       const e = pos.exits, avg = pos.avg, qty = pos.qty, sg = scPosSg(pos), risk = e.sl ? sg * (avg - e.sl) : (pos.eff_sl ? sg * (avg - pos.eff_sl) : 0);
       const pl = v => scRsS((v - avg) * qty * sg), word = sg > 0 ? 'bought' : 'sold';
-      mk('entry', avg, '#cfd6e6', '2,3', false, () => `${pos.role === 'hedge' ? 'wing ' : ''}${word} ${fmtP(avg)} · ${pos.lots} lot${pos.lots > 1 ? 's' : ''}`);
+      mk('entry', avg, 'var(--c-entry)', '2,3', false, () => `${pos.role === 'hedge' ? 'wing ' : ''}${word} ${fmtP(avg)} · ${pos.lots} lot${pos.lots > 1 ? 's' : ''}`);
       if (pos.role === 'hedge') return out;
       if (e.sl) mk('sl', e.sl, SC_DN, '', true, v => `stop ${fmtP(v)}  ${pl(v)}`);
-      if (pos.eff_sl && (!e.sl || (sg > 0 ? pos.eff_sl > e.sl + 0.001 : pos.eff_sl < e.sl - 0.001))) mk('trail', pos.eff_sl, '#ff9d4d', '3,3', false, v => `trailing stop ${fmtP(v)}  ${pl(v)}`);
+      if (pos.eff_sl && (!e.sl || (sg > 0 ? pos.eff_sl > e.sl + 0.001 : pos.eff_sl < e.sl - 0.001))) mk('trail', pos.eff_sl, 'var(--warm)', '3,3', false, v => `trailing stop ${fmtP(v)}  ${pl(v)}`);
       if (e.tp) mk('tp', e.tp, SC_UP, '', true, v => `target ${fmtP(v)}  ${pl(v)}${risk > 0 ? `  ${(sg * (v - avg) / risk).toFixed(1)}R` : ''}`);
       if (e.tp1 && !e.tp1_done) mk('tp1', e.tp1, SC_AMB, '', true, v => `partial ${fmtP(v)} (${e.tp1_pct}%)  ${pl(v)}`);
       return out;
@@ -42257,7 +42323,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const L = T.L, sg = scSgn(), px = scEntryPx(L);
     if (L && px) {
       const lots = scLots(T.kind), qty = lots * L.lot, pl = v => scRsS((v - px) * qty * sg);
-      mk('entry', px, '#cfd6e6', '2,3', false, () => `${sg > 0 ? 'buy' : 'sell'} at ${fmtP(px)} · ${lots} lot${lots > 1 ? 's' : ''}`);
+      mk('entry', px, 'var(--c-entry)', '2,3', false, () => `${sg > 0 ? 'buy' : 'sell'} at ${fmtP(px)} · ${lots} lot${lots > 1 ? 's' : ''}`);
       if (!scIsStruct()) {
         if (scEn('sl_pts')) mk('psl', Math.max(0.05, px - sg * scEn('sl_pts')), SC_DN, '5,4', true, v => `plan stop ${fmtP(v)}  ${pl(v)}`);
         if (scEn('tp_pts')) mk('ptp', Math.max(0.05, px + sg * scEn('tp_pts')), SC_UP, '5,4', true, v => `plan target ${fmtP(v)}  ${pl(v)}`);
@@ -42273,7 +42339,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     return { out, step };
   }
   // ── indicators: EMA 5/13 crossover, RSI with a moving average ──
-  const SC_E50 = '#b388ff', SC_E100 = '#69f0ae', SC_E200 = '#eb3b5a', SC_EF = '#40c4ff', SC_ES = '#ffab40', SC_RSI = '#d6dcea', SC_RMA = '#ffd54f', SC_OB = '#ef5350', SC_OS = '#26a69a';
+  const SC_E50 = 'var(--c-e50)', SC_E100 = 'var(--c-e100)', SC_E200 = 'var(--c-e200)', SC_EF = 'var(--c-ef)', SC_ES = 'var(--c-es)', SC_RSI = 'var(--c-rsi)', SC_RMA = 'var(--c-rma)', SC_OB = 'var(--c-ob)', SC_OS = 'var(--c-os)';
   function scEmaArr(cl, n) {
     const out = new Array(cl.length).fill(null); if (cl.length < n || n < 1) return out;
     let e = 0; for (let i = 0; i < n; i++) e += cl[i]; e /= n; out[n - 1] = e;
@@ -42372,7 +42438,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       row('e100', 'EMA 100', 'The 100-period exponential moving average of the close.', `<span class="sw" style="background:${SC_E100}"></span>100`) +
       row('e200', 'EMA 200', 'The 200-period exponential moving average of the close: the long-term trend line. Needs 200 bars of history to start.', `<span class="sw" style="background:${SC_E200}"></span>200`) +
       row('ttr', 'Trend ribbon', 'Trend Target Ribbon (BOSWaves): ALMA trend ribbon with Trend Glow columns in the trend colour, flip diamonds, and the latest position\'s entry, stop and 1R-4R targets. Drawn on closed candles only. The gear opens its own Scalper settings.', `<span class="sw" style="background:#00FF00"></span>bull <span class="sw" style="background:#FF0066"></span>bear`) +
-      row('sqz', 'Squeeze Momentum', 'LazyBear squeeze momentum in its own pane above the RSI: histogram is the momentum (bright = growing, dark = fading), dots on the zero line show the squeeze (white = coiling, grey = released, blue = none). The gear opens its own Scalper settings, separate from Home.', `<span class="sw" style="background:#00ff00"></span>mom <span class="sw" style="background:#e8e8e8"></span>squeeze`) +
+      row('sqz', 'Squeeze Momentum', 'LazyBear squeeze momentum in its own pane above the RSI: histogram is the momentum (bright = growing, dark = fading), dots on the zero line show the squeeze (white, black in the bright theme = coiling, grey = released, blue = none). The gear opens its own Scalper settings, separate from Home.', `<span class="sw" style="background:#00ff00"></span>mom <span class="sw" style="background:var(--c-white)"></span>squeeze`) +
       row('wt', 'WaveTrend', 'LazyBear WaveTrend (WT1 / WT2, overbought and oversold levels, divergence) sharing the squeeze pane. The gear opens its own Scalper settings, separate from Home.', `<span class="sw" style="background:#00E676"></span>WT1 <span class="sw" style="background:#FF5252"></span>WT2`) +
       row('dir', 'Direction (book, walls, other index)', 'Index direction pane above the RSI, recorded by the server every 10 s. Bars: the composite of the three reads that beat 50% in bias_eval.py (grid-average book shift, walls lean, the other index\'s book shift), solid from ±' + _BF.dir + '. Lines: those three parts. Strips: PCR, OI and futures CVD 15-min changes and the gamma regime, context only (they tested at or below 50%); India VIX, ATM IV and ATM straddle 15-min changes (amber = vol bid, blue = offered), ~60% in bias_eval.py on four sessions, kept out of the composite until about 20 sessions confirm them. A lean, not a signal.',
         `<span class="sw" style="background:${SC_DIR.bs}"></span>book <span class="sw" style="background:${SC_DIR.w}"></span>walls <span class="sw" style="background:${SC_DIR.oth}"></span>other`) +
@@ -42415,7 +42481,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     try { svg = scWithCfg(() => _sqzPaneSvg(cs, i => bx(i - sh), W, padL, padR, H)); }
     finally { _chart.show = sv.s; _chart.interval = sv.iv; _chart.liveBar = sv.lb; window._noTimeGrid = false; }
     if (!svg) return '';
-    svg = svg.replace(/data-indset="(sqz|wt)"/g, 'data-indset="sc_$1"').replace(/xclipQ/g, 'scXclipQ').replace(/sqzXM/g, 'scSqzXM').replace(/var\(--wash\)/g, '#0a0c11').replace(/var\(--muted,#789\)/g, '#7a8398');
+    svg = svg.replace(/data-indset="(sqz|wt)"/g, 'data-indset="sc_$1"').replace(/xclipQ/g, 'scXclipQ').replace(/sqzXM/g, 'scSqzXM').replace(/var\(--wash\)/g, 'var(--c-pane)').replace(/var\(--muted,#789\)/g, 'var(--c-dim)');
     return svg.replace(/^<svg viewBox="([^"]*)" style="[^"]*">/, `<svg x="0" y="${top}" width="${W}" height="${H}" viewBox="$1" overflow="hidden">`);
   }
   // ── direction pane (above the RSI). The server records it (nse_dirflow.py, /api/dir-history) every 10 s per index from the
@@ -42427,7 +42493,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // offered, as in the grid) scored ~60% at 5 min in bias_eval.py (vix15 / iv15 / str15: rising vol led lower) on the first
   // four sessions, but stay out of the composite until about 20 sessions confirm them. Information, not a trade call.
   const SC_DIR_H = 170;
-  const SC_DIR = { bs: '#4da3ff', w: '#e8b339', oth: '#c58cff', gp: '#5b7a99', gn: '#e8b339', vb: '#e8b339', vo: '#6ea8ff' };
+  const SC_DIR = { bs: 'var(--c-bs)', w: 'var(--sc-amber)', oth: 'var(--c-oth)', gp: 'var(--c-gp)', gn: 'var(--sc-amber)', vb: 'var(--sc-amber)', vo: 'var(--c-vo)' };
   const SC_DIR_VOL = { vix: 0.3, iv: 0.75, strd: 5 };   // full-strength strip at this 15-min change (about 2.5x bias_eval's strongest-30% cut)
   const SC_DIR_ROWS = [['pcr', 'PCR 15m', 'Put/call OI ratio over the grid strikes, change over 15 min: green = puts added faster (read as support), red = calls. Tested ~50% in bias_eval.py: context, not in the score.'],
     ['noi', 'OI 15m', 'Put OI added minus call OI added today over the grid strikes, change over 15 min: green = more put writing. Context, not in the score.'],
@@ -42484,11 +42550,11 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const D = SC.dir, pts = D ? (D.prev || []).concat(D.pts) : [], at = scDirAt(vis, tf, pts), nv = vis.length;
     const rowH = 9, rowsH = SC_DIR_ROWS.length * rowH, mainTop = top + 16, mainH = H - 16 - rowsH - 4, mid = mainTop + mainH / 2, ky = mainH / 2 - 2;
     const yv = v => mid - Math.max(-1, Math.min(1, v)) * ky, f = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(2);
-    let s = `<rect x="${x0}" y="${top}" width="${x1 - x0}" height="${H}" fill="#0a0c11"/><line x1="${x0}" x2="${x1}" y1="${top}" y2="${top}" stroke="#262b36"/>`;
-    for (const [v, op, dash] of [[0, .6, ''], [_BF.dir, .45, '2,3'], [-_BF.dir, .45, '2,3']]) s += `<line x1="${x0}" x2="${x1}" y1="${yv(v).toFixed(1)}" y2="${yv(v).toFixed(1)}" stroke="#8b93a7" opacity="${op}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+    let s = `<rect x="${x0}" y="${top}" width="${x1 - x0}" height="${H}" fill="var(--c-pane)"/><line x1="${x0}" x2="${x1}" y1="${top}" y2="${top}" stroke="var(--c-sep)"/>`;
+    for (const [v, op, dash] of [[0, .6, ''], [_BF.dir, .45, '2,3'], [-_BF.dir, .45, '2,3']]) s += `<line x1="${x0}" x2="${x1}" y1="${yv(v).toFixed(1)}" y2="${yv(v).toFixed(1)}" stroke="var(--c-mid)" opacity="${op}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
     s += `<text x="${x1 + 6}" y="${(yv(1) + 7).toFixed(1)}" fill="${SC_UP}" font-size="9">bull</text><text x="${x1 + 6}" y="${(yv(-1) - 1).toFixed(1)}" fill="${SC_DN}" font-size="9">bear</text>`;
     if (!at.some(p => p)) {
-      s += `<text x="${(x0 + x1) / 2}" y="${mid + 3}" text-anchor="middle" fill="#7a8398" font-size="10.5">No direction history for these bars yet: the server records it during the session (09:15–15:30) and rebuilds past sessions from replay/.</text>`;
+      s += `<text x="${(x0 + x1) / 2}" y="${mid + 3}" text-anchor="middle" fill="var(--c-dim)" font-size="10.5">No direction history for these bars yet: the server records it during the session (09:15–15:30) and rebuilds past sessions from replay/.</text>`;
       return { svg: s, p: null };
     }
     const bw = Math.max(1, Math.min(12, step * 0.7));
@@ -42511,10 +42577,10 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         const col = k === 'gex' ? (v > 0 ? SC_DIR.gp : SC_DIR.gn) : vol ? (v > 0 ? SC_DIR.vb : SC_DIR.vo) : (v > 0 ? SC_UP : SC_DN), op = k === 'gex' ? .55 : Math.min(.9, .15 + .75 * Math.abs(v) / mx);
         s += `<rect x="${(bx(i) - step / 2).toFixed(1)}" y="${yy}" width="${(step + 0.4).toFixed(1)}" height="${rowH - 1}" fill="${col}" opacity="${op.toFixed(2)}"/>`;
       });
-      s += `<text x="${x0 + 3}" y="${yy + 7}" fill="#9aa3b5" font-size="8" style="paint-order:stroke;stroke:#0a0c11;stroke-width:2.5px"><title>${tip}</title>${name}</text>`;
+      s += `<text x="${x0 + 3}" y="${yy + 7}" fill="var(--c-lab)" font-size="8" style="paint-order:stroke;stroke:var(--c-pane);stroke-width:2.5px"><title>${tip}</title>${name}</text>`;
     });
     const lastI = (() => { for (let i = nv - 1; i >= 0; i--) if (at[i] && at[i].dir != null) return i; return -1; })();
-    if (lastI >= 0) { const v = at[lastI].dir; s += `<rect x="${x1 + 26}" y="${(yv(v) - 7).toFixed(1)}" width="44" height="14" fill="${Math.abs(v) >= _BF.dir ? (v >= 0 ? SC_UP : SC_DN) : '#4d5568'}"/><text x="${x1 + 29}" y="${(yv(v) + 3).toFixed(1)}" fill="#05070a" font-size="10" font-weight="700">${f(v)}</text>`; }
+    if (lastI >= 0) { const v = at[lastI].dir; s += `<rect x="${x1 + 26}" y="${(yv(v) - 7).toFixed(1)}" width="44" height="14" fill="${Math.abs(v) >= _BF.dir ? (v >= 0 ? SC_UP : SC_DN) : 'var(--c-faint)'}"/><text x="${x1 + 29}" y="${(yv(v) + 3).toFixed(1)}" fill="var(--c-ink)" font-size="10" font-weight="700">${f(v)}</text>`; }
     const hiI = hi >= 0 && hi < nv && at[hi] ? hi : lastI, hp = hiI >= 0 ? at[hiI] : null;
     return { svg: s, p: hp ? Object.assign({}, hp, { _v: { vix: scDirVol(pts, hp, 'vix'), iv: scDirVol(pts, hp, 'iv'), strd: scDirVol(pts, hp, 'strd') } }) : null };
   }
@@ -42547,7 +42613,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     if (wrapEl && wrapEl.dataset.h !== String(wantH)) { wrapEl.style.height = wantH + 'px'; wrapEl.dataset.h = String(wantH); }
     const W = Math.max(320, svg.clientWidth || 800), H = Math.max(280, svg.clientHeight || 480);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    const note = t => { SC.svgS = null; svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="#7a8398" font-size="12" style="font-family:'IBM Plex Sans',sans-serif">${t}</text>`; SC.geom = null; };
+    const note = t => { SC.svgS = null; svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="var(--c-dim)" font-size="12" style="font-family:'IBM Plex Sans',sans-serif">${t}</text>`; SC.geom = null; };
     if (!T) return note('Pick a strike on the ladder to chart it.');
     const tape = SC.tape[T.name], tf = SC.pref.tf;
     scEnsureHist(T, tf);
@@ -42577,7 +42643,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     SC.geom = { lo: flo, hi: fhi, TOP, pH, x0, x1, W, H, step, nv, vis, T };
     const tk = scTicks(flo, fhi, 5), dec = tk.step < 0.1 ? 3 : tk.step < 1 ? 2 : tk.step < 10 ? 1 : 0, dec2 = isSpot ? 1 : 2;
     let s = `<defs><clipPath id="scClipP"><rect x="${x0}" y="${TOP}" width="${x1 - x0}" height="${pH}"/></clipPath></defs>`;
-    for (const v of tk.out) s += `<line x1="${x0}" x2="${x1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="#12151c"/><text x="${x1 + 6}" y="${(y(v) + 3).toFixed(1)}" fill="#6b7388" font-size="10">${v.toFixed(dec)}</text>`;
+    for (const v of tk.out) s += `<line x1="${x0}" x2="${x1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--c-grid)"/><text x="${x1 + 6}" y="${(y(v) + 3).toFixed(1)}" fill="var(--c-axis)" font-size="10">${v.toFixed(dec)}</text>`;
     // zones: the risk and the reward of the bracket as areas
     const E = lines.find(l => l.id === 'entry'), SL = lines.find(l => l.id === 'sl' || l.id === 'psl'), TP = lines.find(l => l.id === 'tp' || l.id === 'ptp');
     const live = l => (SC.drag && SC.drag.id === l.id) ? SC.drag.price : l.price;
@@ -42614,7 +42680,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       for (const c of ind.cross) {
         const i = c.i - off0; if (i < 0 || i >= nv) continue; const b = vis[i], cx = bx(i), bull = c.dir > 0;
         const my = bull ? Math.min(TOP + pH - 10, y(b.l) + 11) : Math.max(TOP + 10, y(b.h) - 11), col = bull ? SC_UP : SC_DN;
-        s += `<path d="${bull ? `M${cx.toFixed(1)},${(my - 6).toFixed(1)}L${(cx - 6).toFixed(1)},${(my + 5).toFixed(1)}L${(cx + 6).toFixed(1)},${(my + 5).toFixed(1)}Z` : `M${cx.toFixed(1)},${(my + 6).toFixed(1)}L${(cx - 6).toFixed(1)},${(my - 5).toFixed(1)}L${(cx + 6).toFixed(1)},${(my - 5).toFixed(1)}Z`}" fill="${col}" stroke="#05070a" stroke-width=".8"><title>${scT(b.t)}  EMA ${SC.pref.emaF} crossed ${bull ? 'above' : 'below'} EMA ${SC.pref.emaS}${bull ? ': bullish' : ': bearish'}</title></path>`;
+        s += `<path d="${bull ? `M${cx.toFixed(1)},${(my - 6).toFixed(1)}L${(cx - 6).toFixed(1)},${(my + 5).toFixed(1)}L${(cx + 6).toFixed(1)},${(my + 5).toFixed(1)}Z` : `M${cx.toFixed(1)},${(my + 6).toFixed(1)}L${(cx - 6).toFixed(1)},${(my - 5).toFixed(1)}L${(cx + 6).toFixed(1)},${(my - 5).toFixed(1)}Z`}" fill="${col}" stroke="var(--c-ink)" stroke-width=".8"><title>${scT(b.t)}  EMA ${SC.pref.emaF} crossed ${bull ? 'above' : 'below'} EMA ${SC.pref.emaS}${bull ? ': bullish' : ': bearish'}</title></path>`;
       }
       s += '</g>';
     }
@@ -42632,15 +42698,15 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       const price = live(ln), txt = ln.label(price);
       if (ln.off) {
         const yy = ln.off === 'up' ? TOP + 9 : TOP + pH - 9, w = txt.length * 6.1 + 14;
-        s += `<rect x="${x0 + 6}" y="${yy - 8}" width="${w}" height="14" rx="3" fill="#0b0d12" stroke="${ln.col}"/><text x="${x0 + 12}" y="${yy + 3}" fill="${ln.col}" font-size="10">${ln.off === 'up' ? '▲' : '▼'} ${txt}</text>`;
+        s += `<rect x="${x0 + 6}" y="${yy - 8}" width="${w}" height="14" rx="3" fill="var(--c-chip)" stroke="${ln.col}"/><text x="${x0 + 12}" y="${yy + 3}" fill="${ln.col}" font-size="10">${ln.off === 'up' ? '▲' : '▼'} ${txt}</text>`;
         continue;
       }
       const yy = y(price), w = txt.length * 6.1 + 12;
       s += `<line x1="${x0}" x2="${x1}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="${ln.col}" stroke-width="${ln.drag ? 1.4 : 1}"${ln.dash ? ` stroke-dasharray="${ln.dash}"` : ''} opacity="${ln.drag ? 1 : .85}"/>`;
       s += `<g${ln.drag ? ` class="sc-h" data-h="${ln.id}"` : ''}>${ln.drag ? `<rect x="${x0}" y="${(yy - 8).toFixed(1)}" width="${x1 - x0}" height="16" fill="transparent"/>` : ''}` +
-           `<rect x="${x0 + 6}" y="${(yy - 9).toFixed(1)}" width="${w.toFixed(0)}" height="14" rx="3" fill="#0b0d12" stroke="${ln.col}"/>` +
+           `<rect x="${x0 + 6}" y="${(yy - 9).toFixed(1)}" width="${w.toFixed(0)}" height="14" rx="3" fill="var(--c-chip)" stroke="${ln.col}"/>` +
            `<text x="${x0 + 12}" y="${(yy + 2).toFixed(1)}" fill="${ln.col}" font-size="10">${ln.drag ? '⇕ ' : ''}${txt}</text></g>`;
-      s += `<rect x="${x1 + 1}" y="${(yy - 7).toFixed(1)}" width="${R - 3}" height="14" fill="${ln.col}"/><text x="${x1 + 5}" y="${(yy + 3).toFixed(1)}" fill="#05070a" font-size="10" font-weight="600">${price.toFixed(dec2)}</text>`;
+      s += `<rect x="${x1 + 1}" y="${(yy - 7).toFixed(1)}" width="${R - 3}" height="14" fill="${ln.col}"/><text x="${x1 + 5}" y="${(yy + 3).toFixed(1)}" fill="var(--c-ink)" font-size="10" font-weight="600">${price.toFixed(dec2)}</text>`;
     }
     // your fills: ▲ buy / ▼ sell at the price filled (solid = entry, outlined = exit), entry joined to exit by a dotted line with the result
     if (SC.st) {
@@ -42659,14 +42725,14 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         const tri = up ? `${x.toFixed(1)},${(yy - 1).toFixed(1)} ${(x - 6.5).toFixed(1)},${(yy + 11).toFixed(1)} ${(x + 6.5).toFixed(1)},${(yy + 11).toFixed(1)}` : `${x.toFixed(1)},${(yy + 1).toFixed(1)} ${(x - 6.5).toFixed(1)},${(yy - 11).toFixed(1)} ${(x + 6.5).toFixed(1)},${(yy - 11).toFixed(1)}`;
         const nm = `${fmtInt(f.strike)} ${f.typ}${f.sg < 0 ? ' short' : ''}`, verb = f.buy ? 'Bought' : 'Sold';
         const tip = `${verb} ${f.qty}${f.lots ? ` (${f.lots} lot${f.lots > 1 ? 's' : ''})` : ''} ${isSpot ? nm + ' ' : ''}@ ${f.price.toFixed(2)} · ${scT(f.t * 1000)} · ${ent ? (f.open ? 'open position' : 'entry') : 'exit'}${f.why ? ' · ' + f.why : ''}${f.net != null ? ` · ${f.net >= 0 ? '+' : '−'}₹${Math.abs(Math.round(f.net)).toLocaleString('en-IN')} net` : ''}`;
-        mk += `<g class="sc-mk"><polygon points="${tri}" fill="${ent ? col : '#0b0d12'}" fill-opacity="${ent ? .95 : .85}" stroke="${col}" stroke-width="1.6"/><title>${escapeHtml(tip)}</title></g>`;
+        mk += `<g class="sc-mk"><polygon points="${tri}" fill="${ent ? col : 'var(--c-chip)'}" fill-opacity="${ent ? .95 : .85}" stroke="${col}" stroke-width="1.6"/><title>${escapeHtml(tip)}</title></g>`;
         if (f.k === 'out' && f.net != null && !isSpot) mk += `<text x="${(x + 9).toFixed(1)}" y="${(yy + (up ? 9 : -4)).toFixed(1)}" fill="${f.net >= 0 ? SC_UP : SC_DN}" font-size="10" font-weight="600">${f.net >= 0 ? '+' : '−'}₹${Math.abs(Math.round(f.net)).toLocaleString('en-IN')}</text>`;
       }
       s += mk;
     }
     // last price tag and, with a position, its live P&L
     const lastB = vis[nv - 1], ly = y(lastB.c), lcol = lastB.c >= lastB.o ? SC_UP : SC_DN;
-    s += `<line x1="${x0}" x2="${x1}" y1="${ly.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="${lcol}" opacity=".35"/><rect x="${x1 + 1}" y="${(ly - 7).toFixed(1)}" width="${R - 3}" height="14" fill="${lcol}"/><text x="${x1 + 5}" y="${(ly + 3).toFixed(1)}" fill="#05070a" font-size="10" font-weight="700">${lastB.c.toFixed(dec2)}</text>`;
+    s += `<line x1="${x0}" x2="${x1}" y1="${ly.toFixed(1)}" y2="${ly.toFixed(1)}" stroke="${lcol}" opacity=".35"/><rect x="${x1 + 1}" y="${(ly - 7).toFixed(1)}" width="${R - 3}" height="14" fill="${lcol}"/><text x="${x1 + 5}" y="${(ly + 3).toFixed(1)}" fill="var(--c-ink)" font-size="10" font-weight="700">${lastB.c.toFixed(dec2)}</text>`;
     const pos = scHeld().find(p => p.inst === T.inst);
     if (pos) {
       const sg = scPosSg(pos), sl = pos.exits.sl || pos.eff_sl, R1 = sl ? sg * (pos.avg - sl) : 0, mk = pos.mark || lastB.c, pl = (mk - pos.avg) * pos.qty * sg;
@@ -42692,21 +42758,21 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     }
     let rsiTop = 0;
     if (rsiH) {
-      rsiTop = yB; const ry = v => rsiTop + 5 + (rsiH - 10) * (1 - v / 100), lv = [[80, SC_OB, '', .8], [70, SC_OB, '2,3', .65], [50, '#8b93a7', '', .55], [30, SC_OS, '2,3', .65], [20, SC_OS, '', .8]];
-      s += `<rect x="${x0}" y="${rsiTop}" width="${x1 - x0}" height="${rsiH}" fill="#0a0c11"/><rect x="${x0}" y="${ry(100).toFixed(1)}" width="${x1 - x0}" height="${(ry(80) - ry(100)).toFixed(1)}" fill="${SC_OB}" opacity=".09"/><rect x="${x0}" y="${ry(20).toFixed(1)}" width="${x1 - x0}" height="${(ry(0) - ry(20)).toFixed(1)}" fill="${SC_OS}" opacity=".09"/>`;
-      s += `<line x1="${x0}" x2="${x1}" y1="${rsiTop}" y2="${rsiTop}" stroke="#262b36"/>`;
+      rsiTop = yB; const ry = v => rsiTop + 5 + (rsiH - 10) * (1 - v / 100), lv = [[80, SC_OB, '', .8], [70, SC_OB, '2,3', .65], [50, 'var(--c-mid)', '', .55], [30, SC_OS, '2,3', .65], [20, SC_OS, '', .8]];
+      s += `<rect x="${x0}" y="${rsiTop}" width="${x1 - x0}" height="${rsiH}" fill="var(--c-pane)"/><rect x="${x0}" y="${ry(100).toFixed(1)}" width="${x1 - x0}" height="${(ry(80) - ry(100)).toFixed(1)}" fill="${SC_OB}" opacity=".09"/><rect x="${x0}" y="${ry(20).toFixed(1)}" width="${x1 - x0}" height="${(ry(0) - ry(20)).toFixed(1)}" fill="${SC_OS}" opacity=".09"/>`;
+      s += `<line x1="${x0}" x2="${x1}" y1="${rsiTop}" y2="${rsiTop}" stroke="var(--c-sep)"/>`;
       for (const [v, col, dash, op] of lv) s += `<line x1="${x0}" x2="${x1}" y1="${ry(v).toFixed(1)}" y2="${ry(v).toFixed(1)}" stroke="${col}" stroke-width="1" opacity="${op}"${dash ? ` stroke-dasharray="${dash}"` : ''}/><text x="${x1 + 6}" y="${(ry(v) + 3).toFixed(1)}" fill="${col}" font-size="9.5" opacity=".95">${v}</text>`;
       const rp = scLinePath(vis, 'rsi', bx, ry), mp = scLinePath(vis, 'rma', bx, ry);
       if (mp) s += `<path d="${mp}" fill="none" stroke="${SC_RMA}" stroke-width="1.3"/>`;
       if (rp) s += `<path d="${rp}" fill="none" stroke="${SC_RSI}" stroke-width="1.5"/>`;
       const lr = vis[nv - 1];
-      if (lr.rsi != null) s += `<rect x="${x1 + 26}" y="${(ry(lr.rsi) - 7).toFixed(1)}" width="${R - 28}" height="14" fill="${lr.rsi >= 80 ? SC_OB : lr.rsi <= 20 ? SC_OS : SC_RSI}"/><text x="${x1 + 29}" y="${(ry(lr.rsi) + 3).toFixed(1)}" fill="#05070a" font-size="10" font-weight="700">${lr.rsi.toFixed(1)}</text>`;
+      if (lr.rsi != null) s += `<rect x="${x1 + 26}" y="${(ry(lr.rsi) - 7).toFixed(1)}" width="${R - 28}" height="14" fill="${lr.rsi >= 80 ? SC_OB : lr.rsi <= 20 ? SC_OS : SC_RSI}"/><text x="${x1 + 29}" y="${(ry(lr.rsi) + 3).toFixed(1)}" fill="var(--c-ink)" font-size="10" font-weight="700">${lr.rsi.toFixed(1)}</text>`;
       if (lr.rma != null) s += `<text x="${x1 + 29}" y="${(ry(lr.rma) + 3).toFixed(1)}" fill="${SC_RMA}" font-size="9.5">${lr.rma.toFixed(1)}</text>`;
       yB += rsiH + gap;
     }
     if (volH) {
       const mx = Math.max(1, ...vis.map(b => b.v)), base = yB + volH;
-      s += `<text x="${x0 + 4}" y="${yB + 9}" fill="#4d5568" font-size="9">volume · buy / sell where ticks were seen</text>`;
+      s += `<text x="${x0 + 4}" y="${yB + 9}" fill="var(--c-faint)" font-size="9">volume · buy / sell where ticks were seen</text>`;
       vis.forEach((b, i) => {
         if (!b.v) return; const ht = b.v / mx * (volH - 2), sp = b.bv + b.sv, gh = sp > 0 ? b.bv / sp * ht : (b.c >= b.o ? ht : 0), cx = bx(i) - bw / 2;
         s += `<rect x="${cx.toFixed(1)}" y="${(base - gh).toFixed(1)}" width="${bw.toFixed(1)}" height="${gh.toFixed(1)}" fill="${SC_UP}" opacity=".75"/><rect x="${cx.toFixed(1)}" y="${(base - ht).toFixed(1)}" width="${bw.toFixed(1)}" height="${(ht - gh).toFixed(1)}" fill="${SC_DN}" opacity=".75"/>`;
@@ -42715,11 +42781,11 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     }
     if (cvdH) {
       const lv = []; vis.forEach((b, i) => { if (b.cvd != null) lv.push([i, b.cvd]); });
-      s += `<text x="${x0 + 4}" y="${yB + 9}" fill="#4d5568" font-size="9">cumulative delta (buyers − sellers), from the ticks seen since this page opened</text>`;
+      s += `<text x="${x0 + 4}" y="${yB + 9}" fill="var(--c-faint)" font-size="9">cumulative delta (buyers − sellers), from the ticks seen since this page opened</text>`;
       if (lv.length > 1) {
         const b0 = lv[0][1], vs = lv.map(([i, c]) => [i, c - b0]); let cl = Math.min(0, ...vs.map(x => x[1])), ch = Math.max(0, ...vs.map(x => x[1])); if (ch - cl < 1) { ch += 1; cl -= 1; }
         const cy = v => yB + 4 + (cvdH - 8) * (1 - (v - cl) / (ch - cl)), last = vs[vs.length - 1][1];
-        s += `<line x1="${x0}" x2="${x1}" y1="${cy(0).toFixed(1)}" y2="${cy(0).toFixed(1)}" stroke="#262b36" stroke-dasharray="2,3"/>`;
+        s += `<line x1="${x0}" x2="${x1}" y1="${cy(0).toFixed(1)}" y2="${cy(0).toFixed(1)}" stroke="var(--c-sep)" stroke-dasharray="2,3"/>`;
         s += `<path d="${vs.map(([i, v], k) => `${k ? 'L' : 'M'}${bx(i).toFixed(1)},${cy(v).toFixed(1)}`).join('')}" fill="none" stroke="${last >= 0 ? SC_UP : SC_DN}" stroke-width="1.4"/>`;
         s += `<text x="${x1 + 6}" y="${(cy(last) + 3).toFixed(1)}" fill="${last >= 0 ? SC_UP : SC_DN}" font-size="10">${last >= 0 ? '+' : ''}${Math.round(last).toLocaleString('en-IN')}</text>`;
       }
@@ -42727,21 +42793,21 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     // a new session starts: a dashed line and the date
     vis.forEach((b, i) => { if (i > 0 && b.day !== vis[i - 1].day) {
       const cx = bx(i) - step / 2, dd = new Date(b.t + 19800000);
-      s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="#4d5568" stroke-dasharray="1,3"/><text x="${(cx + 4).toFixed(1)}" y="${TOP + pH - 4}" fill="#6b7388" font-size="9.5">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dd.getUTCDay()]} ${dd.getUTCDate()}</text>`; } });
-    if (H0 && H0.err) s += `<text x="${x1 - 6}" y="${TOP + 12}" text-anchor="end" fill="#e8b339" font-size="10">candle history unavailable (${String(H0.err).replace(/[<&]/g, ' ').slice(0, 70)}): live bars only</text>`;
+      s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="var(--c-faint)" stroke-dasharray="1,3"/><text x="${(cx + 4).toFixed(1)}" y="${TOP + pH - 4}" fill="var(--c-axis)" font-size="9.5">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dd.getUTCDay()]} ${dd.getUTCDate()}</text>`; } });
+    if (H0 && H0.err) s += `<text x="${x1 - 6}" y="${TOP + 12}" text-anchor="end" fill="var(--sc-amber)" font-size="10">candle history unavailable (${String(H0.err).replace(/[<&]/g, ' ').slice(0, 70)}): live bars only</text>`;
     // time axis
     const every = Math.max(1, Math.ceil(96 / step));
-    vis.forEach((b, i) => { if (i % every === 0) s += `<text x="${bx(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#5b6377" font-size="9.5">${tf < 60 ? scT(b.t) : scT(b.t).slice(0, 5)}</text>`; });
+    vis.forEach((b, i) => { if (i % every === 0) s += `<text x="${bx(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--c-time)" font-size="9.5">${tf < 60 ? scT(b.t) : scT(b.t).slice(0, 5)}</text>`; });
     // crosshair + readout
     let rb = lastB;
     const hv = SC.hover;
     if (hv && !SC.drag && hv.x >= x0 && hv.x <= x1) {
       const i = Math.max(0, Math.min(nv - 1, Math.floor((hv.x - x0) / step) - off));
       rb = vis[i]; const cx = bx(i);
-      s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="#8b93a7" opacity=".35" stroke-dasharray="3,3"/>`;
+      s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/>`;
       if (hv.y >= TOP && hv.y <= TOP + pH) {
         const pv = flo + (fhi - flo) * (1 - (hv.y - TOP) / pH);
-        s += `<line x1="${x0}" x2="${x1}" y1="${hv.y.toFixed(1)}" y2="${hv.y.toFixed(1)}" stroke="#8b93a7" opacity=".35" stroke-dasharray="3,3"/><rect x="${x1 + 1}" y="${(hv.y - 7).toFixed(1)}" width="${R - 3}" height="14" fill="#2b3040"/><text x="${x1 + 5}" y="${(hv.y + 3).toFixed(1)}" fill="#e8ebf2" font-size="10">${pv.toFixed(dec2)}</text>`;
+        s += `<line x1="${x0}" x2="${x1}" y1="${hv.y.toFixed(1)}" y2="${hv.y.toFixed(1)}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/><rect x="${x1 + 1}" y="${(hv.y - 7).toFixed(1)}" width="${R - 3}" height="14" fill="#2b3040"/><text x="${x1 + 5}" y="${(hv.y + 3).toFixed(1)}" fill="#e8ebf2" font-size="10">${pv.toFixed(dec2)}</text>`;
       }
     }
     if (SC.svgS !== s) { svg.innerHTML = s; SC.svgS = s; }   // the 500 ms poll redraws: an identical chart is not re-parsed and repainted (most of the tab's CPU)
@@ -42930,7 +42996,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     let lo = Math.min(...pts, 0), hi = Math.max(...pts, 0); const showLim = lim && lo < -0.3 * lim; if (showLim) lo = Math.min(lo, -lim);
     if (hi - lo < 1) { hi += 50; lo -= 50; }
     const W = 140, H = 34, x = i => 2 + (W - 4) * i / Math.max(1, pts.length - 1), y = v => 3 + (H - 6) * (1 - (v - lo) / (hi - lo)), col = S.pnl.net >= 0 ? SC_UP : SC_DN;
-    return `<line x1="0" x2="${W}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="#262b36"/>` + (showLim ? `<line x1="0" x2="${W}" y1="${y(-lim).toFixed(1)}" y2="${y(-lim).toFixed(1)}" stroke="${SC_DN}" stroke-dasharray="3,3" opacity=".7"/>` : '') +
+    return `<line x1="0" x2="${W}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="var(--c-sep)"/>` + (showLim ? `<line x1="0" x2="${W}" y1="${y(-lim).toFixed(1)}" y2="${y(-lim).toFixed(1)}" stroke="${SC_DN}" stroke-dasharray="3,3" opacity=".7"/>` : '') +
       `<polyline fill="none" stroke="${col}" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${pts.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`;
   }
   function scRenderBar() {
@@ -43086,7 +43152,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const mfe = sum(T, x => x.mfe || 0), cap = mfe > 0 ? Math.max(-100, Math.min(100, sum(T, x => x.gross) / mfe * 100)) : null, slip = sum(T, x => x.slip || 0);
     const st = (l, v, cls, tip) => `<div${tip ? ` title="${escapeHtml(tip)}"` : ''}><span class="v ${cls || ''}">${v}</span><span class="l">${l}</span></div>`;
     const lo = Math.min(...eq), hi = Math.max(...eq), r = (hi - lo) || 1, W2 = 400, H2 = 120, X = i => 4 + (W2 - 8) * i / Math.max(1, eq.length - 1), Y = v => 6 + (H2 - 12) * (1 - (v - lo) / r);
-    const eqSvg = `<svg viewBox="0 0 ${W2} ${H2}" preserveAspectRatio="none" style="width:100%;height:120px;background:var(--sc-sunk);border:1px solid var(--border-soft);border-radius:4px"><line x1="0" x2="${W2}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="#262b36"/><polyline fill="none" stroke="${net >= 0 ? SC_UP : SC_DN}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${eq.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}"/></svg>`;
+    const eqSvg = `<svg viewBox="0 0 ${W2} ${H2}" preserveAspectRatio="none" style="width:100%;height:120px;background:var(--sc-sunk);border:1px solid var(--border-soft);border-radius:4px"><line x1="0" x2="${W2}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="var(--c-sep)"/><polyline fill="none" stroke="${net >= 0 ? SC_UP : SC_DN}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${eq.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}"/></svg>`;
     const grp = (keyf, order, minN) => { const m = {}; for (const t of T) { const k = keyf(t); if (k == null) continue; (m[k] = m[k] || { n: 0, net: 0 }); m[k].n++; m[k].net += t.net; } const ks = (order || Object.keys(m).sort((a, b) => m[b].n - m[a].n)).filter(k => m[k]); if (!ks.length) return '<div class="sc-dim">none yet</div>'; const mxa = Math.max(1, ...ks.map(k => Math.abs(m[k].net)));
       return ks.map(k => `<div class="br"><span>${escapeHtml(String(k))}</span><span class="b"><i style="${m[k].net >= 0 ? 'left:50%' : 'right:50%'};width:${(Math.abs(m[k].net) / mxa * 50).toFixed(0)}%;background:${m[k].net >= 0 ? SC_UP : SC_DN}"></i></span><span class="v ${scCls(m[k].net)}">${m[k].n} · ${scRsS(m[k].net)}</span></div>`).join(''); };
     const rb = v => v <= -2 ? '≤ −2R' : v <= -1 ? '−2 to −1R' : v < 0 ? '−1 to 0R' : v < 1 ? '0 to 1R' : v < 2 ? '1 to 2R' : '≥ 2R';
@@ -43338,7 +43404,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   function scGridNames() { const g = scGridRows(); return g ? g.rows.flatMap(r => [r.ce_symbol, r.pe_symbol]) : []; }
   function scRenderGrid() {
     const el = $sc('scGrid'); if (!el) return;
-    try { scRenderGridBody(el); } catch (e) { el.style.display = ''; scSet(el, `<div class="cap" style="color:#ff5d6c">strike grid error: ${escapeHtml(String(e.message || e))}</div>`); console.error('scalp grid', e); }
+    try { scRenderGridBody(el); } catch (e) { el.style.display = ''; scSet(el, `<div class="cap" style="color:var(--neg)">strike grid error: ${escapeHtml(String(e.message || e))}</div>`); console.error('scalp grid', e); }
   }
   function scRenderGridBody(el) {
     if (typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName === 'SELECT' && el.contains(document.activeElement)) return;   // rebuilding would close the open dropdown
@@ -43350,7 +43416,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     }
     // The cells, reads and caption come from _bfGrid (shared with the Home grid).
     const ctl = `<span class="gctl">Depth ±<select data-g="n">${[3, 4, 5, 6, 7, 8, 10, 12, 15, 20].map(v => `<option value="${v}"${v === scGridN() ? ' selected' : ''}>${v}</option>`).join('')}</select>${(state.symbol || 'NIFTY') === 'NIFTY' ? ` <label><input type="checkbox" data-g="h50"${scHide50() ? ' checked' : ''}> Hide 50</label>` : ''}</span> `;
-    scSet(el, _bfGrid({ gid: 'sc', d: state.lastData, rows: g.rows, atm: g.atm, expiry: g.expiry, book: SC.book, bookAt: SC.bookAt, feed: SC.st && SC.st.feed,
+    scSet(el, _bfGrid({ d: state.lastData, rows: g.rows, atm: g.atm, expiry: g.expiry, book: SC.book, bookAt: SC.bookAt, feed: SC.st && SC.st.feed,
       spot: SC.spot || (state.lastData || {}).underlying_value, ctl, sel: (SC.pref.selCE || '').slice(1), click: true }));
   }
   // Strike grid click: any CE-side column charts that strike's CE, any PE-side column its PE (the strike cell keeps the side on show).
@@ -43432,7 +43498,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       if (j.enabled) scNotify(j);
     } catch (e) { SC.fails++; SC.lastErr = e.name === 'TimeoutError' ? 'slow reply' : (e.message || 'error'); }
     finally { SC.busy = false; }
-    scRenderAll(); scNote(); scDirPoll();
+    scRenderAll(); scNote(); scDirPoll(); _bfFill();
   }
 
   // ── actions ──
@@ -43828,7 +43894,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'vol-surface':       '<strong>Volatility Surface</strong>Each line is one expiry\'s implied volatility across strikes, so you see skew and term structure together instead of one number. <b>Skew</b> is the shape across strikes: downside IV above upside is the normal put-fear shape (protection is bid); an inverted skew, with calls bid, shows up in melt-ups and squeezes; unusually flat means neither tail is being paid for. <b>Term structure</b> is the gap between expiries — backwardation (near IV above far) signals near-term event premium and favours calendars and diagonals, while contango is the normal shape and makes near-dated premium comparatively cheap. Requires more than one expiry loaded to show the term dimension.',
     'astro-lab':         '<strong>Historical Astro Lab</strong>Load a daily NIFTY OHLC CSV (NSE publishes decades of it free) and every calendar claim on this dashboard gets scored on thousands of sessions instead of the handful your replay archive holds: full-moon versus new-moon returns, Bhadra-session ranges, Trayodashi trend rates, forward returns after Jupiter and Saturn ingresses, and Mars-retrograde volatility. Method is printed with the results: close-to-close returns, trend day defined as |close-open| at least 60%% of range, ephemeris evaluated at each session noon, sidereal ingresses on Lahiri. The honest lens is printed too: five tests invite roughly one fluke edge by chance alone, so a single lit-up row means little while a flat result across a decade means a lot. This panel exists because it is the one thing paid astrology platforms never ship - at real sample sizes the claims usually flatten, and that is precisely the information worth having before you let any of it near a position.',
     'diag-tab':          '<strong>Diagnostics</strong>Shows only the source named in DATA_SOURCE (nse, fyers or zerodha): its login and token, the live stream (last ticks, subscriptions, reconnects, watchdog actions), API calls made today against that broker\'s limits, the caches that keep those calls down, and the recent stream events. Everything is read from the server\'s memory, so opening this tab costs no broker call. The data audit below runs the same checks as FEED CHECK for the index selected at the top. Green = fine, amber = worth a look, red = something is broken.',
-    'reset-defaults':    '<strong>Reset Defaults</strong>Restores every alert and chart setting on THIS browser to the current recommended values, then reloads. It exists because settings are saved per browser in localStorage, which is normally what you want - a code update should not overwrite values you tuned - but it also means shipped default changes never reach a browser that has already run the dashboard, so you keep seeing old values after an update. <b>Your data is deliberately not touched:</b> trade journal, stock watchlist, suggestion scorecard, paper trades, the astro-lab history, the fresh-flow log, your Scalper notes and entry log all survive. So do your Scalper stop and target distances and the desk limits, because those decide what happens to real orders. Only the settings keys are cleared, including the Scalper chart and order-ticket preferences (lots return to 1) and the Home strike grid. Any other dashboard tab open in this browser reloads too. Other computers are unaffected, so you can reset one machine and leave a second on its own tuning. The confirmation dialog lists exactly what will be reset and what will be kept before anything happens. Defaults it restores include: EMA crossover lines ON with fast 5 / slow 13; PVSRA candle colouring OFF; Pivots OFF on the chart and in the alert chart sources; context-pane clock watermark at 30; PD zones, FVG, liquidity and the prep card ON with the previous-day range, OTE / order blocks / signal filter OFF. Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed (▸ Strikes opens it). The daily prep log (bias history and checklists) is kept.',
+    'reset-defaults':    '<strong>Reset Defaults</strong>Restores every alert and chart setting on THIS browser to the current recommended values, switches back to the bright theme, then reloads. It exists because settings are saved per browser in localStorage, which is normally what you want - a code update should not overwrite values you tuned - but it also means shipped default changes never reach a browser that has already run the dashboard, so you keep seeing old values after an update. <b>Your data is deliberately not touched:</b> trade journal, stock watchlist, suggestion scorecard, paper trades, the astro-lab history, the fresh-flow log, your Scalper notes and entry log all survive. So do your Scalper stop and target distances and the desk limits, because those decide what happens to real orders. Only the settings keys are cleared, including the Scalper chart and order-ticket preferences (lots return to 1) and the Home strike grid. Any other dashboard tab open in this browser reloads too. Other computers are unaffected, so you can reset one machine and leave a second on its own tuning. The confirmation dialog lists exactly what will be reset and what will be kept before anything happens. Defaults it restores include: EMA crossover lines ON with fast 5 / slow 13; PVSRA candle colouring OFF; Pivots OFF on the chart and in the alert chart sources; context-pane clock watermark at 30; PD zones, FVG, liquidity and the prep card ON with the previous-day range, OTE / order blocks / signal filter OFF. Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed (▸ Strikes opens it). The daily prep log (bias history and checklists) is kept.',
     'enable-all':        '<strong>Enable ALL alert types</strong>One switch that turns on every alert TYPE - chart level sources, fresh-flow categories, and the rest - regardless of the individual boxes. It is ON by default, which is the right starting point: hear everything, then narrow down once you know what is noise for you. <b>Your individual selections are never overwritten</b>, only bypassed, so unticking this restores exactly the setup you had, and the affected controls dim while it is on to show they are being ignored rather than silently disagreeing with what you hear. <b>The per-index filter is deliberately NOT affected by this.</b> "Which alert types do I want" and "which instrument do I care about" are separate questions: you might want every alert type but only for NIFTY, and letting this switch override the index selection would make that impossible. Mute is different again - it silences this browser entirely and overrides everything.',
     'index-alerts':      '<strong>Per-index alert filter</strong>Which indices this browser will announce. The server polls several indices and streams alerts for all of them, so a BANKNIFTY flow alert can reach you while you are studying NIFTY. Unticking an index is a <b>local mute</b>: the server keeps detecting it, the alert is still logged and still toasts, and other computers are unaffected - only the voice is suppressed here. <b>Only the index I am viewing</b> is the stricter setting: it follows the top tab, so switching instrument automatically silences the rest and you never have to remember to re-tick anything. Use the per-index boxes when you watch two instruments and want both audible; use active-only when you want the dashboard to speak about exactly what is in front of you.',
     'level-voice':       '<strong>Speak level touches</strong>Controls the spoken announcement when price reaches a level - a pivot, a CPR band, an OI wall, a 9:20 line or a sigma edge. <b>Which</b> levels announce is set in the card above; this controls the wording and whether they are spoken at all on this browser. <b>Include the price</b> gives "Resistance 1 touched at 24542" instead of just "Resistance 1 touched" - useful when the alert reaches you away from the screen. <b>Include distance from spot</b> adds "42 points below spot", which matters when several levels sit close together and you need to know which one without looking. The test button speaks a sample phrase using your current settings, so you can hear the wording before a real touch happens, and it reports plainly if voice is off or audio is not unlocked on this machine.',
@@ -43919,7 +43985,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'offline-cache':     '<strong>Offline Cache</strong>When the server is unreachable, the last successful chain response (saved to localStorage) is shown with this banner. Data is stale but better than a blank screen — use it for reference while troubleshooting the connection.',
     'staleness-counter': '<strong>Live Staleness Counter</strong>Shows how many seconds/minutes since the last successful chain fetch. Green <10s = fresh. Amber with ⚠ = 10–120s, data may be slightly stale. Red ⛔ = no update in >2 minutes — check server connection or Akamai block.',
     'oi-walls':          '<strong>OI Call Wall / Put Wall</strong>Strike with highest total CE OI = call wall (likely resistance). Highest PE OI = put wall (likely support). Heavy writing at a strike means sellers are defending it. These shift intraday as large writers roll — watch for the wall moving as a signal of changing sentiment.',
-    'theme-toggle':      '<strong>Theme</strong>Switches between the dark and light palettes. Everything drawn on canvas or SVG - the chart, heatmaps, payoff diagrams and level lines - reads its colours from the same CSS variables, so they follow the theme rather than staying dark on a light page. The choice persists per browser and travels in the 💾 backup.',
+    'theme-toggle':      '<strong>Theme</strong>Switches between the bright palette (the default) and the dark one. Everything drawn on canvas or SVG - the chart, heatmaps, payoff diagrams and level lines - reads its colours from the same CSS variables, so they follow the theme rather than staying dark on a light page. The choice persists per browser and travels in the 💾 backup.',
     'auto-retry':        '<strong>Auto-Retry with Backoff</strong>When the server is unreachable, automatically retries after 5s → 10s → 20s → 60s with a countdown shown here. Handles transient Akamai blocks or brief server restarts without needing a manual refresh.',
     'power-hour':        '<strong>Power Hour Auto-Accelerate</strong>Between 14:00 and 15:30 IST, the auto-refresh interval drops from 5s to 2s automatically. This covers the period of highest F&O chain volatility — OI shifts are fastest in the final 90 minutes. The ⚡ PH badge appears during this window.',
     'live-pnl':          '<strong>Live P&L per Leg</strong>Enter your actual entry price in the ₹ field. The dashboard computes your current mark-to-market P&L per leg using the live chain LTP, scaled by qty and lot size. Total Live P&L appears in the stat cards. Useful for tracking open positions without a separate spreadsheet.',

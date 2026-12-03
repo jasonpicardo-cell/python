@@ -613,6 +613,10 @@ def _norm(t: Dict[str, Any]) -> Dict[str, Any]:
 from array import array as _tape_arr
 _tape: Dict[str, Any] = {}
 _TAPE_MAX = 6000
+# Whole-book totals of each option, one sample per _BOOK_HIST_STEP s: the strike grids' history (see book_history)
+_book_hist: Dict[str, Any] = {}
+_BOOK_HIST_STEP = 10.0
+_BOOK_HIST_S = 3600.0
 _NAN = float("nan")
 
 
@@ -657,6 +661,31 @@ def _tape_add(key: str, now: float, tk: Dict[str, Any]) -> None:
     if dq.n and dq.body == body:
         return
     dq.add(int(now * 1000), body)
+
+
+def _book_hist_add(key: str, now: float, tbq: float, tsq: float) -> None:
+    h = _book_hist.get(key)
+    if h is None:
+        h = _book_hist[key] = _tape_arr("d")          # t, bid total, offer total, packed
+    if len(h) and now - h[-3] < _BOOK_HIST_STEP:
+        return
+    h.extend((now, float(tbq), float(tsq)))
+    if len(h) > 3 * 1.25 * _BOOK_HIST_S / _BOOK_HIST_STEP:
+        del h[:len(h) - int(3 * _BOOK_HIST_S / _BOOK_HIST_STEP)]
+
+
+def book_history(keys: List[str]) -> Dict[str, List[List[float]]]:
+    """The last hour of each contract's whole-book totals, oldest first: {key: [[t, total_buy, total_sell], ...]}.
+    A strike grid that was off screen rebuilds its norms from this. Memory only, no broker call."""
+    cut = time.time() - _BOOK_HIST_S
+    out: Dict[str, List[List[float]]] = {}
+    with _lock:
+        raw = {k: _book_hist[k][:] for k in keys if k in _book_hist}
+    for k, h in raw.items():
+        rows = [[round(h[i], 1), int(h[i + 1]), int(h[i + 2])] for i in range(0, len(h), 3) if h[i] >= cut]
+        if rows:
+            out[k] = rows
+    return out
 
 
 def tape_since(key: str, after: int = 0, limit: int = 1500) -> Dict[str, Any]:
@@ -756,6 +785,8 @@ def _on_ticks(_ws, ticks) -> None:
                 _ticks[key] = {**_ticks.get(key, {}), **d}
                 if kind in ("OPT", "IDX"):
                     _tape_add(key, now, _ticks[key])
+                if kind == "OPT" and tbq and tsq:
+                    _book_hist_add(key, now, tbq, tsq)
                 _status["ticks"] += 1
                 _status["streaming"] = True
                 if d.get("oi"):

@@ -7296,6 +7296,18 @@ def _trade_state_payload(q: str = "", u: str = "", t: str = "", b: str = "") -> 
     return st
 
 
+def _book_hist_payload(b: str = "") -> dict:
+    """The last hour of book totals for the strike grids' contracts, so a grid that was off screen (another tab, a hidden
+    window, a page reload) rebuilds its norms instead of warming up again. Tick-store memory only, no broker call."""
+    import re as _re_q
+    names = [x for x in (b or "").split(",") if _re_q.match(r"^(NFO:)?[A-Z0-9]{8,30}$", x)][:_BOOK_MAX_NAMES]
+    try:
+        hist = _zmod().book_history(names) if names and _trade_engine() is not None else {}
+    except Exception:
+        hist = {}
+    return {"now": time.time(), "hist": hist}
+
+
 def _trade_guard(h, mutating: bool):
     """Why this request may not touch the engine, or None. A page on ANOTHER
     site must not be able to place an order from your browser: a cross-site
@@ -8247,6 +8259,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             _qs = parse_qs(parsed.query)
             self._send_json(_trade_state_payload((_qs.get("q") or [""])[0], (_qs.get("u") or [""])[0], (_qs.get("t") or [""])[0], (_qs.get("b") or [""])[0]))
+            return
+
+        if parsed.path == "/api/trade/book-hist":
+            why = _trade_guard(self, False)
+            if why:
+                self._send_json({"hist": {}, "msg": why}, status=403)
+                return
+            self._send_json(_book_hist_payload((parse_qs(parsed.query).get("b") or [""])[0]))
             return
 
         if parsed.path == "/api/trade/candles":

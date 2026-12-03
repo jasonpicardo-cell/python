@@ -665,12 +665,12 @@ def test_reset_defaults():
     used |= set(_re.findall(r"\bkey: '(\w+Cfg\w*)'", c))
     # the indicator-settings keys the Scalper registers in a loop
     used |= set(_re.findall(r"'(sc[A-Z]\w+CfgV\d+)'", c))
-    decided = {"nse_theme", "nse_active_tab", "settingsResetSignal",    # see the note above _resetSettings
+    decided = {"nse_active_tab", "settingsResetSignal",    # see the note above _resetSettings
                "nse_chain_cache_"}                                   # a cache, rebuilt on the next fetch
     missing = sorted(used - set(reset_keys) - set(keep_keys) - decided)
     check("reset: every saved localStorage key is on the reset list or the keep list", not missing, str(missing))
     check("reset: orders' stop distances and desk limits are kept", "scalpExitsV2" in keep_keys and "deskGovV1" in keep_keys)
-    check("reset: new settings are covered", {"homeGridPrefV1", "scalpPrefsV2", "scalpAlertCfgV1", "scTtrCfgV1"} <= set(reset_keys))
+    check("reset: new settings are covered", {"homeGridPrefV1", "scalpPrefsV2", "scalpAlertCfgV1", "scTtrCfgV1", "nse_theme"} <= set(reset_keys))
     check("reset: other open tabs reload, so they cannot save the old values back",
           "ev.key !== 'settingsResetSignal'" in c and "localStorage.setItem('settingsResetSignal'" in c)
     seg = c[c.index("async function homeGridPoll()"):][:400]
@@ -850,6 +850,28 @@ def test_theme():
     check("light theme: variables also on <html>", "html.light-mode, body.light-mode {" in dsrc
           and "document.documentElement.classList.toggle('light-mode', light)" in dsrc)
     check("light theme: dark-tuned inline colours remapped", 'body.light-mode [style*="color:#9ab;"]' in dsrc)
+    check("bright theme is the default: the class is in the markup and only a saved 'dark' removes it",
+          '<html lang="en" class="light-mode">' in dsrc and '<body class="light-mode">' in dsrc and "localStorage.getItem('nse_theme') !== 'dark'" in dsrc
+          and "classList.toggle('light-mode', light); document.documentElement.classList.toggle('light-mode', light);" in dsrc)
+    # the Scalper chart follows the theme: its JS names palette variables only, and every one has a dark and a bright value
+    sj = dsrc[dsrc.index("  const SC_UP = "):dsrc.index("  // ---------- boot ----------", dsrc.index("  const SC_UP = "))]
+    lit = set(x.lower() for x in _re.findall(r"""(?:fill|stroke)[=:]\\?["']?(#[0-9a-fA-F]{3,6})\b""", sj)) | set(x.lower() for x in _re.findall(r"const SC_[A-Z0-9]+ = '(#[0-9a-fA-F]{6})'", sj))
+    check("Scalper chart: no hard-coded colours in the drawing code, except the crosshair's price tag (light text on a dark chip in both themes)", lit <= {"#2b3040", "#e8ebf2"}, str(lit))
+    dk = _re.search(r"\n  #tab-scalp \{ (--c-pane:.*?)\}", dsrc, _re.S); lt = _re.search(r"body\.light-mode #tab-scalp \{ --sc-chart: #ffffff; (.*?)\}", dsrc, _re.S)
+    pal = lambda m: dict(_re.findall(r"(--c-[a-z0-9]+): ([^;]+);", m.group(1))) if m else {}
+    D, B = pal(dk), pal(lt)
+    used = set(_re.findall(r"var\((--c-[a-z0-9]+)\)", dsrc))
+    check("Scalper chart palette: every variable used has both a dark and a bright value", bool(used) and used <= set(D) and set(D) == set(B), str((used - set(D), set(D) ^ set(B))))
+    def _con(h, bg=1.0):
+        v = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]; v = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in v]
+        return (bg + .05) / (.2126 * v[0] + .7152 * v[1] + .0722 * v[2] + .05)
+    weak = {k: round(_con(B[k]), 1) for k in B if k not in ("--c-pane", "--c-menu", "--c-chip", "--c-veil", "--c-ink", "--c-grid", "--c-sep") and _con(B[k]) < 3}
+    check("Scalper chart, bright theme: every line and label colour has at least 3:1 contrast on white (no white, yellow or lime line left)", bool(B) and not weak, str(weak))
+    check("bright theme: white SVG lines, the live price line and tag, and the black floating boxes are remapped on every chart",
+          'body.light-mode svg [stroke="#fff" i], body.light-mode svg [stroke="#ffffff" i], body.light-mode svg [stroke="#e8e8e8" i] { stroke:#111827; }' in dsrc
+          and "body.light-mode #spBg, body.light-mode #rkBg { fill:#111827; }" in dsrc and "body.light-mode #spTx, body.light-mode #rkTx { fill:#fff !important; }" in dsrc
+          and "--spot-ln: #dce1eb;" in dsrc and "--spot-ln:#111827;" in dsrc and 'stroke="var(--spot-ln)" stroke-opacity="0.85" stroke-width="1.6"' in dsrc
+          and not _re.search(r"rgba\(2[2-4]\d,2[2-4]\d,2[2-4]\d,", dsrc[dsrc.index("<script>"):]))
     check("tab bar wraps instead of overflowing", ".tabs { display: flex; flex-wrap: wrap;" in dsrc)
 
 
@@ -1706,6 +1728,9 @@ def test_scalping_tab():
     check("strike grid: one element, directly below the chart box and its volume pane (HTML, so zoom cannot touch it), opaque, fed by the state poll's b= list",
           d.count('id="scGrid"') == 1 and '<div class="sc-grid sc-grid-below" id="scGrid"' in d and ".sc-grid.sc-grid-below { position: static;" in d and ".sc-grid { --g-bg: #0b0d12;" in d
           and "&b=${encodeURIComponent(bnames.join(','))}" in seg and 'parse_qs' in s_ and '(_qs.get("b") or [""])[0]' in s_ and "book_totals" in s_)
+    check("scalping server: /api/trade/book-hist is GET, guarded, capped at the grid's contracts and makes no broker call; the page asks for no more than the cap",
+          'parsed.path == "/api/trade/book-hist"' in s_ and "_trade_guard(self, False)" in s_[s_.index('parsed.path == "/api/trade/book-hist"'):][:200]
+          and "[:_BOOK_MAX_NAMES]" in s_[s_.index("def _book_hist_payload"):][:900] and "book_history(names)" in s_ and "Object.keys(_BFH.need).slice(0, 90)" in d)
     _bmx = re.search(r"^_BOOK_MAX_NAMES = (\d+)", s_, re.M); _dmx = re.search(r"Depth ±<select data-g=\"n\">\$\{\[([\d, ]+)\]", seg)
     check("strike grid: the server returns live book totals for every contract of the deepest grid (Depth +-max = 2 x (2 max + 1) names; a cap of 24 once left the strikes above ATM on a +-10 grid dimmed as snapshot)",
           bool(_bmx and _dmx) and int(_bmx.group(1)) >= 2 * (2 * max(int(x) for x in _dmx.group(1).split(",")) + 1) and "[:_BOOK_MAX_NAMES]" in s_ and "][:24]\n    try:\n        st[\"book\"]" not in s_,
@@ -1713,10 +1738,10 @@ def test_scalping_tab():
     check("chart: 2m is built from Kite 1-minute bars (anchored 09:15) and EMA 50/100 are on by default",
           "interval must be 1, 2, 3, 5, 10 or 15 minutes" in open("nse_adapter_zerodha.py", encoding="utf-8").read() and "row('e50'" in seg and "row('e100'" in seg)
     check("chart: VWAP is a thick blue line, and the EMA colours/values sit in a strip under the chart, above RSI",
-          "SC_VWAP = '#2f9bff'" in seg and 'stroke="${SC_VWAP}" stroke-width="2.4"' in seg and "const emaTop = yB; yB += emaH;" in seg and "lp.style.top = (emaTop + 1)" in seg)
+          "SC_VWAP = 'var(--c-vwap)'" in seg and "--c-vwap: #2f9bff;" in d and "--c-vwap: #1d4ed8;" in d and 'stroke="${SC_VWAP}" stroke-width="2.4"' in seg and "const emaTop = yB; yB += emaH;" in seg and "lp.style.top = (emaTop + 1)" in seg)
     check("chart indicators: EMA 5/13 and RSI 14 with a 14-bar MA are on by default, and RSI draws 80, 70 (dotted), 50, 30 (dotted) and 20",
           "ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14" in seg
-          and "[[80, SC_OB, '', .8], [70, SC_OB, '2,3', .65], [50, '#8b93a7', '', .55], [30, SC_OS, '2,3', .65], [20, SC_OS, '', .8]]" in seg)
+          and "[[80, SC_OB, '', .8], [70, SC_OB, '2,3', .65], [50, 'var(--c-mid)', '', .55], [30, SC_OS, '2,3', .65], [20, SC_OS, '', .8]]" in seg)
     # the indicator maths, run for real in node against known values
     fn = "\n".join(seg[seg.index(k):seg.index("\n  }\n", seg.index(k)) + 5] for k in ("function scEmaArr", "function scRsiArr", "function scSmaArr"))
     js = fn + """
@@ -1815,7 +1840,7 @@ def test_scalping_tab():
               and ".sc-grid tr.mxc:not(.mxp) > td.k::before { right: -1px;" in d and ".sc-grid tr.mxp:not(.mxc) > td.k::after { left: -1px;" in d
               and ".sc-grid tr.mxc.mxp > td.k::before { right: 50%; } .sc-grid tr.mxc.mxp > td.k::after { left: 50%; }" in d
               and om.get("badges") == ["c1①", "c2②", "c3③", "p1①"] and om.get("st") == []
-              and "return !!s && !_bfStale(s, FD.ok); }, now, `${o.gid || ''}|${state.symbol || 'NIFTY'}|${o.expiry || ''}`, spot);" in d and "#homeGrid td.k .mr { pointer-events: none; }" in d and "_bfGrid({ gid: 'hg'," in d and "_bfGrid({ gid: 'sc'," in d, str(om))
+              and "_bfMax(rows, live, fresh, now, `${state.symbol || 'NIFTY'}|${o.expiry || ''}`, spot);" in d and "#homeGrid td.k .mr { pointer-events: none; }" in d and "gid: 'hg'" not in d and "gid: 'sc'" not in d, str(om))
         # _bfMax on its own. Spot 25000 -> reach 200 pts. t=0: every book balanced except 24800 (4x B all along: structural);
         # t=100: books move. 24850 stale, 24900 under the size floor, 24950 (1.05x) under the minimum, 25250 out of reach.
         BFSEQ = {0: {k: (10000, 10000) for k in range(24800, 25300, 50)}}
@@ -1846,6 +1871,31 @@ def test_scalping_tab():
               ox.get("cold") == {} and ox.get("base") == {"25000": 1, "25050": 2, "25100": 3} and ox.get("keep") == {"25000": 1, "25050": 2, "25100": 3} and ox.get("held") == 100
               and ox.get("noKeep") == {"25000": 1, "25050": 2, "25150": 3} and ox.get("edge") == {"25200": 1} and ox.get("stay") == {"25200": 1} and ox.get("out") == {}
               and ox.get("smooth") == 1.295 and ox.get("zs") == -0.089 and ox.get("later") == -1.386, str(ox))
+        # switching tabs: only the grid on screen feeds the norms, so a gap is refilled from the server's hour of book totals
+        jsg = ("const fmtInt = x => x, escapeHtml = x => x; const state = { symbol: 'NIFTY', lastData: null }; const scBase = () => '';\n" +
+               d[d.index("  const _BF = {"):d.index("\n  }\n", d.index("function _bfGrid(o)")) + 5] + """
+        let T = 2e6; Date.now = () => T * 1000; const urls = []; let HIST = {}, OK = true, SKEW = 7;
+        globalThis.fetch = async u => { urls.push(u); return { ok: OK, json: async () => ({ now: T - SKEW, hist: HIST }) }; };
+        const K = [24900, 25000, 25100], rows = K.map(k => ({ strike: k, ce_symbol: 'C' + k, pe_symbol: 'P' + k }));
+        const bk = t => { const b = {}; for (const k of K) { b['C' + k] = [k === 25000 && t > 2e6 + 3000 ? 30000 : 10000, 10000, 1]; b['P' + k] = [10000, 10000, 1]; } return b; };   // 25000 CE turns 3x B while the grid is off screen
+        const draw = () => _bfGrid({ d: { strikes: rows }, rows, atm: 25000, expiry: 'E', book: bk(T), bookAt: T, feed: { connected: true, streaming: true }, spot: 25000 });
+        const rk = h => [...h.matchAll(/title="#(\\d) (CE|PE)/g)].map(m => m[2] + m[1]).join(), hist = (a, z) => { const o = {}; for (let t = a; t <= z; t += 10) for (const [s, v] of Object.entries(bk(t))) (o[s] = o[s] || []).push([t - SKEW, v[0], v[1]]); return o; };
+        (async () => {
+          const o = {}, ref = () => { const e = _BFM.ema.C25000; return +(e.v - e.u).toFixed(2); };
+          for (; T < 2e6 + 3100; T += 10) draw(); o.on = rk(draw()); o.zOn = ref(); await _bfFill(); o.firstLoad = urls.length; o.quiet = Object.keys(_BFH.need).length;   // never left the screen
+          _BFM.ema = {}; _BFM.held = {}; _bfSt = {}; _BFH.need = {}; _BFH.next = 0; o.cold = rk(draw()); HIST = hist(2e6, T); await _bfFill(); o.reload = rk(draw()); o.zReload = ref(); o.warm = !draw().includes('book shift: warming up');
+          _BFM.ema = {}; _BFM.held = {}; _bfSt = {}; _BFH.need = {}; _BFH.next = 0; T = 2e6; HIST = {}; for (; T < 2e6 + 1000; T += 10) draw(); await _bfFill(); _BFH.next = 0;
+          T = 2e6 + 3100; draw(); HIST = hist(2e6, T); const n = urls.length; await _bfFill(); o.back = rk(draw()); o.zBack = ref(); o.calls = urls.length - n; await _bfFill(); o.again = urls.length - n;
+          const u0 = _BFM.ema.C25000.u; T += 100; draw(); _BFH.next = 0; HIST = hist(T - 20, T); HIST.C25000.forEach(r => { r[0] += 60; }); const u1 = _BFM.ema.C25000.u; await _bfFill(); o.restart = _BFM.ema.C25000.u === u1 && u0 !== u1;   // the server has nothing from the gap: keep the page's norm
+          T += 100; draw(); _BFH.next = 0; OK = false; await _bfFill(); const m = urls.length; await _bfFill(); o.fail = urls.length === m && Object.keys(_BFH.need).length === 6;
+          console.log(JSON.stringify(o));
+        })();""")
+        rg = _sp.run(["node", "-e", jsg], capture_output=True, text=True, timeout=20)
+        og = json.loads(rg.stdout or "null") or {"err": rg.stderr[-900:]}
+        check("strike grids keep their ranks across a tab switch, a hidden window and a reload: contracts not seen for 45 s are rebuilt from the server's hour of book totals, matching a grid that never left the screen (z within 0.1), with the book shift warm at once; one fetch per gap, server clock offset removed, a server restart does not wipe the page's norm, and a failure is retried a minute later",
+              og.get("on") == "CE1" and og.get("cold") == "" and og.get("reload") == "CE1" and og.get("back") == "CE1" and og.get("warm") is True and og.get("quiet") == 0
+              and abs(og["zReload"] - og["zOn"]) < 0.1 and abs(og["zBack"] - og["zOn"]) < 0.1 and og.get("calls") == 1 and og.get("again") == 1 and og.get("restart") is True and og.get("fail") is True
+              and "homeGridRender(); _bfFill();" in d and "scDirPoll(); _bfFill();" in d, str(og))
         # rank_eval.py's twin (bf_max) gives the same ranks on the same sequence, with limits read from _BFR
         import importlib, sys as _sys
         _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1887,7 +1937,7 @@ def test_scalping_tab():
     except Exception as ex:  # noqa: BLE001
         check("chart indicators: the maths runs in node", False, str(ex))
     check("home chart: a NIFTY / BANKNIFTY strike grid overlay (sibling of chartBody, never touches the SVG), round-hundred strikes only, fed by the chain's book totals, placed at the price chart's lower left",
-          'id="homeGrid"' in d and "function homeGridRender" in d and "['NIFTY', 'BANKNIFTY'].includes(state.symbol" in d and "body.light-mode .sc-grid {" in d and ".sc-chartwrap, .sc-indmenu { --text: #e8ebf2;" in d and "h50 && r.strike % 100 !== 0" in d and 'id="hgN"' in d and "homeGridPrefV1" in d and "getClientRects().length" in d
+          'id="homeGrid"' in d and "function homeGridRender" in d and "['NIFTY', 'BANKNIFTY'].includes(state.symbol" in d and "body.light-mode .sc-grid {" in d and ".sc-chartwrap, .sc-indmenu { --text:" not in d and "h50 && r.strike % 100 !== 0" in d and 'id="hgN"' in d and "homeGridPrefV1" in d and "getClientRects().length" in d
           and "['NIFTY', 'BANKNIFTY'].includes(state.symbol || 'NIFTY')" in d[d.index("function homeGridRender"):d.index("function homeGridRender") + 700] and "homeGridRender();" in d
           and "ai + HN + 1), atm" in d and "ai + HN + 1).reverse()" not in d)
     # Scalper strike grid: any CE-side cell charts that strike's CE, any PE-side cell its PE; the strike cell keeps the side on show.
@@ -1938,7 +1988,7 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 940], [5, 941], [6
     # strike-grid bias: the 2-minute book-shift z (_bfZ), backtested by bias_eval.py. ONE helper block and ONE renderer (_bfGrid) serve both grids.
     blocks = [d[d.index("  const _BF = {"):d.index("\n  }\n", d.index("function _bfGrid(o)")) + 5]] if "function _bfGrid(o)" in d else []
     check("strike grids: one shared helper block and renderer (_bfGrid) for the Home and Scalper grids (no second copy to drift), the book-shift average gated by the walls, no per-strike arrows or strike verdict; no leftover level/premium/OI scoring",
-          len(blocks) == 1 and d.count("const _BF = {") == 1 and d.count("function _bfGrid(o)") == 1 and d.count("_bfGrid({") == 2 and "html = _bfGrid({ gid: 'hg', d, rows: show" in d and "scSet(el, _bfGrid({ gid: 'sc', d: state.lastData" in d
+          len(blocks) == 1 and d.count("const _BF = {") == 1 and d.count("function _bfGrid(o)") == 1 and d.count("_bfGrid({") == 2 and "html = _bfGrid({ d, rows: show" in d and "scSet(el, _bfGrid({ d: state.lastData" in d
           and "_bfStrike" not in d and "data-s=\"${t ?" not in d and "td.k.kb" not in d and 'td[data-s="u2"]' not in d and d.count("_bfAgg(Object.values(SCR), W)") == 1
           and "_biasScore" not in d and ".bf.bu" in d and ".sc-grid .bf.wq {" in d
           and "${_bfDesk(d, spot, now, W)}" in d and d.count("${_bfWall(") == 1 and ".sc-grid .wl {" in d)
@@ -2246,8 +2296,8 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 940], [5, 941], [6
               and od.get("noBack") is None and od.get("dl") == 150 and od.get("m1") == "5,6,7" and od.get("pv") == 1 and od.get("m2") == "9|null", str({k: od.get(k) for k in ("at", "back", "noBack", "dl", "m1", "pv", "m2", "err")}))
         pane = od.get("pane", "")
         check("direction pane (node): composite bars solid from ±_BF.dir and faint inside it, the three parts as lines (book blue, walls amber, other index violet), four context strips (PCR, OI, futures CVD 15-min change; gamma regime) with explanations, a value tag; a note when there is no history",
-              'opacity="0.9"' in pane and 'opacity="0.4"' in pane and 'stroke-width=".9" opacity=".5"' in pane and 'stroke="#4da3ff"' in pane and 'stroke="#e8b339"' in pane and 'stroke="#c58cff"' in pane and all(x in pane for x in (">PCR 15m<", ">OI 15m<", ">Fut CVD 15m<", ">γ regime<"))
-              and "Tested below 50%" in pane and 'fill="#5b7a99"' in pane and "No direction history for these bars yet" in od.get("empty", "") and "<rect" in pane, pane[:300] + " | " + od.get("err", ""))
+              'opacity="0.9"' in pane and 'opacity="0.4"' in pane and 'stroke-width=".9" opacity=".5"' in pane and 'stroke="var(--c-bs)"' in pane and 'stroke="var(--sc-amber)"' in pane and 'stroke="var(--c-oth)"' in pane and all(x in pane for x in (">PCR 15m<", ">OI 15m<", ">Fut CVD 15m<", ">γ regime<"))
+              and "Tested below 50%" in pane and 'fill="var(--c-gp)"' in pane and "No direction history for these bars yet" in od.get("empty", "") and "<rect" in pane, pane[:300] + " | " + od.get("err", ""))
         lg = [strip3(x) for x in od.get("lg", [])]
         check("direction pane (node): legend shows the composite with its lean (▲ / ▼ from ±0.25, else 'no lean'), book / walls / the other index (NIFTY↔BANKNIFTY, none for other indices), and a ✕ that removes the pane",
               len(lg) == 3 and "Direction <b>+0.40</b></span><span class=\"sig up\">▲ bullish lean</span>" in lg[0] and "BANKNIFTY <b>−0.50</b>" in lg[0] and 'data-x="dir"' in lg[0]
@@ -2264,9 +2314,9 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 940], [5, 941], [6
         lgv = strip3(od.get("lgV", ""))
         check("direction pane (node): VIX / ATM IV / straddle strips show the 15-min change (VIX points, IV vol points, straddle %), amber when vol is bid and blue when offered; IV and straddle blank across an expiry roll, VIX not; the legend shows the levels with their change and the backtest in its tooltip",
               len(vv) == 7 and cl(vv[0], 0.15) and cl(vv[1], 0.3) and cl(vv[2], 1.5) and cl(vv[3], 0.15) and vv[4] is None and vv[5] is None and vv[6] is None
-              and all(x in pane for x in (">VIX 15m<", ">ATM IV 15m<", ">Straddle 15m<")) and 'fill="#e8b339"' in pane and "~61% of the time" in pane
+              and all(x in pane for x in (">VIX 15m<", ">ATM IV 15m<", ">Straddle 15m<")) and 'fill="var(--sc-amber)"' in pane and "~61% of the time" in pane
               and (od.get("pv_") or {}).get("vix") is not None
-              and "VIX 15.90 <b style=\"color:#e8b339\">+0.20</b> · IV 15.8 <b style=\"color:#6ea8ff\">−0.5</b> · straddle 328" in lgv and "~60% of the time at 5 min" in od.get("lgV", "") and od.get("lgV0") == "",
+              and "VIX 15.90 <b style=\"color:var(--sc-amber)\">+0.20</b> · IV 15.8 <b style=\"color:var(--c-vo)\">−0.5</b> · straddle 328" in lgv and "~60% of the time at 5 min" in od.get("lgV", "") and od.get("lgV0") == "",
               str(vv) + " | " + lgv[-400:])
     except Exception as ex:  # noqa: BLE001
         check("direction pane: node side runs", False, repr(ex))
@@ -3261,6 +3311,16 @@ def test_zerodha_adapter():
         bt = Z.book_totals([ce_key, "NFO:NOSUCH"])
         check("zerodha: total bid and offer quantity per contract come from the tick store (no REST), unknown contracts are left out",
               ce_key in bt and "NFO:NOSUCH" not in bt and bt[ce_key][0] is not None and bt[ce_key][1] is not None and bt[ce_key][2] < 5, str(bt))
+        _h0 = Z._book_hist[ce_key][:]
+        for _dt in (3, 12, 15, 24):
+            Z._book_hist_add(ce_key, _h0[-3] + _dt, 100, 200)
+        _bh = Z.book_history([ce_key, "NFO:NOSUCH"])
+        check("zerodha: an hour of book totals per option is kept from the stream, one sample per 10 s, for strike grids that were off screen",
+              len(_h0) == 3 and list(_bh) == [ce_key] and len(_bh[ce_key]) == 3 and _bh[ce_key][-1][1:] == [100, 200], str(_bh)[:300])
+        for _i in range(1000):
+            Z._book_hist_add("NFO:TRIM", _i * 10.0, 1, 1)
+        check("zerodha: the book history is trimmed, and samples over an hour old are not served", len(Z._book_hist["NFO:TRIM"]) <= 3 * 450 and Z.book_history(["NFO:TRIM"]) == {})
+        Z._book_hist.pop("NFO:TRIM", None); Z._book_hist[ce_key] = _h0
         # a print at the offer is a BUY
         Z._on_ticks(None, [tick_for(ce_key, vol_mult=1.01, ltp_bump=0.05)])
         fl = Z._flow_read(ce_key) or {}
@@ -4451,15 +4511,15 @@ console.log(JSON.stringify(R));
     # Mute everything defaults ON; a one-time update (_defaultsRev) rewrites this browser's saved Fib / mute / grid values once
     try:
         i0 = d.index("  (function _defaultsRev() {"); mig = d[i0:d.index("\n  })();\n", i0) + 8]
-        jsd = """const mk = init => { const m = new Map(Object.entries(init)); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), dump: () => Object.fromEntries(m) }; };
+        jsd = """const mk = init => { const m = new Map(Object.entries(init)); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), dump: () => Object.fromEntries(m) }; };
 const out = {};
-let localStorage = mk({ chartCfg: JSON.stringify({ interval: 3, show: { orbFib: false, cpr: false } }), homeGridPrefV1: JSON.stringify({ c: true, n: 4, h50: true }),
+let localStorage = mk({ nse_theme: 'dark', chartCfg: JSON.stringify({ interval: 3, show: { orbFib: false, cpr: false } }), homeGridPrefV1: JSON.stringify({ c: true, n: 4, h50: true }),
   scalpPrefsV2: JSON.stringify({ lots: 3, gridN: 3, hide50: true }), masterMute: '0', uiStateV1: JSON.stringify({ chk: { chk_orbFib: false, masterMute: false, hgH50: true, chk_cpr: false }, sel: { hgN: '4' }, num: {} }) });
 """ + mig + """
-let x = localStorage.dump(); out.a = { c: JSON.parse(x.chartCfg), h: JSON.parse(x.homeGridPrefV1), p: JSON.parse(x.scalpPrefsV2), m: x.masterMute, u: JSON.parse(x.uiStateV1), r: x.defaultsRevV1 };
-localStorage.setItem('masterMute', '0'); localStorage.setItem('homeGridPrefV1', JSON.stringify({ n: 3 }));
+let x = localStorage.dump(); out.a = { c: JSON.parse(x.chartCfg), h: JSON.parse(x.homeGridPrefV1), p: JSON.parse(x.scalpPrefsV2), m: x.masterMute, u: JSON.parse(x.uiStateV1), r: x.defaultsRevV1, t: x.nse_theme || '' };
+localStorage.setItem('nse_theme', 'dark'); localStorage.setItem('masterMute', '0'); localStorage.setItem('homeGridPrefV1', JSON.stringify({ n: 3 }));
 """ + mig + """
-x = localStorage.dump(); out.b = { m: x.masterMute, h: JSON.parse(x.homeGridPrefV1) };
+x = localStorage.dump(); out.b = { m: x.masterMute, h: JSON.parse(x.homeGridPrefV1), t: x.nse_theme };
 localStorage = mk({});
 """ + mig + """
 out.c = localStorage.dump();
@@ -4467,17 +4527,21 @@ localStorage = mk({ defaultsRevV1: '1', masterMute: '0', chartCfg: JSON.stringif
   scalpPrefsV2: JSON.stringify({ lots: 2, gridN: 10, hide50: true }), uiStateV1: JSON.stringify({ chk: { hgH50: true }, sel: { hgN: '10' } }) });
 """ + mig + """
 x = localStorage.dump(); out.d = { m: x.masterMute, c: JSON.parse(x.chartCfg), h: JSON.parse(x.homeGridPrefV1), p: JSON.parse(x.scalpPrefsV2), u: JSON.parse(x.uiStateV1), r: x.defaultsRevV1 };
+localStorage = mk({ defaultsRevV1: '2', nse_theme: 'dark', masterMute: '0', homeGridPrefV1: JSON.stringify({ c: false, n: 7 }) });
+""" + mig + """
+out.e = localStorage.dump();
 console.log(JSON.stringify(out));"""
         rd = subprocess.run(["node", "-e", jsd], capture_output=True, text=True, timeout=20)
         od = json.loads(rd.stdout or "null") or {"err": rd.stderr[-600:]}
         A = od.get("a") or {}
-        check("defaults update (once per browser per rev): rev 1 Fib on, Mute everything on, both strike grids Hide 50 off; rev 2 both grids Depth 20 and the Home grid collapsed; in the saved prefs and in uiStateV1; other saved settings untouched; a browser already on rev 1 gets only rev 2 (its mute / Fib / Hide 50 choices stay); runs once, so later choices stick; listed for Reset Defaults",
+        check("defaults update (once per browser per rev): rev 1 Fib on, Mute everything on, both strike grids Hide 50 off; rev 2 both grids Depth 20 and the Home grid collapsed; in the saved prefs and in uiStateV1; other saved settings untouched; rev 3 the bright theme (a saved dark choice dropped once, a later one kept); a browser already on rev 1 or 2 gets only the newer revs (its mute / Fib / Hide 50 / Depth choices stay); runs once, so later choices stick; listed for Reset Defaults",
               A.get("c") == {"interval": 3, "show": {"orbFib": True, "cpr": False}} and A.get("h") == {"c": True, "n": 20, "h50": False}
-              and A.get("p") == {"lots": 3, "gridN": 20, "hide50": False} and A.get("m") == "1" and A.get("r") == "2"
+              and A.get("p") == {"lots": 3, "gridN": 20, "hide50": False} and A.get("m") == "1" and A.get("r") == "3" and A.get("t") == ""
               and A.get("u") == {"chk": {"chk_orbFib": True, "masterMute": True, "hgH50": False, "chk_cpr": False}, "sel": {"hgN": "20"}, "num": {}}
-              and od.get("b") == {"m": "0", "h": {"n": 3}} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "2"}
+              and od.get("b") == {"m": "0", "h": {"n": 3}, "t": "dark"} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "3"}
+              and od.get("e") == {"defaultsRevV1": "3", "masterMute": "0", "homeGridPrefV1": '{"c":false,"n":7}'}
               and od.get("d") == {"m": "0", "c": {"show": {"orbFib": False}}, "h": {"c": True, "n": 20, "h50": True}, "p": {"lots": 2, "gridN": 20, "hide50": True},
-                                  "u": {"chk": {"hgH50": True}, "sel": {"hgN": "20"}}, "r": "2"}
+                                  "u": {"chk": {"hgH50": True}, "sel": {"hgN": "20"}}, "r": "3"}
               and d.index("(function _defaultsRev() {") < d.index("const _CHART_CFG = 'chartCfg';") and "'defaultsRevV1'," in d, str(od))
     except Exception as ex:  # noqa: BLE001
         check("defaults update runs in node", False, str(ex))
