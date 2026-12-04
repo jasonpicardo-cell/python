@@ -1,0 +1,2 @@
+# The parent .gitignore skips *.html; these pages are source files and must be tracked.
+!*.html

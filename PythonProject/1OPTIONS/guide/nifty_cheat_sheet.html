@@ -39,7 +39,7 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 <p style="margin:3px 0 0"><b>Weekly shorts = gamma risk (hedge with futures). Monthly shorts = vega risk (hedge with back-month longs).</b></p></div>
 
 <div class="c"><h3>VIX → expected move</h3><table data-vix></table>
-<ul><li>&lt;11 cheap: buy calendars/debit spreads · 11–15 normal · 15–20 sell defined risk · 20–30 half size, spreads only · &gt;30 survive</li><li>Nifty ↑ and VIX ↑ together = fragile rally</li></ul></div>
+<ul><li>&lt;11 cheap: buy calendars/debit spreads · 11–15 normal · 15–20 sell defined risk · 20–30 half size, spreads only · &gt;30 survive</li><li>Nifty ↑ with VIX ↑ is <b>not</b> a warning (259 cases since 2015)</li><li>VIX is above the next month's realised vol 80% of the time, median +3.2</li></ul></div>
 
 <div class="c"><h3>Strategy quick reference (7 DTE unless noted)</h3><table>
 <tr><th>Payoff</th><th>Strategy</th><th>Legs</th><th>Use when</th></tr>
@@ -77,7 +77,7 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 <div class="c"><h3>OI, PCR, chain</h3><table><tr><th></th><th>OI ↑</th><th>OI ↓</th></tr><tr><td>Price ↑</td><td>Long build-up</td><td>Short covering</td></tr><tr><td>Price ↓</td><td>Short build-up</td><td>Long unwinding</td></tr></table>
 <ul><li>Max call OI = resistance · max put OI = support · <b>OI change &gt; OI level</b></li><li>Put writing shifting up = bullish; call writing shifting down = bearish; call OI unwinding at the wall = breakout tell</li>
 <li>PCR(OI) rising = support building; &gt;1.4–1.5 crowded long; &lt;0.7 oversold → covering risk</li><li>Max pain is weak; trade OI concentration and gamma pins</li>
-<li>FII fut long ratio &lt;20% = short-covering fuel; &gt;70% = complacent</li><li>Gamma flip: above → fade extremes; below → follow breaks</li></ul></div>
+<li>FII fut long ratio &lt;20% = short-covering fuel; &gt;70% = complacent</li><li>Gamma flip: context only</li><li><b>None of these called the next 5 minutes better than chance on your data</b></li></ul></div>
 
 <div class="c"><h3>Order flow</h3><ul>
 <li><b>CVD</b> on near-month futures (the index has no volume). Price HH + CVD LH = absorption → fade at a level</li>
@@ -89,7 +89,7 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 
 <div class="c"><h3>Day type by 10:15</h3><table><tr><th>Trend day</th><th>Balance day</th></tr>
 <tr><td>Open outside prior VA, open-drive</td><td>Open inside prior VA</td></tr><tr><td>IB extension in the 1st hour</td><td>Overlapping bars, IB inside</td></tr>
-<tr><td>Sloping VWAP, CVD aligned</td><td>Flat VWAP, CVD oscillates</td></tr><tr><td>Narrow CPR</td><td>Wide CPR</td></tr>
+<tr><td>Sloping VWAP, CVD aligned</td><td>Flat VWAP, CVD oscillates</td></tr><tr><td>VER at 11:00 in the top third</td><td>VER at 11:00 in the bottom third</td></tr>
 <tr><td><b>Buy pullbacks, don't sell premium against it</b></td><td><b>Fade 2σ, sell premium</b></td></tr></table>
 <p style="margin:3px 0 0"><b>Clock:</b> 09:15–30 discovery · 09:30–10:15 IB · 10:15–11:30 best pullbacks · 11:30–13:00 lull · Europe 13:30 winter / 12:30 summer · 14:30–15:00 expiry gamma · 15:00–15:30 settlement VWAP · 15:30–15:45 hedges only</p>
 <p style="margin:3px 0 0"><b>Expiry after 15:00:</b> expected settlement ≈ (avg so far × min elapsed + index now × min left)/30</p></div>
@@ -101,11 +101,20 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 <li><b>VWAP fade:</b> balance day only; 2σ touch + CVD divergence → credit spread; target VWAP</li>
 <li><b>Monthly IC:</b> 30–45 DTE, 0.15–0.2Δ shorts, credit ≥ ⅓ width; TP 50%; roll at 0.30Δ; exit 21 DTE</li>
 <li><b>Event:</b> implied move &lt; history → buy the IV ramp, exit before; &gt; history → sell the fly into it</li>
-<li><b>Gap:</b> inside prior range → fade on failure; outside + holds 30 min → buy the VWAP pullback; &gt;1.2% → no selling before 10:00</li></ol></div>
+<li><b>Gap:</b> under 0.5% → about 60% fill the same day, fade on failure; ≥1% outside the prior range → 17% fill, do not fade; &gt;1.2% → no selling before 10:00</li></ol></div>
+
+<div class="c"><h3>Scalping maths</h3><ul>
+<li>Round trip in index points, 100 ITM: 1 lot 2.5 · 2 lots 1.9 · 5 lots 1.6</li><li>Win rate needed = (stop + cost) / (target + stop). 5/5 → 69% · 10/10 → 60% · 20/10 → 40%</li>
+<li>Median 5-minute move: 18 pts at 09:15–09:30 · 11 to 10:15 · 7–9 after</li><li>Marketable limit, 0.6Δ, stop on the index, out in 5 minutes if nothing happens</li></ul></div>
+
+<div class="c"><h3>Orders and outages</h3><ul>
+<li>SL-M does not exist for index options; use SL with a wide limit</li><li>GTT: NRML only, not for MIS scalps</li><li>MIS: engine flat at 15:15, Zerodha from 15:26 (₹50 + GST)</li>
+<li>Stops live in your server: feed or server down = <b>no stop</b>. Exit on the phone first, fix later</li><li>After a restart the engine has forgotten positions and stops</li>
+<li>Never leave a broker SL open after the position is closed</li><li><b>Call &amp; trade: 080 4718 1888 · 080 4040 2020 · 080 6620 2020</b></li></ul></div>
 
 <div class="c"><h3>Risk rules</h3><ul>
-<li>Risk 0.5–1% per trade; lots = capital·risk% / (stop pts × lot)</li><li>Sellers: stress (±3% weekly / ±6% monthly, IV +8) ≤ 3–5% of capital; margin ≤ 50%</li>
-<li>Overnight: a 3% gap must not cost more than 3% of capital, nor a 5% gap more than 6% (since 2015: twenty 3% gaps, four of −5% or worse)</li><li>Daily −2% stop · weekly −5% → half size · monthly −10% → paper</li>
+<li>Risk 0.5–1% per trade; lots = capital·risk% / (stop pts × lot)</li><li>Fly / condor / credit spread: maximum loss ≤ 1%. Long premium open ≤ 15%</li><li>Naked short intraday: ±3% with IV +8 ≤ 3%. Margin ≤ 50%</li>
+<li><b>Overnight: a 5% gap costs at most 3% of capital</b>; −8% with IV +15 at most 6% (since 2015: twenty 3% gaps, four of −5% or worse)</li><li>Daily −2% stop · weekly −5% → half size · monthly −10% → paper</li>
 <li>2 full stop-outs in a row → done for the day</li><li>Longest losing streak ≈ ln N / ln(1/(1−W)) (50% win, 250 trades ≈ 8)</li>
 <li>Nifty + Bank Nifty = one bet (ρ ≈ 0.85)</li></ul></div>
 
@@ -128,6 +137,6 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 <div class="c"><h3>Edge insights (from the manual)</h3><ul>
 <li>Expiry settles on a 30-minute average (from 8 Dec 2026) → late moves pay less</li><li>Weekend theta is priced on Friday</li><li>Puts beat calls as directional longs (IV tailwind)</li>
 <li>After STT 2026, ITM options are a cheaper delta than futures intraday</li><li>OTM strangles earn early, ATM straddles earn late</li>
-<li>Three stocks (HDFCBANK, ICICIBANK, RELIANCE) ≈ 29% of Nifty</li><li>Skew widening with flat spot precedes downside</li>
+<li>Three stocks (HDFCBANK, ICICIBANK, RELIANCE) ≈ 29% of Nifty</li>
 <li>Pre-Sep-2025 backtests come from a different market (Thursday expiry, other lots); so do expiry closes of 3 Aug – 4 Dec 2026</li><li>Clients are the net option writers, FIIs the net buyers (42 of 42 sessions, Oct–Dec 2026)</li></ul></div>
 </div></main></body></html>

@@ -10,13 +10,30 @@
 <button class="thm">Theme</button><button onclick="print()">Print / PDF</button></div>
 <main>
 <h1>Nifty 50 Derivatives: the A–Z Trader's Manual</h1>
-<p class="sub">Futures, options, Greeks, volatility, India VIX, order flow (CVD, VWAP, profile), positioning (OI, PCR, participant data, gamma), 34 strategies with live payoff charts, playbooks, risk, costs, tax and process. Worked examples use Nifty ≈ 24,500, IV 13%, lot 65. Change the inputs above to re-price everything.</p>
+<p class="sub">Futures, options, Greeks, volatility, India VIX, order flow (CVD, VWAP, profile), positioning (OI, PCR, participant data, gamma), 34 strategies with live payoff charts, scalping, playbooks, worked trades, orders, outages, risk, costs, tax and process. Worked examples use Nifty ≈ 24,500, IV 13%, lot 65. Change the inputs above to re-price everything.</p>
 
 <div class="box warn"><b>Rules that change. Verify before you rely on them.</b>Lot size (65 since the Jan 2026 revision; NSE revises lot sizes every six months), weekly expiry day (Tuesday since Sep 2025), STT rates (raised in Budget 2026: futures 0.05%, options sale 0.15% of premium, effective 1 Apr 2026), session hours and the settlement method (both changed on 7 Dec 2026), margin add-ons and position-limit rules all come from SEBI/NSE circulars and change. <a href="#s2r">The dated table in §2</a> lists what is in force and where it was checked. Your contract note and the NSE circulars page are the source of truth.</div>
 
 <nav class="toc">
-<a href="#s0">0. Read this first: where money is made</a><a href="#s1">1. The underlying: Nifty 50</a><a href="#s2">2. Contracts, margins, rules</a><a href="#s2r">&nbsp;&nbsp;Rules in force, with dates</a><a href="#s3">3. Futures in depth</a><a href="#s4">4. Options and pricing</a><a href="#s5">5. The Greeks (1st and 2nd order)</a><a href="#s6">6. Volatility and India VIX</a><a href="#s7">7. Order flow: CVD, VWAP, profile, book</a><a href="#s8">8. Positioning: OI, PCR, FII data, gamma</a><a href="#s9">9. Levels and price action</a><a href="#s9c">&nbsp;&nbsp;The closing session</a><a href="#s10">10. Strategy encyclopedia (charts)</a><a href="#s11">11. Strategy selection matrix</a><a href="#s12">12. Playbooks</a><a href="#s13">13. Adjustments and trade management</a><a href="#s14">14. Risk and position sizing</a><a href="#s15">15. Execution and costs</a><a href="#s16">16. Tax</a><a href="#s17">17. Process, journal, psychology</a><a href="#s18">18. Building and testing an edge</a><a href="#s19">19. 30 insights you won't find in books</a><a href="#s20">20. Daily routine</a><a href="#s21">21. Formulas and calculator</a><a href="#s22">22. Glossary A–Z</a>
+<a href="#start"><b>Start here</b></a><a href="#s0">0. Read this first: where money is made</a><a href="#s1">1. The underlying: Nifty 50</a><a href="#s2">2. Contracts, margins, rules</a><a href="#s2r">&nbsp;&nbsp;Rules in force, with dates</a><a href="#s3">3. Futures in depth</a><a href="#s4">4. Options and pricing</a><a href="#s5">5. The Greeks (1st and 2nd order)</a><a href="#s6">6. Volatility and India VIX</a><a href="#s7">7. Order flow: CVD, VWAP, profile, book</a><a href="#s8">8. Positioning: OI, PCR, FII data, gamma</a><a href="#s8e">&nbsp;&nbsp;What your data says about the signals</a><a href="#s9">9. Levels and price action</a><a href="#s9c">&nbsp;&nbsp;The closing session</a><a href="#s10">10. Strategy encyclopedia (charts)</a><a href="#s11">11. Strategy selection matrix</a><a href="#s12">12. Playbooks</a><a href="#s12e">&nbsp;&nbsp;Event calendar and playbook</a><a href="#sc"><b>Scalping the Nifty</b></a><a href="#wt"><b>Worked trades in rupees</b></a><a href="#s13">13. Adjustments and trade management</a><a href="#s14">14. Risk and position sizing</a><a href="#s14r">&nbsp;&nbsp;Risk limits (one set)</a><a href="#s14m">&nbsp;&nbsp;Capital per strategy</a><a href="#s15">15. Execution and costs</a><a href="#s15o">&nbsp;&nbsp;Order types</a><a href="#s15x">&nbsp;&nbsp;When things break</a><a href="#s16">16. Tax</a><a href="#s17">17. Process, journal, psychology</a><a href="#s18">18. Building and testing an edge</a><a href="#s19">19. 30 insights you won't find in books</a><a href="#s20">20. Daily routine</a><a href="#s21">21. Formulas and calculator</a><a href="#s22">22. Glossary A–Z</a>
 </nav>
+
+<h2 id="start">Start here</h2>
+<p>This is one guide in three pages. <b>This manual</b> is the main book. The <a href="nifty_pro_guide.html">Pro volume</a> goes deeper on volatility, hedging and research, and ends with your own measured market (P15). The <a href="nifty_cheat_sheet.html">cheat sheet</a> is the one-page version for the desk. The search box at the top finds anything on the page and can carry the search to the other two.</p>
+<div class="tw"><table><tr><th>If you are…</th><th>Read in this order</th></tr>
+<tr><td><b>New to options</b></td><td><a href="#s22">Glossary</a> → <a href="#s0">§0</a> → <a href="#s2">§2</a> → <a href="#s4">§4</a> → <a href="#s5">§5</a> → <a href="#s14">§14</a> → the four basic spreads in <a href="#s10">§10</a> → <a href="#wt">worked trades</a>. Paper-trade before anything else.</td></tr>
+<tr><td><b>Scalping intraday</b></td><td><a href="#sc">Scalping</a> → <a href="#s8e">what your data says about the signals</a> → <a href="#s15o">orders</a> → <a href="#s15x">when things break</a> → <a href="#s14r">risk limits</a></td></tr>
+<tr><td><b>Selling premium</b></td><td><a href="#s6">§6</a> → <a href="#s14r">risk limits</a> and <a href="#s14m">capital per strategy</a> → <a href="#s9c">the closing session</a> → <a href="#s12">playbooks</a> P1 and P6 → Pro <a href="nifty_pro_guide.html#p3">P3</a> and <a href="nifty_pro_guide.html#p6">P6</a></td></tr>
+<tr><td><b>Building or testing a system</b></td><td><a href="#s18">§18</a> → <a href="#s2r">rule dates</a> → Pro <a href="nifty_pro_guide.html#p11">P11</a>, <a href="nifty_pro_guide.html#p12">P12</a> and <a href="nifty_pro_guide.html#p15">P15</a></td></tr></table></div>
+<h3 id="evkey">How far to trust each claim</h3>
+<p>Signals, playbooks and insights carry one of these labels.</p>
+<div class="tw"><table><tr><th>Label</th><th>Meaning</th><th>How to use it</th></tr>
+<tr><td><span class="ev evx">Math</span></td><td>Follows from pricing arithmetic or a contract rule</td><td>Rely on it, within the model's assumptions</td></tr>
+<tr><td><span class="ev evm">Measured</span></td><td>Seen in your own recorded or archived data; the numbers are quoted</td><td>Use it at the size the number justifies. Check the sample.</td></tr>
+<tr><td><span class="ev eva">Accepted</span></td><td>Standard practice or published work, not tested here</td><td>A sensible default, not an edge</td></tr>
+<tr><td><span class="ev evu">Untested</span></td><td>Plausible, with no test behind it here</td><td>Do not size on it</td></tr>
+<tr><td><span class="ev evn">No edge found</span></td><td>Tested here and did no better than chance</td><td>Context at most. Never the reason for a trade.</td></tr></table></div>
+<div class="box"><b>Before every trade: six answers</b>(1) Which setup is this? (2) At what index level am I wrong? (3) What do I lose there, in rupees, after costs? (4) Is that inside the <a href="#s14r">limits</a>? (5) What closes the trade if my server or internet dies? (6) What is the latest time I will hold it? If one answer is missing, there is no trade.</div>
 
 <h2 id="s0">0. Read this first: where the money actually comes from</h2>
 <p>SEBI's studies of individual F&amp;O traders found that about 9 in 10 lose money. The FY22–FY24 study put the share at 93%, with an average loss of about ₹2 lakh per trader, and the FY25 update found roughly 91%. Transaction costs alone were a large fraction of the losses. Index options are a <b>negative-sum game after costs</b>: every rupee you make comes from another participant, and the counterparties are prop desks, market makers and FPIs with better data, faster execution and lower costs. You need a specific, repeatable reason to be paid. There are only six:</p>
@@ -27,7 +44,7 @@
 <tr><td><b>Flow / positioning</b></td><td>Trapped participants (shorts at highs, stops below PDL)</td><td>Short-covering rallies, OI-wall breaks, failed breakouts</td><td>Reading OI naively. Every contract has two sides.</td></tr>
 <tr><td><b>Structural / calendar</b></td><td>Mechanical flows: expiry hedging, rebalances, index close</td><td>Expiry pinning, closing-window effects, event-vol crush</td><td>Crowding; rule changes (expiry-day shifts)</td></tr>
 <tr><td><b>Execution and cost</b></td><td>The spread</td><td>Limit orders and liquid strikes. Avoiding costs <i>is</i> an edge.</td><td>Over-trading: costs compound per trade</td></tr></table></div>
-<div class="box edge"><b>The one-line philosophy</b>Buy options when you expect <i>realised</i> movement greater than what is <i>implied</i> (straddle price). Sell options when you expect less. Trade direction only when location, trend and flow agree. Size every trade so that the worst plausible gap costs no more than about 2% of capital. Everything below expands on this.</div>
+<div class="box edge"><b>The one-line philosophy</b>Buy options when you expect <i>realised</i> movement greater than what is <i>implied</i> (straddle price). Sell options when you expect less. Trade direction only when location, trend and flow agree. Size every position you hold overnight so that a 5% gap costs no more than 3% of capital (<a href="#s14r">all limits, §14</a>). Everything below expands on this.</div>
 
 <h2 id="s1">1. The underlying: Nifty 50</h2>
 <ul>
@@ -80,9 +97,9 @@
 <ul><li><b>Basis above fair value</b>: leveraged longs paying up. Bullish, but crowded at extremes.</li><li><b>Basis below fair value or a discount</b>: heavy shorting or hedging, or a dividend cluster (May–Aug). A discount during a fall plus rising OI means aggressive shorting.</li><li><b>Intraday:</b> futures premium <i>compressing</i> while spot rises means futures longs are unwinding or arbitrageurs are selling futures and buying cash. The rally is spot-led and often weaker.</li></ul>
 <h3>Open interest: the four quadrants (futures)</h3>
 <div class="tw"><table><tr><th></th><th>OI ↑ (new positions)</th><th>OI ↓ (positions closing)</th></tr>
-<tr><td><b>Price ↑</b></td><td>Long build-up: trend fuel, strongest bullish</td><td>Short covering: sharp but short-lived, fades when covering is done</td></tr>
-<tr><td><b>Price ↓</b></td><td>Short build-up: strongest bearish</td><td>Long unwinding: weak, drifting decline</td></tr></table></div>
-<p class="mu">Caveat: every contract has a buyer and a seller. The quadrant tells you which side was <i>aggressive</i> only when you combine it with CVD (§7). Read OI change over the day and at closing, not tick by tick.</p>
+<tr><td><b>Price ↑</b></td><td>Long build-up: new longs, or new shorts being absorbed</td><td>Short covering: sharp but short-lived, fades when covering is done</td></tr>
+<tr><td><b>Price ↓</b></td><td>Short build-up: new shorts, or new longs being absorbed</td><td>Long unwinding: weak, drifting decline</td></tr></table></div>
+<p class="mu">Caveat: every contract has a buyer and a seller. The quadrant tells you which side was <i>aggressive</i> only when you combine it with CVD (§7). Read OI change over the day and at closing, not tick by tick. <span class="ev evn">No edge found</span> As a 5-minute direction call the quadrant was right 50.7% of the time on your data (<a href="#s8e">§8</a>); longer horizons are untested.</p>
 <h3>Rollover</h3>
 <p>In the last week of the month positions move from near to next month. <b>Rollover %</b> = next+far OI / total OI after expiry. High rollover with a rising <b>roll cost</b> (next − near spread above fair carry) means longs are carrying conviction forward. High rollover at a cheap roll means shorts are rolling. Compare with the 3-month average for the same series.</p>
 <h3>Uses of futures</h3>
@@ -133,7 +150,7 @@
 <tr><td>Garman–Klass / Yang–Zhang</td><td>O, H, L, C (Yang–Zhang adds overnight gaps)</td><td>Best daily estimator for Nifty, which gaps often</td></tr>
 <tr><td>Intraday RV</td><td>√(Σ r²) over 5-minute returns, annualised</td><td><b>Decide mid-session</b> whether today is realising above or below the implied daily move</td></tr></table></div>
 <h3>Implied vol and the volatility risk premium (VRP)</h3>
-<p>IV is the market's forecast plus a risk premium. On Nifty, front-month IV usually sits <b>1–3 vol points above</b> the realised vol that follows. That gap is what option sellers harvest. It turns sharply negative in shocks: realised vol of 40% against an implied 15%. <b>The VRP is paid for bearing crash risk, so it cannot be collected without that risk.</b></p>
+<p>IV is the market's forecast plus a risk premium. <span class="ev evm">Measured</span> Since 2015 India VIX has been above the realised vol of the next 21 sessions 80% of the time, by a median of 3.2 points. The worst case was 65 points the other way (2020). That gap is what option sellers harvest. It turns sharply negative in shocks: realised vol of 40% against an implied 15%. <b>The VRP is paid for bearing crash risk, so it cannot be collected without that risk.</b></p>
 <ul><li><b>IV Rank</b> = (IV − 52w low)/(52w high − 52w low). <b>IV Percentile</b> = % of days in the past year with IV below today's. Prefer percentile, since a single spike distorts rank.</li>
 <li><b>Sell premium</b> when IV percentile is above 50 <i>and</i> IV is above your RV forecast, and there is no unpriced event. <b>Buy premium</b> when IV percentile is below 20, realised vol is waking up, or there is a scheduled catalyst the market under-prices.</li></ul>
 <h3>Term structure</h3>
@@ -157,10 +174,11 @@
 <tr><td>15–20</td><td>Elevated, trending or event-laden</td><td>Defined-risk premium selling pays well; directional trades need wider stops</td></tr>
 <tr><td>20–30</td><td>Stress (election results, global sell-offs)</td><td>Reduce size by half. Credit spreads only. Expect 2–4% days.</td></tr>
 <tr><td>&gt; 30</td><td>Crisis (VIX peaked near 84 in March 2020)</td><td>Survival mode. Small, defined-risk positions. Mean reversion of VIX is the eventual edge.</td></tr></table></div>
-<div class="box"><b>VIX nuances</b>(1) <b>Nifty up and VIX up together</b> means call buying or hedge demand into a rally, which is fragile and often precedes reversals. (2) VIX is 30-day, while weekly ATM IV can diverge strongly near events. Trade the series you hold. (3) VIX rises mechanically into events and falls after them, so do not read a post-event VIX drop as "bullish". (4) VIX mean-reverts, but timing a spike's top is as hard as timing a price top. Sell VIX spikes only with defined risk.</div>
+<div class="box"><b>VIX nuances</b>(1) <b>Nifty up and VIX up together</b> is often called a warning. <span class="ev evn">No edge found</span> Since 2015, after 259 such days (index up over 0.2%, VIX up over 1%) the next 5 sessions averaged +0.32% and rose 61% of the time, against +0.29% and 57% after other up days. (2) VIX is 30-day, while weekly ATM IV can diverge strongly near events. Trade the series you hold. (3) VIX rises mechanically into events and falls after them, so do not read a post-event VIX drop as "bullish". (4) VIX mean-reverts, but timing a spike's top is as hard as timing a price top. Sell VIX spikes only with defined risk.</div>
 
 <h2 id="s7">7. Order flow: CVD, footprint, VWAP, volume and market profile, order book</h2>
 <h3>Cumulative volume delta (CVD)</h3>
+<p><span class="ev evn">No edge found</span> for the plain 15-minute change in futures CVD (49.6% at 5 minutes, <a href="#s8e">§8</a>). <span class="ev evu">Untested</span> for divergence and absorption at a level, which are the patterns below.</p>
 <p>Each trade is classed as <b>buyer-initiated</b> (it lifts the offer) or <b>seller-initiated</b> (it hits the bid). The tick rule or quote rule is used when the aggressor flag is not in the data. Delta per bar = buy volume − sell volume, and CVD is its running sum. On Nifty, compute it on <b>near-month futures</b>, since the index has no volume. Optionally build a second CVD from ATM options (call delta minus put delta).</p>
 <div class="fig"><div data-c="cvd"></div><div class="cap"><b>Bearish divergence:</b> price makes a higher high on weaker aggressive buying. Passive sellers (limit orders) are absorbing. Mirror it for bullish divergence at lows.</div></div>
 <div class="tw"><table><tr><th>Pattern</th><th>Reading</th><th>Action</th></tr>
@@ -171,12 +189,12 @@
 <tr><td>Delta spike at a level, then reversal</td><td>Stop run / exhaustion</td><td>Reversal entry once the bar after the spike fails to extend</td></tr></table></div>
 <p class="mu">Caveats: index futures flow includes arbitrage and option writers' delta hedging, which is mechanical rather than informed. CVD works best at <b>pre-defined levels</b> (PDH/PDL, VWAP bands, VAH/VAL), not in the middle of nowhere. A footprint chart (bid×ask volume per price) shows stacked imbalances (3+ levels of 3:1 ask over bid is a strong initiative-buying signature) and unfinished auctions.</p>
 <h3>VWAP and anchored VWAP</h3>
-<ul><li><b>Session VWAP</b> is the average price paid today and the institutional benchmark. Above a rising VWAP is long-only territory; below a falling one is short-only. Flat VWAP with price crossing it repeatedly means a balance day: fade the bands.</li>
+<ul><li><b>Session VWAP</b> is the average price paid today and the institutional benchmark. Many desks trade only long above a rising VWAP and only short below a falling one. <span class="ev evn">No edge found</span> On your data the VWAP side called the next 5 minutes 48.6% of the time, so use it to frame the day, not to pick an entry. Flat VWAP with price crossing it repeatedly means a balance day: fade the bands <span class="ev evu">Untested</span>.</li>
 <li><b>σ bands</b>: ±1σ is normal rotation, ±2σ stretched (fade on balance days, trail on trend days), ±3σ rare.</li>
 <li><b>Anchored VWAP</b> from a swing low or high, an event (Budget, RBI, results) or the week's open shows the average cost of everyone who traded since then. A first retest of an anchored VWAP is a high-quality level.</li></ul>
 <h3>Volume profile and market profile</h3>
 <ul><li><b>POC</b> is the price with the most volume (fair value). The <b>value area</b> covers 70% of volume (VAH/VAL). <b>HVN</b> = acceptance (price slows down); <b>LVN</b> = rejection (price moves fast through it).</li>
-<li><b>80% rule:</b> if price opens outside the prior value area, re-enters it and holds two 30-minute periods, it tends to traverse to the other side.</li>
+<li><b>80% rule</b> <span class="ev evu">Untested</span><b>:</b> if price opens outside the prior value area, re-enters it and holds two 30-minute periods, it tends to traverse to the other side.</li>
 <li><b>Initial balance (IB)</b> is the 09:15–10:15 range. IB extension with flow means trend; an IB under ~0.6× its 20-day average sets up a breakout day.</li>
 <li><b>Day types</b>: <i>Trend</i> (one-directional, closes at the extreme, IB small relative to the day), <i>Normal variation</i> (one IB extension), <i>Neutral</i> (both sides extended, closes mid), <i>Double distribution</i> (two value areas joined by a single-print LVN), <i>Non-trend</i> (tight, before events).</li>
 <li><b>Opening types</b>: Open-Drive (strongest, do not fade), Open-Test-Drive, Open-Rejection-Reverse, Open-Auction (rotational, fade the edges).</li></ul>
@@ -185,11 +203,13 @@
 
 <h2 id="s8">8. Positioning: option chain, OI, PCR, max pain, FII data, gamma</h2>
 <h3>Reading the option chain</h3>
+<p><span class="ev evn">No edge found</span> as a short-term direction call: OI walls were right 48.2% of the time at 5 minutes and OI tags 48.7% (<a href="#s8e">below</a>). Read what follows as a map of where the crowd is, not of where price will go.</p>
 <ul><li><b>Highest call OI strike</b> marks resistance where writers defend; <b>highest put OI strike</b> marks support. Do not assume the writers are the strong hands: in NSE's participant data <b>clients are the net option writers</b> and FIIs the net buyers (below).</li>
 <li><b>Change in OI matters more than the OI level.</b> Fresh put writing at higher strikes as price rises means support is shifting up (bullish). Call writing moving down means the ceiling is dropping (bearish). Call OI unwinding at the resistance strike while price approaches it means writers are fleeing, which is a breakout tell.</li>
 <li><b>Straddle/strangle concentration:</b> heavy combined CE+PE OI at one strike close to expiry makes that strike a <b>magnet</b> (pin candidate).</li>
 <li><b>Premium behaviour:</b> if a call's premium stays bid while spot falls, someone is buying it (the delta is not explaining the price). That is often an early tell.</li></ul>
 <h3>PCR (put–call ratio)</h3>
+<p><span class="ev evn">No edge found</span> intraday: 52.1% at 5 minutes, within chance on 15 sessions. <span class="ev evu">Untested</span> for the extremes.</p>
 <p>PCR (OI) = total put OI / total call OI. Because Indian OI is mostly written, a <b>rising PCR = put writing = support building = bullish</b>, up to an extreme. Typical Nifty range ≈ 0.7–1.4. <b>Above ~1.4–1.5</b> means crowded bullish positioning (contrarian caution). <b>Below ~0.7</b> means heavy call writing and oversold conditions (watch for short covering). Use the <i>change</i> and the extremes relative to the last 3 months, not fixed thresholds. Volume PCR is noisier and is an intraday sentiment gauge.</p>
 <h3>Max pain</h3>
 <p>The strike where option buyers in aggregate lose the most at expiry. Evidence for "price gravitates to max pain" is weak. When it seems to work, the mechanism is <b>gamma pinning</b> by hedgers around large OI strikes, so trade the OI concentration and gamma, not the max-pain number.</p>
@@ -204,14 +224,39 @@
 <div class="fig"><div data-c="gex"></div><div class="cap">Illustrative net gamma of the hedging community by strike. Where hedgers are <b>long gamma</b> (green) they sell rallies and buy dips, which suppresses volatility and pins price. Where they are <b>short gamma</b> (red) they buy rallies and sell dips, which amplifies moves. The strike where net gamma changes sign is the <b>gamma flip</b>: above it markets mean-revert, below it they trend and gap.</div></div>
 <p>India-specific: by contracts, <b>clients are net short options, so they are short gamma</b>; FIIs, and on most days props, are long it (participant table above; the file pools all index options and expiries, so it gives the sign, not the size). Many clients do not delta-hedge, so US-style gamma-flip logic is weaker here. When spot runs into a strike with huge short OI, it is mostly their stops and covering, not hedging, that accelerate the move through the wall. When spot sits between two heavy strikes with falling IV, hedge flows pin it. Treat any GEX model as a <i>regime</i> indicator (trend vs. revert), not a level oracle. Your dashboard's tests found it informative as context but not better than book shift as a direction call.</p>
 
+<h3 id="s8e">What your own data says about these signals</h3>
+<p>Two tests, both run on 4 Dec 2026. <b>Intraday:</b> <code>bias_eval.py</code> on 15 recorded sessions of Nifty and Bank Nifty (4 Nov – 4 Dec 2026). It asks whether the signal named the right direction one and five minutes later, with long and short calls weighted equally, so 50% is a coin. Calls overlap and 15 sessions are few, so treat anything from about 45% to 55% as chance.</p>
+<div class="tw"><table><tr><th>Intraday signal</th><th>1 min</th><th>5 min</th><th>Verdict</th></tr>
+<tr><td>Price above / below VWAP</td><td>49.0%</td><td>48.6%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>15-minute change in futures CVD</td><td>51.4%</td><td>49.6%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Futures price × OI quadrant</td><td>50.8%</td><td>50.7%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>OI walls (more put than call OI nearby)</td><td>48.7%</td><td>48.2%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Pull toward the heaviest strike (pin)</td><td>48.8%</td><td>46.5%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Per-strike OI tags (buy / write / cover / dump)</td><td>50.0%</td><td>48.7%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>PCR change</td><td>50.6%</td><td>52.1%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Futures premium widening</td><td>52.9%</td><td>51.8%</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Order-book shift</td><td>52.5%</td><td>50.6%</td><td><span class="ev evn">No edge found</span> beyond a minute</td></tr>
+<tr><td>The other index's order-book shift</td><td><b>56.2%</b></td><td>53.9%</td><td>Best at 1 minute. Re-check at about 20 sessions.</td></tr>
+<tr><td>ATM straddle getting cheaper over 15 minutes (→ index up)</td><td>52.7%</td><td><b>57.7%</b></td><td>Best at 5 minutes. Re-check at about 20 sessions.</td></tr></table></div>
+<p>This does not test holds longer than five minutes, or signals used only at a chosen level. It does say that none of the popular ones is a reason to press the button by itself.</p>
+<p><b>Daily:</b> your archive of 2,884 sessions from 1 Jan 2015 to 3 Dec 2026.</p>
+<div class="tw"><table><tr><th>Claim</th><th>Result</th><th>Verdict</th></tr>
+<tr><td>A narrow CPR (under 0.15%) brings a bigger or trending day</td><td>Next day's range was 1.00× its 20-day average, against 1.09× after a wide CPR (0.4% or more). Strong one-way days: 38% and 35%.</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>An open above the CPR is bullish</td><td>Closed above the open 46.5% of the time, against 47.0% on all days</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Small gaps fill, large gaps do not</td><td>0.2–0.5%: 60–63% filled the same day. 1% or more, outside the prior range: 17%.</td><td><span class="ev evm">Measured</span></td></tr>
+<tr><td>A gap that holds keeps going</td><td>Closed beyond the open in the gap's direction 44–54% of the time</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Nifty up with VIX up is a warning</td><td>Next 5 sessions +0.32%, against +0.29% after other up days</td><td><span class="ev evn">No edge found</span></td></tr>
+<tr><td>Implied vol sits above the realised vol that follows</td><td>80% of the time, median 3.2 points</td><td><span class="ev evm">Measured</span></td></tr>
+<tr><td>Falls lift vol more than rallies cut it</td><td>Median VIX change +6.3% on days below −1%, and −3.9% on days above +1%</td><td><span class="ev evm">Measured</span></td></tr></table></div>
+
 <h2 id="s9">9. Levels, price action and time of day</h2>
 <h3>Level hierarchy (strongest first)</h3>
-<ol><li>Prior week's and month's high/low; all-time high; major round numbers (24,000 / 24,500 / 25,000), which also carry the biggest OI.</li><li>Prior day's high (PDH), low (PDL) and close (PDC); prior day's VAH/VAL/POC.</li><li>Today's opening range (first 15 or 30 minutes), IB high and low, VWAP and its bands.</li><li><b>CPR (central pivot range):</b> P = (H+L+C)/3, BC = (H+L)/2, TC = 2P − BC. A <b>narrow CPR</b> (width under ~0.15% of price) predicts a trending or expansion day; a <b>wide CPR</b> predicts a range. Opening above CPR is a bullish bias, below it bearish.</li><li>Classic pivots (R1/S1 = 2P − L / 2P − H) and Camarilla (H3/L3 fade, H4/L4 breakout). Use them only where they coincide with other levels.</li></ol>
+<ol><li>Prior week's and month's high/low; all-time high; major round numbers (24,000 / 24,500 / 25,000), which also carry the biggest OI.</li><li>Prior day's high (PDH), low (PDL) and close (PDC); prior day's VAH/VAL/POC.</li><li>Today's opening range (first 15 or 30 minutes), IB high and low, VWAP and its bands.</li><li><b>CPR (central pivot range):</b> P = (H+L+C)/3, BC = (H+L)/2, TC = 2P − BC. The textbook says a narrow CPR (width under ~0.15% of price) predicts a trend day, a wide one a range, and an open above it a bullish day. <span class="ev evn">No edge found</span> None of the three held on your 2,884 sessions since 2015 (<a href="#s8e">§8</a>). Use CPR as a price level only.</li><li>Classic pivots (R1/S1 = 2P − L / 2P − H) and Camarilla (H3/L3 fade, H4/L4 breakout). Use them only where they coincide with other levels.</li></ol>
 <h3>Gaps</h3>
-<ul><li><b>Gap inside the prior day's range</b>: higher chance of filling. Fade toward PDC once the first 15-minute bar fails to extend.</li><li><b>Gap outside the prior range</b> that holds the first 15–30 minutes (above PDH for gap-ups): gap-and-go. Do not fade it; buy the first pullback to VWAP.</li><li>Large gaps (over 1%) re-price IV at the open. Option premium stops set overnight get hit by spread and IV, not by the thesis.</li></ul>
+<ul><li><b>Size matters more than location.</b> <span class="ev evm">Measured</span> Gaps of 0.2–0.5% filled the same day 60–63% of the time, inside or outside the prior range. Gaps of 0.5–1% filled 44% (inside) and 37% (outside). Gaps of 1% or more outside the prior range filled only 17%.</li><li><b>"Gap and go"</b> <span class="ev evn">No edge found</span>: after a gap the day closed beyond its open in the gap's direction 44–54% of the time in every size group. A large gap seldom fills, but it does not tell you the day will run. Wait for the first 15–30 minutes and trade what is there.</li><li>Large gaps (over 1%) re-price IV at the open. Option premium stops set overnight get hit by spread and IV, not by the thesis.</li></ul>
 <h3>Nifty's intraday clock</h3>
 <div class="tw"><table><tr><th>IST</th><th>Character</th><th>What to do</th></tr>
-<tr><td>09:15–09:30</td><td>Price discovery, widest spreads, the most range per minute</td><td>Observe, mark the opening range. Avoid market orders.</td></tr>
+<tr><td>09:15–09:30</td><td>Price discovery and the most range per minute: the median 5-minute move is 18 points, against 7–9 from 10:15 on. ATM spreads are no wider than later (0.35 pt median).</td><td>Observe, mark the opening range. Avoid market orders.</td></tr>
 <tr><td>09:30–10:15</td><td>Initial balance forms; opening type becomes clear</td><td>ORB and opening-drive entries; decide the day type</td></tr>
 <tr><td>10:15–11:30</td><td>Trend continuation or IB failure</td><td>Best risk:reward pullback entries</td></tr>
 <tr><td>11:30–13:00</td><td>Lunch lull, low volume, false breaks</td><td>Premium sellers' window; avoid new breakouts</td></tr>
@@ -240,7 +285,8 @@
 <p class="mu">No session has been recorded under these rules yet. Everything measured in the Pro volume's P15 comes from the old auction window, so re-check the last-30-minute numbers after about 20 sessions and four expiries.</p>
 
 <h3>Day-type call by 10:15</h3>
-<p><b>Likely trend day</b>: open outside the prior value area, open-drive, IB extension within the first hour, futures CVD aligned, price on one side of a sloping VWAP, narrow CPR, and VIX rising if down or falling if up. → Trade with the trend, buy options or futures on pullbacks, and <b>do not sell premium against it</b>. <b>Likely balance day</b>: open inside the prior value area, overlapping bars, flat VWAP, wide CPR, CVD oscillating. → Fade the VWAP 2σ bands, sell premium, take quick targets.</p>
+<p><span class="ev evu">Untested</span> as a checklist. The measured alternative is the variance-elapsed ratio at 11:00 (Pro <a href="nifty_pro_guide.html#p15">P15</a>).</p>
+<p><b>Likely trend day</b>: open outside the prior value area, open-drive, IB extension within the first hour, futures CVD aligned, price on one side of a sloping VWAP, and VIX rising if down or falling if up. → Trade with the trend, buy options or futures on pullbacks, and <b>do not sell premium against it</b>. <b>Likely balance day</b>: open inside the prior value area, overlapping bars, flat VWAP, CVD oscillating. → Fade the VWAP 2σ bands, sell premium, take quick targets.</p>
 <h3>Indicators: what each is for</h3>
 <div class="tw"><table><tr><th>Tool</th><th>Best use on Nifty</th><th>Trap</th></tr>
 <tr><td>EMA 9/21 or a ribbon (5-minute)</td><td>Trend filter and trailing exit</td><td>Whipsaws in balance</td></tr>
@@ -319,6 +365,12 @@
 
 <h2 id="s12">12. Playbooks (rule templates: backtest them on your own data first)</h2>
 <div class="box warn"><b>These are starting templates, not proven systems.</b>Each lists the logic, entry, exit and sizing so it can be coded and replayed (your <code>auto_eval.py</code> replay harness is built for exactly this). Do not trade any of them live until it has 100+ replayed trades with costs and slippage included.</div>
+<div class="tw"><table><tr><th>Playbook</th><th>Closest strategy replayed on your recorded Nifty days (4 Nov – 4 Dec 2026, 2 lots, after charges)</th><th>Status</th></tr>
+<tr><td>P1 Expiry harvest</td><td>Iron fly, all days and not only expiry: 17 trades, −₹8,041, profit factor 0.93</td><td><span class="ev evu">Untested</span> too few, and rules differ</td></tr>
+<tr><td>P3 Opening range</td><td>15-minute range break without the flow filters: 6 trades, −₹15,905</td><td><span class="ev evu">Untested</span> too few, and rules differ</td></tr>
+<tr><td>P4 VWAP fade</td><td>VWAP band strategy, which also buys pullbacks on trend days: 11 trades, +₹32,079</td><td><span class="ev evu">Untested</span> too few, and rules differ</td></tr>
+<tr><td>P2, P5, P6, P7, P9</td><td>Never replayed</td><td><span class="ev evu">Untested</span></td></tr>
+<tr><td>P8 Gaps</td><td>Fill rates measured on 11 years of daily data (<a href="#s8e">§8</a>); the entries are not</td><td><span class="ev evm">Measured</span> in part</td></tr></table></div>
 <h3>P1 — Expiry-day premium harvest (Tuesday)</h3>
 <ul><li><b>Filter:</b> VIX not spiking (under +8% on the day), gap under 0.7%, no event that day, the first 30 minutes inside the prior day's range.</li>
 <li><b>Entry 09:30–10:00:</b> iron fly on the ATM/heaviest-OI strike with wings at about 1.2× the straddle price, or a 0.15Δ iron condor. <b>Buy the wings first.</b></li>
@@ -334,7 +386,7 @@
 <li><b>Instrument:</b> 0.6–0.7Δ ITM option (less theta, cheaper STT per unit of delta than futures) or futures.</li>
 <li><b>Stop:</b> range midpoint or 1 ATR(5-minute ×3). Targets: 1R take half; trail the rest on the 9-EMA or VWAP. Abort if back inside the range for two bars.</li></ul>
 <h3>P4 — VWAP-band mean reversion (balance days only)</h3>
-<ul><li><b>Qualify:</b> opened inside the prior value area, flat VWAP, wide CPR, IB under its average.</li>
+<ul><li><b>Qualify:</b> opened inside the prior value area, flat VWAP, IB under its average.</li>
 <li><b>Entry:</b> price touches VWAP ±2σ <b>and</b> CVD diverges <b>and</b> the book shift turns against the push. Sell a credit spread with the short strike beyond the band, or buy an option toward VWAP.</li>
 <li><b>Exit:</b> at VWAP. Stop on a 5-minute close beyond 2.5σ. If the day turns into a trend day (IB extension with CVD), stop trading this setup.</li></ul>
 <h3>P5 — Positional directional with defined risk</h3>
@@ -350,9 +402,120 @@
 <li><b>Into the event:</b> if implied move &gt; historical, sell an iron fly or condor with wings at about 1.5× the implied move; the post-event IV crush pays.</li>
 <li><b>After:</b> trade the direction only once the first 15-minute range breaks with flow. The first spike often reverses.</li></ul>
 <h3>P8 — Gap protocol</h3>
-<ul><li>Gap inside the prior range: wait for the first 15-minute bar; fade toward PDC if it fails to extend.</li><li>Gap outside the prior range, holding for 30 minutes: buy the first pullback to VWAP in the gap's direction.</li><li>Gap over 1.2%: no premium selling until 10:00; IV and spreads normalise first.</li></ul>
+<ul><li>Gap under 0.5%: wait for the first 15-minute bar; fade toward PDC if it fails to extend. About 6 in 10 fill the same day.</li><li>Gap of 1% or more outside the prior range: do not fade it (17% fill). A pullback to VWAP in the gap's direction is the usual entry, but the day runs on from its open only about half the time, so use a normal stop and target.</li><li>Gap over 1.2%: no premium selling until 10:00; IV and spreads normalise first.</li></ul>
 <h3>P9 — Portfolio hedge rotation</h3>
 <ul><li>Hold a rolling 1–2 month put spread (5% to 12% OTM) sized to beta-adjusted exposure. Finance it with OTM call sales only when the market is extended (RSI over 70 on the daily chart, VIX under 11).</li></ul>
+
+<h3 id="s12e">Event calendar and playbook</h3>
+<p>The date is the Nifty session that takes the hit. US data at 19:00 IST and Indian CPI at 16:00 IST come after the 15:45 close, so they land on the <b>next</b> session's open.</p>
+<div class="tw"><table><tr><th>Session</th><th>Event</th><th>Source</th></tr>
+<tr><td>Thu 10 Dec 2026</td><td>US Fed decision (00:30 IST that morning)</td><td><a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm">Fed</a></td></tr>
+<tr><td>Fri 11 Dec</td><td>US CPI for November (10 Dec, 19:00 IST)</td><td><a href="https://www.bls.gov/schedule/news_release/cpi.htm">BLS schedule</a>*</td></tr>
+<tr><td>Mon 14 Dec</td><td>India CPI for November (Sat 12 Dec, 16:00)</td><td><a href="https://www.mospi.gov.in/uploads/documents/releaseCalender/1793948871564-ARC%202026-27%20updated%20till%20October%202026.pdf">MoSPI calendar</a>; time from a <a href="https://indiainflation.com/release-calendar">tracker</a></td></tr>
+<tr><td>Fri 25 Dec</td><td>Market holiday</td><td>NSE 2026 list</td></tr>
+<tr><td>Fri 8 Jan 2027</td><td>First advance estimate of FY27 GDP (7 Jan; assumed after the close, time not confirmed)</td><td>MoSPI calendar</td></tr>
+<tr><td>Wed 13 Jan / Thu 14 Jan</td><td>India CPI (12 Jan) / US CPI (13 Jan)</td><td>MoSPI / BLS*</td></tr>
+<tr><td>Mon 25 Jan</td><td><b>Monthly expiry, moved from Tuesday 26 Jan (Republic Day)</b></td><td>Broker contract list</td></tr>
+<tr><td>Thu 28 Jan</td><td>US Fed decision</td><td>Fed</td></tr>
+<tr><td>Mon 1 Feb</td><td>Union Budget: usual date, not yet confirmed</td><td>—</td></tr>
+<tr><td>Fri 5 Feb</td><td>RBI policy</td><td>RBI schedule</td></tr>
+<tr><td>Fri 12 Feb / Mon 15 Feb</td><td>US CPI (11 Feb) / India CPI (12 Feb)</td><td>BLS* / MoSPI</td></tr>
+<tr><td>Mid-January on</td><td>HDFC Bank, ICICI Bank and Reliance results. Each company announces its own date; a weekend result is a Monday gap.</td><td>Exchange filings</td></tr></table></div>
+<p class="mu">*Read through a search summary: the BLS site blocks automated reading. Check the date the day before. The same dates are in <code>guide/events.txt</code>, which feeds the Pro gauge and P15; add new ones to both.</p>
+<h4>How big have they been?</h4>
+<div class="tw"><table><tr><th>Event</th><th>Sample</th><th>Average move, close to close</th><th>Average opening gap</th><th>Average high–low range</th></tr>
+<tr><td>Union Budget day</td><td>10 sessions, 2016–2024 (weekend Budgets are not in the archive)</td><td>1.09% (median 0.59%, largest 4.7%)</td><td>0.42%</td><td><b>2.46%</b></td></tr>
+<tr><td>Session after a Fed decision</td><td>31 since 2023</td><td>0.60% (median 0.37%, largest 3.3%)</td><td>0.41%</td><td>0.88%</td></tr>
+<tr><td>All sessions since 2023</td><td></td><td>0.59% (median 0.46%)</td><td>0.33%</td><td>0.94%</td></tr></table></div>
+<p><span class="ev evm">Measured</span> The Budget is an intraday event: the range is more than twice that of an ordinary recent day, but half the time the close ends within 0.6% of the day before. The Fed has been an ordinary day with a slightly bigger gap. So there has been little reason since 2023 to pay a large premium for Fed night, or to fear it more than any other night.</p>
+<h4>The routine</h4>
+<div class="tw"><table><tr><th>When</th><th>Do</th></tr>
+<tr><td>Three sessions before</td><td>Work out the implied event move (§6 formula, or the Pro gauge). Compare it with the table above. Decide: buy it, sell it with defined risk, or stand aside.</td></tr>
+<tr><td>The afternoon before</td><td>No naked short options. Re-check that a 5% gap costs no more than 3% of capital. Cut scalping size for the event session to half.</td></tr>
+<tr><td>On the event</td><td>For an intraday event (Budget, RBI), be flat or fully hedged five minutes before. Spreads widen and stops fill badly.</td></tr>
+<tr><td>First 15 minutes after</td><td>Watch. "The first spike reverses" is <span class="ev evu">Untested</span>. Mark the high and low.</td></tr>
+<tr><td>After that</td><td>Trade a break of that range with normal risk, or nothing. Write down the implied move, the actual move and the IV change, so that the next event has better numbers.</td></tr></table></div>
+
+<h2 id="sc">Scalping the Nifty</h2>
+<p>A scalp is a hold of seconds to about 15 minutes for a few index points. At that distance costs decide almost everything, so start with the arithmetic and only then look at signals.</p>
+<h3>1. What a round trip costs you, in index points</h3>
+<p><span class="ev evm">Measured</span> 4 Dec 2026, 14:30, index 25,681, weekly call with 4 days left, IV 13.2%. Cost = the bid–ask spread plus all charges, divided by delta. It is how far the index must move your way before you have made nothing.</p>
+<div class="tw"><table><tr><th>Strike</th><th>Premium</th><th>Delta</th><th>Spread</th><th>1 lot</th><th>2 lots</th><th>5 lots</th><th>10 lots</th></tr>
+<tr><td>300 ITM</td><td>374</td><td>0.79</td><td>1.20</td><td>3.6</td><td>3.1</td><td>2.8</td><td>2.7</td></tr>
+<tr><td>200 ITM</td><td>294</td><td>0.71</td><td>0.70</td><td>3.0</td><td>2.5</td><td>2.2</td><td>2.1</td></tr>
+<tr><td><b>100 ITM</b></td><td>222</td><td>0.61</td><td>0.30</td><td><b>2.5</b></td><td><b>1.9</b></td><td><b>1.6</b></td><td>1.5</td></tr>
+<tr><td>ATM</td><td>161</td><td>0.50</td><td>0.35</td><td>2.9</td><td>2.2</td><td>1.7</td><td>1.6</td></tr>
+<tr><td>100 OTM</td><td>111</td><td>0.39</td><td>0.25</td><td>3.2</td><td>2.2</td><td>1.7</td><td>1.5</td></tr>
+<tr><td>200 OTM</td><td>73</td><td>0.29</td><td>0.15</td><td>3.7</td><td>2.4</td><td>1.6</td><td>1.4</td></tr></table></div>
+<ul><li><b>The strike about 100 points in the money was cheapest</b> at 1 or 2 lots. Going 300 deep costs about 40–60% more: the spread grows faster than the delta.</li>
+<li><b>One lot is the expensive size.</b> Brokerage is flat per order, so the second lot cuts the cost by about a quarter. It also doubles the risk: move to 2 lots only when the limit in <a href="#s14r">§14</a> allows it.</li>
+<li>Typical spreads across 15 recorded sessions, median and worst 1 in 10: ATM 0.35 and 0.50, 100 ITM 0.45 and 0.65, 200 ITM 0.65 and 0.85, 300 ITM 0.90 and 1.15. The opening 15 minutes were no wider. On expiry days the ATM spread was 0.15.</li>
+<li>Futures cost about 14.5 points a round trip (§15). They are not a scalping instrument any more.</li></ul>
+<h3>2. How much the index gives you</h3>
+<p><span class="ev evm">Measured</span> Size of the move over a fixed time, up or down, from 79 sessions (7 Aug – 4 Dec 2026). Median, then the top 1 in 10.</p>
+<div class="tw"><table><tr><th>Time of day</th><th>1 minute</th><th>3 minutes</th><th>5 minutes</th><th>10 minutes</th><th>15 minutes</th></tr>
+<tr><td><b>09:15–09:30</b></td><td>8 / 24</td><td>15 / 38</td><td>18 / 51</td><td>24 / 70</td><td>31 / 91</td></tr>
+<tr><td>09:30–10:15</td><td>5 / 15</td><td>9 / 25</td><td>11 / 34</td><td>16 / 47</td><td>18 / 62</td></tr>
+<tr><td>10:15–11:30</td><td>4 / 11</td><td>6 / 19</td><td>9 / 24</td><td>12 / 35</td><td>15 / 42</td></tr>
+<tr><td>11:30–13:30</td><td>3 / 10</td><td>6 / 17</td><td>7 / 21</td><td>10 / 32</td><td>13 / 40</td></tr>
+<tr><td>13:30–15:00</td><td>3 / 10</td><td>6 / 17</td><td>8 / 22</td><td>11 / 32</td><td>12 / 40</td></tr></table></div>
+<p>After 10:15 the typical 5-minute move is 7–9 points and a round trip costs 2–3. So a 5-point scalp at midday hands a third to a half of its target to costs. Either trade the first hour, or hold for 10–15 minutes and larger targets.</p>
+<h3>3. The win rate you need</h3>
+<p><span class="ev evx">Math</span> With target T, stop S and cost c, all in index points, the break-even win rate is (S + c) / (T + S). Pure chance gives S / (T + S). The gap between them, c / (T + S), is the edge you must supply just to reach zero.</p>
+<div class="tw"><table><tr><th>Target / stop</th><th>Chance gives</th><th>You need (c = 1.9: 2 lots, 100 ITM)</th><th>Edge required</th></tr>
+<tr><td>5 / 5</td><td>50%</td><td>69%</td><td><b>19 points</b></td></tr>
+<tr><td>10 / 10</td><td>50%</td><td>60%</td><td>9.5 points</td></tr>
+<tr><td>15 / 10</td><td>40%</td><td>48%</td><td>7.6 points</td></tr>
+<tr><td>20 / 10</td><td>33%</td><td>40%</td><td>6.3 points</td></tr>
+<tr><td>30 / 15</td><td>33%</td><td>38%</td><td>4.2 points</td></tr></table></div>
+<p>Now compare that with <a href="#s8e">the signal table</a>: the best signal measured on your data is about 6–8 points better than a coin, on 15 sessions, and most are zero. <b>A 5-point scalp needs a 19-point edge, and nothing here has one.</b> Wider targets, fewer trades and cheaper strikes are the only levers that are certain to help.</p>
+<h3>4. A scalping routine that respects the numbers</h3>
+<ol><li><b>Window:</b> 09:20–11:30 first. After that only at a marked level, with a target of at least 15 points. <span class="ev evm">Measured</span> for the movement, <span class="ev evu">Untested</span> for the profit.</li>
+<li><b>Instrument:</b> the weekly strike nearest 0.6 delta, about 100 points in the money. On expiry day delta changes fast, so re-pick the strike for every trade.</li>
+<li><b>Entry:</b> at a level marked before the open (PDH, PDL, opening range, round hundred), not in the middle. Say the index stop out loud first.</li>
+<li><b>Order:</b> a marketable limit. Do not rest a bid while futures are moving: you are filled when you are wrong (Pro <a href="nifty_pro_guide.html#p8">P8</a>).</li>
+<li><b>Stop:</b> set it on the <b>index</b>, at the level that proves you wrong, and turn it into rupees: stop points × delta × quantity + costs. That figure must be inside your per-trade limit.</li>
+<li><b>Time stop:</b> if the move has not started in 5 minutes, leave. At 4 days to expiry an ATM option loses about 0.3 of a point every 5 minutes; on expiry afternoon it is several times that.</li>
+<li><b>Exit:</b> half at the first target, the rest at break-even or better. One plan, set when you enter.</li>
+<li><b>Stop for the day</b> at 2% of capital, after two full stops in a row, or after 8 trades. Eight 2-lot round trips at 1.9 points × 0.61 delta × 130 cost about ₹1,200 before you are right or wrong about anything.</li></ol>
+<h3>5. Position size, worked</h3>
+<p>Capital ₹10 lakh, risk 0.5% = ₹5,000. Stop 10 index points, delta 0.61, cost 1.9 points. Loss per lot = (10 + 1.9) × 0.61 × 65 ≈ ₹472. ₹5,000 / 472 ≈ 10 lots, with about ₹1.44 lakh of premium. <b>Then check the second limit:</b> if the feed dies and the option goes to zero you lose the premium, 14% of capital. If you cannot accept that, size on the premium, or keep a backstop order at the broker (<a href="#s15x">§15</a>).</p>
+<h3>6. Review after every 50 scalps</h3>
+<ul><li>Average index points captured per trade, before and after costs.</li><li>Win rate against the break-even figure for the target and stop you actually achieved, not the ones you planned.</li><li>Results by half-hour. Drop the worst window.</li><li>Markouts: the mid price 5 and 30 seconds after your fill. If it is against you on average, your entries are late (Pro P8, P15).</li></ul>
+
+<h2 id="wt">Worked trades in rupees</h2>
+<div class="box warn"><b>Chosen to teach, not to impress.</b>These are four paper trades replayed on your recorded option chains: 2 lots (130), filled at the recorded bid or ask, charges included. Two worked, one lost and one gave back a large gain. They show mechanics. The full samples they come from are in the <a href="#s12">playbook table</a>, and all are too small to prove anything.</div>
+<h3>Trade 1. Expiry iron fly that lost: the stop that slipped</h3>
+<p>Mon 9 Nov 2026, expiry day (moved from Tuesday by a holiday). At 13:42 the index is 24,912.</p>
+<div class="tw"><table><tr><th>Leg</th><th>Entry</th><th>Exit 14:17, index 25,034</th><th>Result × 130</th></tr>
+<tr><td>Buy 25,200 CE (wing)</td><td>4.35</td><td>12.50</td><td>+₹1,060</td></tr>
+<tr><td>Buy 24,600 PE (wing)</td><td>1.70</td><td>1.15</td><td>−₹72</td></tr>
+<tr><td>Sell 24,900 CE</td><td>60.05</td><td>175.00</td><td>−₹14,944</td></tr>
+<tr><td>Sell 24,900 PE</td><td>39.45</td><td>7.20</td><td>+₹4,193</td></tr>
+<tr><td><b>Total</b></td><td>credit 93.45 = ₹12,149</td><td>cost to close 168.55</td><td>−₹9,763, charges ₹228 → <b>−₹9,991</b></td></tr></table></div>
+<ul><li><b>Known before entry:</b> maximum loss = (300 − 93.45) × 130 = <b>₹26,852</b>. With a 1%-of-capital limit, that needs ₹26.9 lakh for two lots.</li>
+<li><b>Planned stop:</b> half the credit, ₹6,074. <b>Actual:</b> ₹9,763, or 61% worse. The index moved 122 points in 35 minutes, and the replay checks prices about once a minute. A live engine looks more often, but an expiry-day fly can still jump its stop.</li>
+<li><b>Lesson:</b> size on the maximum loss, never on the stop. On expiry afternoon the wings are the only stop that always works.</li></ul>
+<h3>Trade 2. The same structure, the other way</h3>
+<p>Tue 1 Dec 2026, expiry day. At 13:34 the index is 25,920, and the fly is centred at 26,000.</p>
+<div class="tw"><table><tr><th>Leg</th><th>Entry</th><th>Exit 15:05, index 25,970</th></tr>
+<tr><td>Buy 26,300 CE / 25,700 PE</td><td>1.25 / 1.55</td><td>0.25 / 0.25</td></tr>
+<tr><td>Sell 26,000 CE / 26,000 PE</td><td>17.90 / 94.45</td><td>22.65 / 32.20</td></tr>
+<tr><td><b>Total</b></td><td>credit 109.55 = ₹14,242</td><td>cost to close 54.35 → +₹7,176, charges ₹220 → <b>+₹6,956</b></td></tr></table></div>
+<ul><li>Target: half the credit (₹7,121), reached at 15:05. On the way the short put alone was ₹5,467 under water.</li><li><b>Under the rules from 7 Dec this trade breaks our own 15:00 rule</b> for short expiring legs (<a href="#s9c">§9</a>).</li>
+<li>Trades 1 and 2 together: +₹6,956 − ₹9,991 = <b>−₹3,035</b>. A 50% target against a stop that slips needs far more winners than losers.</li></ul>
+<h3>Trade 3. Directional, in the money: a clean winner</h3>
+<p>Wed 18 Nov 2026, 13:44. The index has fallen to 25,170, near the day's low, and closes back inside the lower VWAP band. Buy the 24,900 call (270 points in the money) at 342.65: ₹44,545 of premium.</p>
+<ul><li><b>Exit</b> at 14:20, index 25,256, at 420.45. The index gained 86 points and the option 77.80. 77.80 × 130 = ₹10,114, charges ₹172 → <b>+₹9,942</b>.</li>
+<li>Worst moment: −₹1,352. Best: +₹11,557.</li>
+<li><b>Why deep in the money:</b> about 90 paise of every index point reached the option. An out-of-the-money call on the same move would have earned far less per unit.</li></ul>
+<h3>Trade 4. Right on direction, nothing to show for it</h3>
+<p>Wed 2 Dec 2026, 09:31. The index breaks the 15-minute range downward at 25,662. Buy the 26,000 put at 414.90: ₹53,937 of premium.</p>
+<ul><li>By 12:05 the index is 25,537 and the put is bid at 492.65: <b>+₹10,107</b> on paper.</li>
+<li>The strategy had no target, only a reversal exit. It held to the 15:15 square-off at 420.80: +₹767, charges ₹177 → <b>+₹590</b>.</li>
+<li><b>Lesson:</b> decide the exit when you enter. P3 takes half at 1R for this reason. Whether that is better over many trades is untested; on this day it would have been.</li></ul>
+<h3>Blank form</h3>
+<p class="m">Setup ___ · Index now ___ · Wrong at ___ · Strike/legs ___ · Delta ___ · Lots ___<br>Loss at stop = (stop pts × delta + cost) × qty = ₹___ (limit ₹___) · Maximum loss if the stop fails = ₹___<br>Target ___ · First exit ___ · Latest time ___ · Who closes it if I am offline ___</p>
 
 <h2 id="s13">13. Adjustments and trade management</h2>
 <ul><li><b>Spot-based stops beat premium-based stops for sellers.</b> Premium spikes from IV jumps and spread widening (09:15, news) trigger premium stops without the thesis being wrong. Define the invalidating spot level and execute when it trades.</li>
@@ -367,14 +530,38 @@
 <h3>Sizing formulas</h3>
 <ul><li><b>Fixed-fractional:</b> lots = (capital × risk%) / (stop distance in pts × lot size). Risk 0.5–1% per trade; 0.25–0.5% while learning or in drawdown.</li>
 <li><b>Option buyers:</b> premium at risk is the stop. For a full premium-loss trade, risk% applies to the entire premium.</li>
-<li><b>Option sellers:</b> size on the <b>stress loss</b>, not on margin. Stress = position P&amp;L at spot ±3% (weekly) or ±6% (monthly) with IV +8 points. Keep the stress loss ≤ 3–5% of capital and margin use ≤ 50%.</li>
+<li><b>Option sellers:</b> size on the <b>stress loss</b>, not on margin. Use the gap and crash lines in the table below, and read the loss off the Pro stress grid (<a href="nifty_pro_guide.html#p6">P6</a>).</li>
 <li><b>Kelly:</b> f* = W − (1−W)/R (W = win rate, R = avg win/avg loss). Example W 0.55, R 1.2 → f* = 0.55 − 0.45/1.2 = 0.175. <b>Use ¼–½ Kelly</b>: estimates are noisy, and full Kelly gives roughly 50% drawdowns.</li></ul>
+<h3 id="s14r">Risk limits (one set, used everywhere in this guide)</h3>
+<div class="tw"><table><tr><th>Limit</th><th>Measured as</th><th>Maximum, % of capital</th></tr>
+<tr><td>Planned loss per trade</td><td>Loss at your stop, costs included</td><td><b>0.5–1%</b> (0.25–0.5% while learning or in a drawdown)</td></tr>
+<tr><td>Defined-risk short premium (fly, condor, credit spread)</td><td>Maximum loss of the structure, as if the stop did not exist</td><td><b>1%</b> per structure</td></tr>
+<tr><td>Long options, if every stop fails</td><td>All premium open at once</td><td><b>15%</b></td></tr>
+<tr><td>Naked short premium, intraday</td><td>Instant ±3% index move with IV +8 points</td><td><b>3%</b></td></tr>
+<tr><td><b>Whole book, overnight</b></td><td><b>5% gap, up or down</b> (IV +10 points on a fall, +5 on a rise)</td><td><b>3%</b></td></tr>
+<tr><td>Whole book, crash</td><td>−8% with IV +15 points</td><td><b>6%</b></td></tr>
+<tr><td>Margin in use</td><td>Broker's figure</td><td><b>50%</b></td></tr>
+<tr><td>Loss in a day / week / month</td><td>Realised plus open</td><td><b>2%</b> stop for the day / <b>5%</b> half size next week / <b>10%</b> paper-trade until reviewed</td></tr></table></div>
+<p class="mu">These are choices, not laws. The 5%-gap line is set at 3% because an intraday trader seldom needs overnight risk. Four of 2,878 opens since 2015 were down 5% or more, the worst 9.1%, so even this limit can be broken. Nifty and Bank Nifty positions in the same direction count as one book.</p>
+<h3 id="s14m">Capital per strategy, for one lot</h3>
+<p>4 Dec 2026, 14:30, index 25,681, IV 13.2%, weekly expiry in 4 days, lot 65. Losses are model values at mid prices. "Capital" is what one lot needs to stay inside the limits above.</p>
+<div class="tw"><table><tr><th>Structure (1 lot)</th><th>Premium</th><th>Maximum loss</th><th>Loss in a 5% gap</th><th>Capital, intraday</th><th>Capital, overnight</th></tr>
+<tr><td>Long 25,700 call</td><td>pay ₹10,470</td><td>₹10,470</td><td>₹8,965</td><td>By your stop; at most 15% in premium</td><td>₹10.5 lakh (premium = 1%)</td></tr>
+<tr><td>Bull call spread 25,700 / 25,900</td><td>pay ₹5,733</td><td>₹5,733</td><td>₹5,046</td><td>₹5.7 lakh</td><td>₹5.7 lakh</td></tr>
+<tr><td>Bull put spread 25,600 / 25,400</td><td>get ₹3,148</td><td>₹9,852</td><td>₹8,821</td><td>₹9.9 lakh</td><td>₹9.9 lakh</td></tr>
+<tr><td>Iron condor 25,350 / 26,000, 200 wings</td><td>get ₹3,060</td><td>₹9,940</td><td>₹9,469</td><td>₹9.9 lakh</td><td>₹9.9 lakh</td></tr>
+<tr><td>Iron fly 25,700, 400 wings</td><td>get ₹15,186</td><td>₹10,814</td><td>₹10,502</td><td>₹10.8 lakh</td><td>₹10.8 lakh</td></tr>
+<tr><td><b>Short strangle</b> 25,350 / 26,000</td><td>get ₹4,953</td><td><b>no limit</b></td><td><b>₹59,402</b></td><td>₹10.2 lakh</td><td><b>₹19.8 lakh</b></td></tr>
+<tr><td><b>Short straddle</b> 25,700</td><td>get ₹18,579</td><td><b>no limit</b></td><td><b>₹65,534</b></td><td>₹11.6 lakh</td><td><b>₹21.8 lakh</b></td></tr></table></div>
+<ul><li><b>Margin is not capital.</b> At 10–12% of notional (§2) a naked short lot blocks about ₹1.7–2 lakh, so ₹20 lakh would "allow" ten strangles. A 5% gap on ten is about ₹5.9 lakh, or 30% of the account.</li>
+<li><b>The strangle collects ₹4,953 and the condor ₹3,060.</b> The extra ₹1,893 a lot is what you are paid for an open-ended loss.</li>
+<li>Defined-risk structures block roughly ₹0.6 lakh a lot by <code>nse_span.py</code>'s estimate. That estimator gives only about ₹1.05–1.1 lakh for the naked ones, well under the 10–12% rule of thumb, so use Zerodha's "Check margin" figure for any short.</li></ul>
 <h3>Expectancy and streaks</h3>
 <div class="tw"><table><tr><th>Win rate</th><th>R needed to break even</th><th>Expected longest losing streak in 250 trades</th></tr>
 <tr><td>30%</td><td>2.33</td><td>≈ 15</td></tr><tr><td>40%</td><td>1.50</td><td>≈ 11</td></tr><tr><td>50%</td><td>1.00</td><td>≈ 8</td></tr><tr><td>60%</td><td>0.67</td><td>≈ 6</td></tr><tr><td>70%</td><td>0.43</td><td>≈ 5</td></tr></table></div>
 <p class="mu">Streak ≈ ln(N)/ln(1/(1−W)). At 1% risk, a 50% strategy will see a run of about 8 losses (−8%) in a year. That is normal variance, not a broken system. Decide this before it happens.</p>
 <h3>Circuit breakers</h3>
-<ul><li>Daily loss limit 2% → stop trading for the day. Weekly 4–5% → half size next week. Monthly 8–10% → paper-trade until the review is done.</li><li>Two consecutive full stop-outs in a session → stop (tilt protection).</li><li>After a large win, keep the same size. Euphoria trades are the expensive ones.</li></ul>
+<ul><li>The daily, weekly and monthly lines in <a href="#s14r">the limits table</a> are hard stops, not targets. Your engine has no loss limit of its own, so you have to act on them.</li><li>Two consecutive full stop-outs in a session → stop (tilt protection).</li><li>After a large win, keep the same size. Euphoria trades are the expensive ones.</li></ul>
 <h3>Tail events that should shape every short-premium book</h3>
 <div class="tw"><table><tr><th>Event</th><th>Nifty move</th><th>Lesson</th></tr>
 <tr><td>23 Mar 2020 (COVID)</td><td>≈ −13% in a day; VIX near 84 that week</td><td>Naked shorts are unbounded. Margin calls arrive at the worst moment.</td></tr>
@@ -386,11 +573,45 @@
 <div class="tw"><table><tr><th>Open vs previous close</th><th>Gap down</th><th>Gap up</th></tr>
 <tr><td>1% or more</td><td>89</td><td>105</td></tr><tr><td>2% or more</td><td>30</td><td>18</td></tr><tr><td>3% or more</td><td>12</td><td>8</td></tr><tr><td>5% or more</td><td>4</td><td>0</td></tr></table></div>
 <p class="mu">Worst opens: −9.1% (23 Mar 2020), −5.6% (9 Nov 2016), −5.03% (13 Mar 2020), −5.00% (7 Apr 2025). Largest gap up: +4.9% (3 Feb 2026). The median gap is 0.28%, and 1 open in 100 is beyond ±2.5%. Source: your <code>archive/</code>.</p>
-<p><b>Overnight rule:</b> carry no naked short options overnight that a 3% gap would turn into a loss above 3% of capital, <b>or a 5% gap into a loss above 6%</b>. A 3% gap, up or down, has come about 1.7 times a year, so it is a normal bad day and not the tail. Gaps happen before your stop can act.</p>
+<p><b>Overnight rule:</b> a 5% gap, up or down, must not cost the whole book more than <b>3% of capital</b>. In practice that rules out naked short options overnight on most accounts (table above). A 3% gap has come about 1.7 times a year, so it is a normal bad day and not the tail. Gaps happen before your stop can act.</p>
 
 <h2 id="s15">15. Execution and costs</h2>
 <h3>Execution rules</h3>
-<ul><li>Limit orders always; marketable limits (a few ticks through) for urgency. Avoid market orders in the first 2 minutes and on OTM strikes with thin books.</li><li>Trade liquid strikes: ATM ±10 strikes on the weekly. Check the bid–ask spread as a % of premium (aim under 0.5%).</li><li>Large orders: respect the exchange <b>freeze quantity</b> (Nifty 1,800 = 27 lots; orders above it are rejected; slice them, or use your broker's iceberg orders).</li><li>Multi-leg: basket orders or buy-first sequencing. Record slippage (fill vs. mid at signal) and review it weekly. It is often the largest hidden cost.</li><li>API/algo trading by retail falls under SEBI's 2025 framework (broker-registered algos, static IP and order-rate thresholds). Confirm your status with your broker.</li></ul>
+<ul><li>Limit orders always (<a href="#s15o">order types below</a>); marketable limits (a few ticks through) for urgency. Avoid market orders in the first 2 minutes and on OTM strikes with thin books.</li><li>Trade liquid strikes: ATM ±10 strikes on the weekly. Check the bid–ask spread as a % of premium (aim under 0.5%).</li><li>Large orders: respect the exchange <b>freeze quantity</b> (Nifty 1,800 = 27 lots; orders above it are rejected; slice them, or use your broker's iceberg orders).</li><li>Multi-leg: basket orders or buy-first sequencing. Record slippage (fill vs. mid at signal) and review it weekly. It is often the largest hidden cost.</li><li>API/algo trading by retail falls under SEBI's 2025 framework (broker-registered algos, static IP and order-rate thresholds). Confirm your status with your broker.</li></ul>
+<h3 id="s15o">Order types: what works for Nifty options</h3>
+<p>Zerodha's rules, read on 4 Dec 2026. Check them again if an order is rejected.</p>
+<div class="tw"><table><tr><th>Order</th><th>What it does</th><th>Use it for</th><th>Trap</th></tr>
+<tr><td><b>Limit</b></td><td>Fills at your price or better, or waits</td><td>Every entry and exit. A buy limit at or above the offer (sell at or below the bid) fills at once and caps the price.</td><td>A resting limit is filled when the market is coming at you</td></tr>
+<tr><td><b>Market with protection</b></td><td>Becomes a limit a set % away from the price</td><td>Getting out when speed matters more than price</td><td>Can still be left unfilled in a fast market. Plain market orders are blocked in far weeklies, far months and calls or puts more than 5% in the money (<a href="https://support.zerodha.com/category/trading-and-markets/trading-faqs/f-otrading/articles/market-orders-monthly-options">rules</a>).</td></tr>
+<tr><td><b>SL</b> (stop-loss limit)</td><td>Waits at the exchange. When the premium trades at the trigger, a limit order goes in.</td><td>A backstop that survives your server and internet</td><td>If price jumps past your limit it stays <b>unfilled and open</b> (<a href="https://support.zerodha.com/category/trading-and-markets/charts-and-orders/order/articles/what-are-stop-loss-orders-and-how-to-use-them">how it works</a>). Leave a wide gap between trigger and limit.</td></tr>
+<tr><td><b>SL-M</b> (stop-loss market)</td><td colspan="3"><b>Not available for index options.</b> The exchanges withdrew it after freak trades.</td></tr>
+<tr><td><b>GTT</b>, single or OCO</td><td>Held by Zerodha, not the exchange. Sends a limit or protected market order when the last price crosses the trigger.</td><td>Stop and target together on a position carried overnight</td><td><b>NRML only</b> for index options, so it cannot protect an MIS scalp. It triggers once; if that order does not fill, nothing is left. The dealing desk cannot manage it for you (<a href="https://support.zerodha.com/category/trading-and-markets/charts-and-orders/gtt/articles/what-is-the-good-till-triggered-gtt-feature">GTT rules</a>).</td></tr>
+<tr><td><b>IOC</b></td><td>Fills what it can now and cancels the rest</td><td>What your engine sends: marketable limit, IOC, MIS</td><td>Can fill partly. Check the quantity.</td></tr>
+<tr><td><b>Iceberg / auto-slice</b></td><td>Splits a large order</td><td>Above the 1,800 freeze quantity (27 lots)</td><td>Each slice is an order with its own brokerage</td></tr></table></div>
+<div class="tw"><table><tr><th>Product</th><th>Meaning</th><th>Remember</th></tr>
+<tr><td><b>MIS</b></td><td>Intraday only</td><td>Zerodha squares it off from 15:26 and charges ₹50 + GST per order. Your engine trades MIS and goes flat at 15:15. It reads only MIS positions from the broker.</td></tr>
+<tr><td><b>NRML</b></td><td>Carried until you close it or it expires</td><td>Needed for anything overnight, and for GTT. Your engine does not see or manage it.</td></tr></table></div>
+<div class="box warn"><b>One exit at a time</b>A stop resting at the broker and a stop in your engine do not know about each other. If the engine closes the position and the broker's SL order is still open, that order can later open a <b>new short</b>. Cancel the resting order the moment the position is closed, and check the Kite order book after every trade that had one. Using both together has not been tested with this engine.</div>
+
+<h3 id="s15x">When things break: the outage plan</h3>
+<p>Your stops, targets, trailing stops and the 15:15 square-off run inside your own server, on the live price feed. Nothing rests at the exchange. If the server, the feed, the power or the internet goes, <b>the position is open and nobody is watching it</b>. Live ordering has also never been run against the real Kite account, so treat the first live weeks as a test of this plan too.</p>
+<h4>What protects you when everything is down</h4>
+<ol><li><b>Bought wings.</b> They cap a short position's loss with no computer, broker or phone involved. This is the only protection that cannot fail, and the reason never to run naked shorts unattended.</li>
+<li><b>Size.</b> A long option cannot lose more than its premium.</li>
+<li><b>An SL order resting at the exchange</b>, for a position you must leave. Set it wider than your real stop. Switch off the engine's own stop for that position first (one exit at a time).</li>
+<li><b>Zerodha's 15:26 square-off</b> of MIS positions. Zerodha says it may do this but is not obliged to.</li></ol>
+<h4>What to do</h4>
+<div class="tw"><table><tr><th>What broke</th><th>What you will see</th><th>Do this, in order</th></tr>
+<tr><td><b>Price feed stale</b></td><td>The position is marked stale (no quote for 6 seconds). Price stops do not act on a stale quote.</td><td>1. Open Kite on the phone and read the real price. 2. If it is past your stop, exit there. 3. If not, wait one minute at most, then exit anyway. 4. When the engine is back, press Reconcile.</td></tr>
+<tr><td><b>Server crash or restart</b></td><td>The page is dead, or it comes back with no positions. Open positions, stops and waiting orders are held in memory only.</td><td>1. Go to Kite on the phone, not to the server. 2. Exit, or place an SL order. 3. Only then restart. 4. Reconcile can adopt broker positions, but <b>without their stops</b>: set those again.</td></tr>
+<tr><td><b>Internet or power</b></td><td>Nothing loads</td><td>1. Phone on mobile data, Kite app, exit. 2. No mobile data either: call the dealing desk.</td></tr>
+<tr><td><b>Kite down</b></td><td>App and web both fail</td><td>1. Call &amp; trade. 2. If you have a second broker account, an opposite position there (buy the option you are short, or a future) limits the damage. Close both sides when Kite returns.</td></tr>
+<tr><td><b>Order stuck</b></td><td>The engine halts with "order … is …" or "book differs from the broker"</td><td>1. Read the order book in Kite. 2. Cancel or complete it there. 3. Reconcile. Do not press the button again: you may double the position.</td></tr>
+<tr><td><b>Exchange halt or circuit breaker</b></td><td>No trading anywhere</td><td>You cannot exit. Work out the stress loss, move cash in for margin, and plan the reopening. Do not place market orders into the reopening auction.</td></tr></table></div>
+<p><b>Zerodha Call &amp; trade</b> (Mon–Fri, 9:00 AM – 11:30 PM): 080 4718 1888 · 080 4040 2020 · 080 6620 2020. From the <a href="https://zerodha.com/contact/">contact page</a>, 4 Dec 2026. Save them in the phone now. From an unregistered number you need a support code.</p>
+<p><b>Two different kill switches.</b> The one in your engine disarms live orders and drops waiting entries; open positions stay open unless you also choose to flatten. <a href="https://support.zerodha.com/category/your-zerodha-account/account-modification-and-segment-addition/account-modification/articles/how-do-i-deactivate-f-o-on-my-account">Zerodha's</a> turns off the whole F&amp;O segment: be flat first, and it cannot be turned on again for 12 hours. Use that one to stop yourself after the daily limit, not in an outage.</p>
+<h4>Before the open, every day (two minutes)</h4>
+<ul><li>Phone charged, on mobile data, logged in to Kite, F&amp;O positions page open.</li><li>The server's price matches the phone's.</li><li>The Kite order book is empty: no order left from yesterday.</li><li>Once a month, with one lot: close a position from the phone with the server switched off. Time it.</li></ul>
 <h3>Cost of a round trip (1 lot, ₹20/order brokerage)</h3>
 <div class="tw"><table><tr><th>Charge</th><th>Option (premium 150, 65 qty)</th><th>Futures (24,500, 65 qty)</th></tr>
 <tr><td>Brokerage (both sides)</td><td>₹40</td><td>₹40</td></tr>
@@ -399,7 +620,7 @@
 <tr><td>Stamp duty (buy side)</td><td>0.003% ≈ ₹0.3</td><td>0.002% ≈ ₹32</td></tr>
 <tr><td>SEBI fee + GST 18% on (brokerage + txn)</td><td>≈ ₹8.4</td><td>≈ ₹21</td></tr>
 <tr><td><b>Total ≈</b></td><td><b>₹70 ≈ 1.1 pts</b></td><td><b>₹945 ≈ 14.5 pts</b></td></tr></table></div>
-<p class="mu">Add the spread: about 0.5–1 pt on ATM weeklies, 0.5–2 pts on futures. A scalper targeting 5 pts on options gives up about 30–40% to friction. Rates as of the Budget 2026 changes; check your contract note.</p>
+<p class="mu">Add the spread: 0.35 pt on the ATM weekly (median of 15 recorded sessions; 0.5 in the worst 1 in 10), 0.5–2 pts on futures. What that means by strike and by lot is in <a href="#sc">Scalping</a>. Rates as of the Budget 2026 changes; check your contract note.</p>
 
 <h2 id="s16">16. Tax (India), in outline</h2>
 <ul><li>F&amp;O profit is <b>non-speculative business income</b>, taxed at your slab rate. File <b>ITR-3</b>.</li><li><b>Turnover</b> for audit purposes = the sum of absolute profits and losses of each trade (ICAI guidance), not the contract value. A tax audit is required when turnover exceeds the threshold (₹10 crore when cash transactions are ≤5%), or when you declare a profit below 6% of turnover with income above the basic exemption (and opted out of presumptive taxation earlier).</li><li>Losses can be set off against other non-salary income in the year, and carried forward for <b>8 years</b> against business income if you file on time.</li><li>Deductible: brokerage and charges, <b>including STT</b> (deductible when F&amp;O is business income, which it normally is; it is not when computing capital gains), data and software subscriptions, internet, hardware depreciation, advisory fees, a proportionate office cost.</li><li>Pay advance tax quarterly (15 Jun/Sep/Dec/Mar). Keep a P&amp;L statement and ledger from the broker. <span class="mu">Consult a CA; rules change annually.</span></li></ul>
@@ -418,7 +639,7 @@
 <h3>Psychology: failure patterns and the fix</h3>
 <div class="tw"><table><tr><th>Pattern</th><th>Fix</th></tr>
 <tr><td>Revenge trading after a loss</td><td>Hard daily stop; a two-loss rule; walk away for 30 minutes</td></tr>
-<tr><td>Moving stops / averaging losers</td><td>Bracket orders entered with the position; server-side stops</td></tr>
+<tr><td>Moving stops / averaging losers</td><td>Set the stop when you enter, on the index; let the engine watch it; keep a backstop for outages (<a href="#s15x">§15</a>)</td></tr>
 <tr><td>Cutting winners early</td><td>Pre-defined scale-out; trail only the remainder</td></tr>
 <tr><td>Overtrading in chop</td><td>Day-type filter by 10:15; maximum trades per day</td></tr>
 <tr><td>Recency bias (one strategy "stopped working")</td><td>Judge on 30+ trades; compare with its historical drawdown</td></tr>
@@ -433,37 +654,38 @@
 <li><b>Paper → small live → scale:</b> 1 lot until 50 live trades match the backtest's expectancy within its confidence band.</li></ol>
 
 <h2 id="s19">19. Thirty insights you won't find in books</h2>
+<p class="mu">Labels are explained in <a href="#evkey">Start here</a>.</p>
 <ol>
-<li><b>The straddle is the market's forecast.</b> ATM straddle ≈ 0.8·S·σ·√T. Compare it with the realised daily range every day; that one comparison tells you whether to be a buyer or seller.</li>
-<li><b>Time value halves when DTE quarters</b> (√T). A 28-DTE straddle is still half-priced at 7 DTE, so weekly sellers earn the steepest part of the curve.</li>
-<li><b>Daily break-even for long gamma = S·IV/√252 ≈ VIX/16 %.</b> If Nifty is not moving that much, buyers are paying rent for nothing.</li>
-<li><b>Expiry settles on a 30-minute average.</b> (True again from 8 Dec 2026; from 3 Aug to 4 Dec 2026 expiries settled on the closing auction.) After 15:00, every minute locks in about 1/30 of the settlement. Expiring options trade toward the <i>expected average</i>, not the live index, so gamma effectively decays through the closing window and late "hero" moves pay less than they appear to.</li>
-<li><b>Probability of touch ≈ 2 × delta.</b> Your "80% win-rate" 0.20Δ short gets tested 40% of the time. Your adjustment plan matters more than your entry.</li>
-<li><b>Weekend theta is priced in on Friday.</b> Market makers mark IV down into Friday's close, so the "free weekend decay" is mostly gone before you sell. Monday's open re-marks it.</li>
-<li><b>Puts are structurally better long-directional vehicles than calls.</b> Falls bring IV expansion (vega tailwind); rallies bring IV compression (sticky strike).</li>
-<li><b>Weekly shorts are gamma trades; monthly shorts are vega trades.</b> Hedge the right risk: futures for gamma, long back-month options for vega.</li>
-<li><b>Intraday direction is cheaper through ITM options than futures after the 2026 STT changes.</b> STT per unit of delta on a 0.65Δ option is about 0.15% × premium / 0.65 against 0.05% × the full index value for futures, roughly 20× less on STT alone for a 150–250 point premium, though the option spread takes back part of that. Compute both for your size.</li>
-<li><b>OI levels lie; OI changes speak.</b> Put writers shifting up a strike while price holds tells you more than the biggest OI number.</li>
-<li><b>The order book as a level is noise; its 2-minute change is a weak signal.</b> On your data it is right about 52% of the time one minute ahead and 50% after three. It can time an entry; it cannot justify one.</li>
-<li><b>Nifty and VIX rising together is a warning</b>: someone is paying up for upside or protection into strength.</li>
-<li><b>Implied event move = √(front variance − base variance).</b> Price every Budget, RBI or result day this way instead of guessing.</li>
-<li><b>Three stocks are ~29% of Nifty.</b> HDFC Bank, ICICI Bank and Reliance order flow and results are index events. Their divergence from Nifty predicts index catch-up.</li>
-<li><b>Futures premium shrinking in a rally</b> = spot-led, arbitrage-fed or long-unwinding move, which is usually weaker. Premium expanding in a rally means leveraged conviction.</li>
-<li><b>Buy wings first.</b> Margin for an iron fly can be a fraction of a naked straddle's, so the same capital supports a safer structure.</li>
-<li><b>Calendar margin relief vanishes on expiry day.</b> Close or roll the short weekly the day before or you face naked margin.</li>
-<li><b>Charm moves your delta while you sleep.</b> Re-check position delta at 09:10, not at 15:30 the previous day.</li>
-<li><b>Vanna drift after events:</b> once IV is crushed, hedgers' short-put hedges unwind, which often lifts the index in the first hour or two after a "non-event".</li>
-<li><b>Theta is not income; it is the price of short gamma.</b> Sell premium only when your forecast realised vol is below the implied.</li>
-<li><b>OTM strangles earn early; ATM straddles earn late</b> (see the theta chart). Enter OTM sells with more DTE and ATM sells close to expiry.</li>
-<li><b>Skew is a sentiment indicator.</b> Widening put-minus-call IV with flat spot usually precedes downside by hours to days.</li>
-<li><b>The first spike after news reverses more often than not.</b> Trade the first 15-minute range break, not the headline candle.</li>
-<li><b>Narrow CPR plus a squeeze plus low IV percentile</b> is the cheapest long-gamma setup: buy the straddle or reverse condor the day before.</li>
-<li><b>FII index futures long ratio below about 20%</b> stores short-covering fuel. Combined with put writing moving up, it is the classic bear-trap reversal.</li>
-<li><b>Gamma flip as regime:</b> above it fade extremes, below it follow breaks. One number tells you which playbook to run today.</li>
-<li><b>The longest losing streak is predictable</b> (ln N / ln(1/(1−W))). Pre-commit to it so variance does not make you abandon a working system.</li>
-<li><b>Costs per trade are fixed; edge per trade is not.</b> Halving trade frequency on marginal setups often raises net P&amp;L.</li>
-<li><b>Spot stops for sellers, premium stops for buyers.</b> Each matches what actually invalidates that trade.</li>
-<li><b>Any backtest before Sep 2025 is a different market</b> (Thursday expiries, different lots, Bank Nifty weeklies, no upfront premium margin), and expiry afternoons from 3 Aug to 4 Dec 2026 are another. Cut at the dates in §2 and weight recent data heavily.</li>
+<li><span class="ev evx">Math</span> <b>The straddle is the market's forecast.</b> ATM straddle ≈ 0.8·S·σ·√T. Compare it with the realised daily range every day; that one comparison tells you whether to be a buyer or seller.</li>
+<li><span class="ev evx">Math</span> <b>Time value halves when DTE quarters</b> (√T). A 28-DTE straddle is still half-priced at 7 DTE, so weekly sellers earn the steepest part of the curve.</li>
+<li><span class="ev evx">Math</span> <b>Daily break-even for long gamma = S·IV/√252 ≈ VIX/16 %.</b> If Nifty is not moving that much, buyers are paying rent for nothing.</li>
+<li><span class="ev evx">Math</span> <b>Expiry settles on a 30-minute average.</b> (True again from 8 Dec 2026; from 3 Aug to 4 Dec 2026 expiries settled on the closing auction.) After 15:00, every minute locks in about 1/30 of the settlement. Expiring options trade toward the <i>expected average</i>, not the live index, so gamma effectively decays through the closing window and late "hero" moves pay less than they appear to.</li>
+<li><span class="ev evx">Math</span> <b>Probability of touch ≈ 2 × delta.</b> Your "80% win-rate" 0.20Δ short gets tested 40% of the time. Your adjustment plan matters more than your entry.</li>
+<li><span class="ev eva">Accepted</span> <b>Weekend theta is priced in on Friday.</b> Market makers mark IV down into Friday's close, so the "free weekend decay" is mostly gone before you sell. Monday's open re-marks it.</li>
+<li><span class="ev evm">Measured</span> <b>Puts are structurally better long-directional vehicles than calls.</b> Falls bring IV expansion (vega tailwind); rallies bring IV compression (sticky strike).</li>
+<li><span class="ev evx">Math</span> <b>Weekly shorts are gamma trades; monthly shorts are vega trades.</b> Hedge the right risk: futures for gamma, long back-month options for vega.</li>
+<li><span class="ev evx">Math</span> <b>Intraday direction is cheaper through ITM options than futures after the 2026 STT changes.</b> STT per unit of delta on a 0.65Δ option is about 0.15% × premium / 0.65 against 0.05% × the full index value for futures, roughly 20× less on STT alone for a 150–250 point premium, though the option spread takes back part of that. Compute both for your size.</li>
+<li><span class="ev evn">No edge found</span> <b>OI tells you where the crowd is, not where price goes.</b> Put writers shifting up a strike while price holds is a better story than the biggest OI number, but neither called direction on your data (<a href="#s8e">§8</a>).</li>
+<li><span class="ev evm">Measured</span> <b>The order book as a level is noise; its 2-minute change is a weak signal.</b> On your data it is right about 52% of the time one minute ahead and 50% after three. It can time an entry; it cannot justify one.</li>
+<li><span class="ev evn">No edge found</span> <b>Nifty and VIX rising together is not a warning.</b> The next five sessions were as good as after any other up day (259 cases since 2015).</li>
+<li><span class="ev evx">Math</span> <b>Implied event move = √(front variance − base variance).</b> Price every Budget, RBI or result day this way instead of guessing.</li>
+<li><span class="ev evu">Untested</span> <b>Three stocks are ~29% of Nifty.</b> HDFC Bank, ICICI Bank and Reliance results are index events. Whether the index catches up with them when they diverge intraday is untested.</li>
+<li><span class="ev evn">No edge found</span> <b>Futures premium shrinking in a rally</b> is read as a weak, spot-led move. On your data the premium's 15-minute change called the next 5 minutes 51.8% of the time, which is chance.</li>
+<li><span class="ev eva">Accepted</span> <b>Buy wings first.</b> Margin for an iron fly can be a fraction of a naked straddle's, so the same capital supports a safer structure.</li>
+<li><span class="ev evx">Math</span> <b>Calendar margin relief vanishes on expiry day.</b> Close or roll the short weekly the day before or you face naked margin.</li>
+<li><span class="ev evx">Math</span> <b>Charm moves your delta while you sleep.</b> Re-check position delta at 09:10, not at 15:30 the previous day.</li>
+<li><span class="ev evu">Untested</span> <b>Vanna drift after events:</b> once IV is crushed, hedges against short puts are bought back, which may lift the index in the first hour or two after a "non-event".</li>
+<li><span class="ev evx">Math</span> <b>Theta is not income; it is the price of short gamma.</b> Sell premium only when your forecast realised vol is below the implied.</li>
+<li><span class="ev evx">Math</span> <b>OTM strangles earn early; ATM straddles earn late</b> (see the theta chart). Enter OTM sells with more DTE and ATM sells close to expiry.</li>
+<li><span class="ev evu">Untested</span> <b>Skew is a sentiment indicator.</b> Widening put-minus-call IV with flat spot says someone is paying for protection. That it comes before a fall is the usual claim; your data has not tested it.</li>
+<li><span class="ev evu">Untested</span> <b>The first spike after news often reverses, people say.</b> Either way, trade the first 15-minute range break and not the headline candle: the spread alone makes the first minutes expensive.</li>
+<li><span class="ev evn">No edge found</span> <b>A narrow CPR does not signal a big day.</b> The next day's range was 1.00× average after a narrow one and 1.09× after a wide one (2,884 sessions). Buy straddles on cheap IV and a catalyst, not on CPR.</li>
+<li><span class="ev evu">Untested</span> <b>FII index futures long ratio below about 20%</b> stores short-covering fuel. Combined with put writing moving up, it is the classic bear-trap reversal.</li>
+<li><span class="ev evu">Untested</span> <b>Gamma flip as context:</b> the theory says fade above it and follow breaks below it. It assumes writers hedge, and in India many do not (§8). Never let it choose the playbook on its own.</li>
+<li><span class="ev evx">Math</span> <b>The longest losing streak is predictable</b> (ln N / ln(1/(1−W))). Pre-commit to it so variance does not make you abandon a working system.</li>
+<li><span class="ev evx">Math</span> <b>Costs per trade are fixed; edge per trade is not.</b> Halving trade frequency on marginal setups often raises net P&amp;L.</li>
+<li><span class="ev eva">Accepted</span> <b>Spot stops for sellers, premium stops for buyers.</b> Each matches what actually invalidates that trade.</li>
+<li><span class="ev eva">Accepted</span> <b>Any backtest before Sep 2025 is a different market</b> (Thursday expiries, different lots, Bank Nifty weeklies, no upfront premium margin), and expiry afternoons from 3 Aug to 4 Dec 2026 are another. Cut at the dates in §2 and weight recent data heavily.</li>
 </ol>
 
 <h2 id="s20">20. Daily routine</h2>
@@ -472,7 +694,7 @@
 <tr><td><b>08:30–09:10</b></td><td>GIFT Nifty vs. fair premium (gap estimate), US close and futures, Asia, crude, USDINR, US yields; news on heavyweights; plan A/B for gap up, flat and gap down; size limits for the day.</td></tr>
 <tr><td><b>09:15–10:15</b></td><td>Opening type, opening range, IB; CVD and book shift; VIX direction; day-type call by 10:15 → choose a playbook. No trades in the first 5 minutes unless it is a planned ORB.</td></tr>
 <tr><td><b>Session</b></td><td>Only playbook setups at levels; log each entry; check stops are placed. Re-check position Greeks hourly (and after 13:00 on expiry day, every 15 minutes).</td></tr>
-<tr><td><b>15:00–15:45</b></td><td>Expiry day: expiring legs flat by 15:00, hedges reduced by 15:30. Every day: close intraday (MIS) positions before Zerodha's 15:26 square-off, then decide overnight holdings against the 3% and 5% gap rules (§14). F&amp;O ends at 15:45.</td></tr>
+<tr><td><b>15:00–15:45</b></td><td>Expiry day: expiring legs flat by 15:00, hedges reduced by 15:30. Every day: close intraday (MIS) positions before Zerodha's 15:26 square-off, then decide overnight holdings against the <a href="#s14r">overnight limit</a> (a 5% gap costs at most 3% of capital). F&amp;O ends at 15:45.</td></tr>
 <tr><td><b>Post-market</b></td><td>Journal, screenshots, slippage, rules followed. Weekly: stats by setup. Monthly: metrics table, size adjustments.</td></tr></table></div>
 
 <h2 id="s21">21. Formulas and quick calculator</h2>
@@ -497,42 +719,89 @@
 <div class="tw"><table>
 <tr><td><b>Absorption</b></td><td>Passive limit orders soaking up aggressive flow without price moving</td></tr>
 <tr><td><b>ATM / ITM / OTM</b></td><td>At / in / out of the money</td></tr>
+<tr><td><b>ATR</b></td><td>Average true range: the typical size of a bar or day, used for stops</td></tr>
+<tr><td><b>Backspread</b></td><td>Sell one option, buy two further out; pays on a big move</td></tr>
 <tr><td><b>Basis</b></td><td>Futures − spot</td></tr>
+<tr><td><b>Bid–ask spread</b></td><td>Gap between the best buying and selling price; you pay it on every round trip</td></tr>
+<tr><td><b>Book shift</b></td><td>Change over 2 minutes in resting bids against offers</td></tr>
 <tr><td><b>Butterfly</b></td><td>+1/−2/+1 strikes; pin bet</td></tr>
+<tr><td><b>BWB</b></td><td>Broken-wing butterfly: one wing further away than the other</td></tr>
 <tr><td><b>Calendar</b></td><td>Short near / long far expiry, same strike</td></tr>
+<tr><td><b>Call (CE)</b></td><td>Right to buy the index at the strike; gains when it rises</td></tr>
 <tr><td><b>Charm</b></td><td>Delta change with time</td></tr>
+<tr><td><b>Circuit breaker</b></td><td>Market-wide halt when the index moves 10%, 15% or 20%</td></tr>
 <tr><td><b>Closing auction (CAS)</b></td><td>15:30–15:40 call auction that sets the official close of F&amp;O stocks; not used for index expiry settlement since 7 Dec 2026</td></tr>
+<tr><td><b>Collar</b></td><td>Long position + bought put + sold call</td></tr>
 <tr><td><b>CPR</b></td><td>Central pivot range</td></tr>
 <tr><td><b>CVD</b></td><td>Cumulative (buy − sell) aggressor volume</td></tr>
+<tr><td><b>Debit / credit</b></td><td>You pay / receive premium when opening</td></tr>
+<tr><td><b>Delta</b></td><td>Change in option price for a 1-point index move; roughly the chance of finishing in the money</td></tr>
 <tr><td><b>Delta-neutral</b></td><td>Net Δ ≈ 0 position</td></tr>
+<tr><td><b>Diagonal</b></td><td>Short near / long far expiry at different strikes</td></tr>
+<tr><td><b>Drawdown</b></td><td>Fall from the highest point of your equity</td></tr>
+<tr><td><b>DTE</b></td><td>Days to expiry</td></tr>
 <tr><td><b>ELM</b></td><td>Extreme loss margin (exposure margin)</td></tr>
+<tr><td><b>Expectancy</b></td><td>Average result per trade, after costs</td></tr>
+<tr><td><b>Expiry</b></td><td>Last day of the contract: Tuesday for Nifty, or the trading day before a holiday</td></tr>
 <tr><td><b>Expiry pin</b></td><td>Price held near a big-OI strike into settlement</td></tr>
+<tr><td><b>FII / DII</b></td><td>Foreign / domestic institutional investors</td></tr>
 <tr><td><b>Freeze qty</b></td><td>Max quantity per order allowed by the exchange</td></tr>
+<tr><td><b>Gamma</b></td><td>How fast delta changes as the index moves</td></tr>
 <tr><td><b>GEX / gamma flip</b></td><td>Hedgers' net gamma; the level where it changes sign</td></tr>
 <tr><td><b>GIFT Nifty</b></td><td>Nifty futures on NSE IX, near round-the-clock</td></tr>
+<tr><td><b>GTT</b></td><td>Good till triggered: an order Zerodha holds until a price is reached</td></tr>
+<tr><td><b>Haircut</b></td><td>Share of a pledged asset's value that does not count as margin</td></tr>
+<tr><td><b>HAR</b></td><td>Volatility forecast from the last day, week and month</td></tr>
 <tr><td><b>HV / RV</b></td><td>Historical / realised volatility</td></tr>
 <tr><td><b>IB</b></td><td>Initial balance (first hour's range)</td></tr>
+<tr><td><b>Iceberg</b></td><td>Large order shown a slice at a time</td></tr>
+<tr><td><b>Intrinsic / time value</b></td><td>What the option is worth if exercised now / the rest of its price</td></tr>
+<tr><td><b>IOC</b></td><td>Immediate or cancel</td></tr>
 <tr><td><b>Iron condor / fly</b></td><td>Short strangle / straddle with long wings</td></tr>
+<tr><td><b>IV</b></td><td>Implied volatility: the volatility that explains the option's price</td></tr>
 <tr><td><b>IV crush</b></td><td>IV collapse after an event</td></tr>
+<tr><td><b>IV rank / percentile</b></td><td>Where IV sits in its past-year range / share of days it was lower</td></tr>
 <tr><td><b>Jade lizard</b></td><td>Short put + short call spread, no upside risk</td></tr>
 <tr><td><b>Kelly</b></td><td>Growth-optimal bet fraction</td></tr>
+<tr><td><b>Lot</b></td><td>Smallest tradable quantity: 65 for Nifty</td></tr>
 <tr><td><b>LVN / HVN</b></td><td>Low / high volume node</td></tr>
-<tr><td><b>Max pain</b></td><td>Strike of maximum aggregate buyer loss</td></tr>
 <tr><td><b>MAE / MFE</b></td><td>Max adverse / favourable excursion</td></tr>
+<tr><td><b>Marketable limit</b></td><td>Limit order priced to fill at once</td></tr>
+<tr><td><b>Markout</b></td><td>Where the mid price is some seconds after your fill</td></tr>
+<tr><td><b>Max pain</b></td><td>Strike of maximum aggregate buyer loss</td></tr>
+<tr><td><b>MIS / NRML</b></td><td>Intraday / carry-forward product at the broker</td></tr>
+<tr><td><b>MTM</b></td><td>Mark to market: profit or loss at current prices</td></tr>
 <tr><td><b>Naked</b></td><td>Unhedged short option</td></tr>
 <tr><td><b>OI</b></td><td>Open contracts outstanding</td></tr>
+<tr><td><b>ORB</b></td><td>Opening-range breakout</td></tr>
 <tr><td><b>PCR</b></td><td>Put/call ratio (OI or volume)</td></tr>
+<tr><td><b>PDH / PDL / PDC</b></td><td>Previous day's high / low / close</td></tr>
 <tr><td><b>POC / VA</b></td><td>Point of control / value area (70% of volume)</td></tr>
+<tr><td><b>Premium</b></td><td>The option's price</td></tr>
+<tr><td><b>Pro</b></td><td>In NSE data: brokers trading their own money</td></tr>
+<tr><td><b>Put–call parity</b></td><td>Call minus put equals the discounted forward minus strike</td></tr>
+<tr><td><b>Put (PE)</b></td><td>Right to sell the index at the strike; gains when it falls</td></tr>
+<tr><td><b>R</b></td><td>Your planned loss on a trade; results are counted in multiples of it</td></tr>
 <tr><td><b>Ratio spread</b></td><td>Unequal long/short quantities</td></tr>
 <tr><td><b>Risk reversal</b></td><td>Long OTM call, short OTM put (or reverse); also the skew quote</td></tr>
 <tr><td><b>Rollover</b></td><td>Moving positions to the next expiry</td></tr>
-<tr><td><b>SPAN</b></td><td>Scenario-based margin model</td></tr>
+<tr><td><b>Settlement price</b></td><td>Expiry value: the index from each stock's 15:00–15:30 VWAP</td></tr>
 <tr><td><b>Skew</b></td><td>IV difference across strikes</td></tr>
+<tr><td><b>Slippage</b></td><td>Difference between the price you expected and the one you got</td></tr>
+<tr><td><b>SL / SL-M</b></td><td>Stop-loss limit / stop-loss market order; SL-M is not available for index options</td></tr>
+<tr><td><b>SPAN</b></td><td>Scenario-based margin model</td></tr>
 <tr><td><b>Straddle / strangle</b></td><td>Call + put at the same / different strikes</td></tr>
+<tr><td><b>Stress loss</b></td><td>Loss if the index and IV jump by a set amount</td></tr>
+<tr><td><b>Strike</b></td><td>The price at which the option can be exercised</td></tr>
 <tr><td><b>STT</b></td><td>Securities transaction tax</td></tr>
+<tr><td><b>SVI</b></td><td>Formula used to fit the volatility smile</td></tr>
+<tr><td><b>Synthetic future</b></td><td>Long call + short put at the same strike</td></tr>
 <tr><td><b>Term structure</b></td><td>IV across expiries</td></tr>
 <tr><td><b>Theta</b></td><td>Time decay</td></tr>
+<tr><td><b>VAH / VAL</b></td><td>Top / bottom of the value area</td></tr>
 <tr><td><b>Vanna / vomma</b></td><td>∂Δ/∂σ / ∂ν/∂σ</td></tr>
+<tr><td><b>Vega</b></td><td>Change in option price for a 1-point change in IV</td></tr>
+<tr><td><b>VER</b></td><td>Variance-elapsed ratio: movement so far against what was implied</td></tr>
 <tr><td><b>VIX</b></td><td>30-day implied vol index</td></tr>
 <tr><td><b>VRP</b></td><td>Implied − realised vol premium</td></tr>
 <tr><td><b>VWAP</b></td><td>Volume-weighted average price</td></tr>

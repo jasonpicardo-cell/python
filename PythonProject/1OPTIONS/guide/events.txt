@@ -1,6 +1,13 @@
 # Add upcoming events to guide/events.txt, one per line as YYYY-MM-DD label, so the excess variance is attributed to them.
 # The date is the Nifty session that takes the hit: a US decision at 00:30 IST belongs to that morning.
 2026-12-10 US Fed decision (9 Dec, 00:30 IST on the 10th)
+2026-12-11 US CPI for November (10 Dec, 19:00 IST)
+2026-12-14 India CPI for November (Sat 12 Dec, 16:00 IST)
+2027-01-08 India GDP, first advance estimate (7 Jan, time not confirmed)
+2027-01-13 India CPI for December (12 Jan, 16:00 IST)
+2027-01-14 US CPI for December (13 Jan, 19:00 IST)
 2027-01-28 US Fed decision (27 Jan, 00:30 IST on the 28th)
 2027-02-01 Union Budget (usual date, not yet confirmed)
 2027-02-05 RBI policy
+2027-02-12 US CPI for January (11 Feb, 19:00 IST)
+2027-02-15 India CPI for January (12 Feb, 16:00 IST)

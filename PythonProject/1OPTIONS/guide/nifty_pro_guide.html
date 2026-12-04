@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nifty Options Pro</title><link rel="stylesheet" href="nifty.css"><script src="nifty.js"></script><script src="pro_calib.js"></script><script src="nifty_pro.js"></script>
+<style>
+.pos{color:var(--pos)}.neg{color:var(--neg)}td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+.sg2 td,.sg2 th{font-size:.78rem;padding:4px 6px;white-space:nowrap}.sg2 td.cp{outline:2px solid var(--fg);outline-offset:-2px;font-weight:600}
+.tool{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:10px 12px;margin:12px 0}.tool h4{margin:0 0 6px}
+.tool .calc{margin-bottom:8px}.tool label{display:flex;gap:4px;align-items:center;font-size:.85rem}.tool select,.tool input[type=text],.tool textarea{padding:4px;border:1px solid var(--ln);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:.85rem}
+.tool input[type=text]{width:min(420px,100%);font-family:ui-monospace,Menlo,monospace}.tool textarea{width:100%;font-family:ui-monospace,Menlo,monospace;min-height:44px}
+.tool td input{width:100%;max-width:130px;padding:3px 5px;border:1px solid var(--ln);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;font-size:.85rem}
+.out{font-size:.9rem;line-height:1.5}.out table{margin:6px 0}
+pre{background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:.8rem;line-height:1.45}
+ol.ins>li{margin:6px 0}.vs td:first-child{color:var(--mu)}
+.pill{font-size:.72rem;border:1px solid var(--ln);border-radius:9px;padding:0 6px;color:var(--mu);margin-left:4px;white-space:nowrap}.pill.ok{border-color:var(--pos);color:var(--pos)}.pill.thin{border-color:#c08a00;color:#c08a00}.pill.few{border-color:var(--neg);color:var(--neg)}
+.bar select{padding:3px 5px;border:1px solid var(--ln);border-radius:6px;background:var(--card);color:var(--fg);font:inherit}
+</style></head><body>
+<div class="bar"><b>Nifty Options Pro</b>
+<label>Spot <input id="gS" type="number" value="24500" step="50" onchange="setG()"></label>
+<label>IV % <input id="gV" type="number" value="13" step="0.5" onchange="setG()"></label>
+<label>Lot <input id="gL" type="number" value="65" onchange="setG()"></label>
+<label>Smile <select id="gM"><option value="toy">toy skew</option><option value="svi" selected>your SVI surface</option></select></label><span class="pill" data-calpill="model">no calibration</span>
+<a href="nifty_trading_guide.html">← base manual</a>
+<button class="thm">Theme</button><button onclick="print()">Print / PDF</button></div>
+<main>
+<h1>Nifty Options, Pro Volume: the Desk Manual</h1>
+<p class="sub">This volume assumes the base manual (Greeks, VRP, OI quadrants, strategies, playbooks) and covers what retail books leave out: the clock options are priced on, the surface the way a market maker builds it, what a delta-hedged option actually earns, P&amp;L attribution, Greek fingerprints, stress and crash budgets, signing dealer gamma from NSE participant data, aggressor-classified OI, option microstructure, realised-vol forecasting, relative value, research hygiene and edge-decay monitoring. Every chart, table and tool on this page recomputes from the inputs above.</p>
+
+<div class="box warn"><b>About the models on this page</b>The tools use Black–Scholes with a simple linear put skew, sticky-strike by default. Run <code>python3 pro_calibrate.py</code> and the page switches to <b>your</b> numbers: the fitted SVI smile (the "Smile" switch above), your variance clock, your night and weekend weights, the HAR fit, the latest participant OI and a jump model for the tails. Spot and IV start at the latest recorded forward and ATM IV. §P15 shows every measured result with its sample size. Numbers still marked <span class="pill">illustrative</span> have no calibration yet. Rules (lot size, expiry day, margins, freeze quantities, circuit-breaker timings) change by circular: verify them on NSE.</div>
+
+<nav class="toc">
+<a href="#p0">P0. Desk view vs retail view</a><a href="#p1">P1. Clocks: what time is it in variance?</a><a href="#p2">P2. Building the vol surface</a><a href="#p3">P3. What a hedged option really earns</a><a href="#p4">P4. P&amp;L attribution</a><a href="#p5">P5. Greek fingerprints and advanced structures</a><a href="#p6">P6. Stress, margin and the crash budget</a><a href="#p7">P7. Positioning done properly</a><a href="#p8">P8. Microstructure and execution</a><a href="#p9">P9. Forecasting realised vol</a><a href="#p10">P10. Relative value</a><a href="#p11">P11. Research like a quant</a><a href="#p12">P12. Running a book: allocation and edge decay</a><a href="#p13">P13. Forty pro insights</a><a href="#p14">P14. Pro formula sheet</a><a href="#p15"><b>P15. Your market, measured</b></a>
+</nav>
+
+<!-- ================================================================== -->
+<h2 id="p0">P0. Desk view vs retail view</h2>
+<p>The difference between a professional and a retail options trader is not better entries. It is that the professional decomposes every position into the risks it carries and asks, for each one, "am I being paid for this?"</p>
+<div class="tw"><table class="vs"><tr><th>Retail says</th><th>Desk says</th></tr>
+<tr><td>"I'm bullish, I bought calls."</td><td>"I'm long delta, long gamma, long vega, short the call skew I paid, and paying about 25 points a day of theta. I need spot up <i>and</i> realised vol above 13% before Tuesday."</td></tr>
+<tr><td>"Theta is my income."</td><td>"Theta is the rent the long-gamma side pays me, priced at implied variance. I keep it only if realised, weighted by my gamma, stays below implied."</td></tr>
+<tr><td>"IV is high, so I'll sell."</td><td>"IV on which clock? Net of the event variance? Against which RV forecast, with what forecast error?"</td></tr>
+<tr><td>"Biggest put OI at 24,000 is support."</td><td>"Who is short those puts, did they open them aggressively, and do they hedge? If they're unhedged clients, 24,000 is where they puke, not where they defend."</td></tr>
+<tr><td>"My stop is 2× the premium."</td><td>"The trade is invalidated by spot at X. My size is set by the −8% cell of the stress grid, not by margin."</td></tr>
+<tr><td>"The backtest made 60% a year."</td><td>"After 80 variants and two years of data, the deflated Sharpe gives a 70% chance it's real. Paper-trade it."</td></tr>
+<tr><td>"I lost ₹8k today."</td><td>"−₹6k gamma, +₹3k theta, −₹4k vega, −₹1k skew. The trade did what it was paid to do; IV moved against me. No error, no change."</td></tr></table></div>
+
+<!-- ================================================================== -->
+<h2 id="p1">P1. Clocks: what time is it in variance?</h2>
+<p>Black–Scholes only needs <b>total variance to expiry</b>, σ²T. How you split T across nights, weekends, sessions and the settlement window is a modelling choice, and the market's price embeds a particular split. Most retail platforms use a <b>calendar clock</b>: T = calendar time to 15:30 on expiry day. Market makers price on a <b>trading clock</b> or an <b>event-weighted clock</b>, in which variance arrives mostly during sessions, a little over nights and weekends, and in lumps on event days.</p>
+<h3>Consequence 1: IV that moves without anyone trading</h3>
+<p>If the price is fair on a trading clock, a calendar-clock IV reads too low before the weekend (it counts two days in which little will happen) and too high on Monday, once they are gone. Same option, same fair value, different IV:</p>
+<div class="tw"><table data-clk></table></div>
+<p>The same thing happens every night. A calendar clock assigns 17.75 of every 24 hours, 74%, to the night, while the overnight share of daily variance is well below that: about 33% on your recorded nights (§P15). So <b>calendar IV drifts down through the session and jumps at the open</b>. Do not read the 14:30 IV dip as complacency or the 09:16 jump as fear. Compare IV only at the same time of day, or rebuild it on your own clock.</p>
+
+<h3>Consequence 2: the settlement window counts one-third</h3>
+<p>From 8 Dec 2026 expiry settles on the index computed from each stock's volume-weighted price over 15:00–15:30 (<a href="https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf">SEBI circular, 15 Oct 2026</a>). The official close is a separate auction price and no longer matters for expiry. From 3 Aug to 4 Dec 2026 it was the other way round: expiries settled on the auction, and this section did not apply. The settlement value is therefore an <b>average</b>, not a tick. For an average over a window of length τ, a shock at time s inside the window moves the average by only (window remaining)/τ of its size, so the window contributes</p>
+<p class="m">Var(settlement) = ∫<sub>before 15:00</sub> σ²S² dt + ∫<sub>15:00</sub><sup>15:30</sup> ((15:30 − s)/30 min)² σ²S² ds = σ²S²·(T<sub>to 15:00</sub> + 30 min / 3)</p>
+<p><b>The last 30 minutes are worth 10 minutes of variance.</b> At 15:00 an ATM 0DTE straddle is worth only √(1/3) ≈ 58% of what a model using the 15:30 tick says. Expiring options trade toward the expected average, which is why late "hero" moves pay less than they look.</p>
+<div class="fig" data-c="odte"></div>
+<div class="cap">Fair ATM straddle through expiry day, daily 1σ = IV/√252 from the input bar. The third line uses your measured intraday clock <span class="pill" data-calpill="clock">illustrative U-shape</span> (§P15); without a calibration file it falls back to an illustrative U-shape.</div>
+<div class="tw"><table data-odte></table></div>
+
+<h3>Build your own variance clock</h3>
+<p><code>python3 pro_calibrate.py</code> does the following on the 1-minute bars the server already saves, and §P15 shows the result. The steps, for reference:</p>
+<ol>
+<li>From <code>book_ticks/NIFTY_*.csv.gz</code>, take near-month futures mid ((bid+ask)/2) on a 1-minute grid, 09:15–15:30.</li>
+<li>For each minute-of-day bucket, average the squared 1-minute log return across 60–120 non-event days. That is your intraday variance intensity u(m).</li>
+<li>Add the overnight share: mean of ln(open/previous close)² as a fraction of the mean close-to-close squared return.</li>
+<li>Use u(m) in three places: (a) the fair intraday decay of your positions; (b) re-computing IV on a trading clock so it is comparable through the day; (c) the <b>variance-elapsed ratio</b> below.</li>
+</ol>
+<div class="box edge"><b>Variance-elapsed ratio: a better day-type call</b>VER(t) = realised variance since 09:15 ÷ (implied daily variance × clock fraction elapsed by t). With a flat clock, 10:15 is 16% of the session; on your measured clock it is far more (see §P15). Because VIX also prices nights and a risk premium, the typical full-day VER is well below 1, so read it <b>relative to your own median day</b>. On 78 of your days its rank correlation with the variance realised <b>from 11:00 to the close</b> is 0.63 (the 0.92 against the full day flatters it, because the full day contains the morning). After a top-third reading the rest of the day was above its median 73% of the time; after a bottom-third reading it was below 85% of the time (§P15). Top third: favour long gamma and trend playbooks, no new short premium. Bottom third: the sellers' day. This normalises the opening range by what the market expected, which a raw range in points cannot do.</div>
+
+<!-- ================================================================== -->
+<h2 id="p2">P2. Building the vol surface the way a market maker does</h2>
+<h3>Step 1. The forward, not the spot</h3>
+<p>Weekly Nifty options have no future of their own. The underlying of a weekly is its <b>synthetic forward</b>, taken from put–call parity at the strike where |C − P| is smallest:</p>
+<p class="m">F = K* + e<sup>rT</sup>·(C<sub>mid</sub>(K*) − P<sub>mid</sub>(K*)), averaged over the 3 strikes around K*</p>
+<p>Price on F with Black-76 (d₁ = [ln(F/K) + σ²T/2]/σ√T). Using spot with a guessed dividend yield is the most common reason platforms show different put and call IVs at the same strike. <b>If call IV ≠ put IV at a strike after you use F, your quotes are stale or your forward is wrong</b>: that gap is the error bar on everything else you compute.</p>
+<h3>Step 2. OTM options only</h3>
+<p>Use puts below F and calls above F. ITM options have wider spreads and their IV is dominated by parity noise. Use mid prices, and drop strikes whose spread exceeds about 10% of mid.</p>
+<h3>Step 3. Fit each expiry in log-moneyness</h3>
+<p>With k = ln(K/F) and total variance w(k) = σ²(k)·T: near the money a quadratic in k is enough. For the wings use <b>SVI</b>: w(k) = a + b·[ρ(k − m) + √((k − m)² + s²)], where a sets the level, b the overall wing slope, ρ the asymmetry (usually negative for Nifty), m the shift and s the curvature at the money. SVI has few parameters, behaves well in the wings and has known no-arbitrage conditions.</p>
+<h3>Step 4. Arbitrage checks</h3>
+<div class="tw"><table><tr><th>Check</th><th>Condition</th><th>If it fails</th></tr>
+<tr><td>Vertical</td><td>Call prices fall as strike rises; call spread worth between 0 and the strike width (discounted)</td><td>Stale quote, or a free call spread</td></tr>
+<tr><td>Butterfly</td><td>Call price convex in strike, i.e. the implied density is ≥ 0</td><td>The fly is worth less than zero: a buy-for-free fly, almost always a data error on Nifty</td></tr>
+<tr><td>Calendar</td><td>Total variance w(k) non-decreasing in T at fixed k</td><td>Negative forward variance. Use the calculator below</td></tr></table></div>
+<h3>Step 5. Across expiries: interpolate in total variance on your clock</h3>
+<p>Variance between two expiries is the <b>forward variance</b>. Event days (RBI, Budget, results of HDFC Bank, Reliance, ICICI Bank, US CPI nights) are added as lumps; normal days get the base rate.</p>
+<div class="tool"><h4>Forward vol between two expiries</h4><div class="calc">
+<label>IV₁ % <input id="fv1" data-k="fwd" type="number" value="12.5" step="0.1"></label><label>days₁ <input id="fd1" data-k="fwd" type="number" value="5"></label>
+<label>IV₂ % <input id="fv2" data-k="fwd" type="number" value="13.5" step="0.1"></label><label>days₂ <input id="fd2" data-k="fwd" type="number" value="33"></label></div><div class="out" id="fvO"></div>
+<div class="cap">σ<sub>fwd</sub> = √[(σ₂²T₂ − σ₁²T₁)/(T₂ − T₁)]. A "cheap back month" is cheap only if its forward vol is below what you expect for those days.</div></div>
+
+<h3>Skew metrics and what moves them</h3>
+<ul>
+<li><b>25Δ risk reversal</b> RR = σ(25Δ call) − σ(25Δ put). Usually negative on Nifty; near zero or positive at times on short weeklies, as your recorded surfaces show. More negative = more demand for downside protection.</li>
+<li><b>25Δ butterfly</b> BF = ½[σ(25Δ call) + σ(25Δ put)] − σ(ATM). The price of curvature, i.e. of volga.</li>
+<li><b>Vanna–volga reading of the smile:</b> the premium of an OTM option over its flat-vol price is roughly the cost of hedging its vanna (paid through the RR) and its volga (paid through the BF). Skew is the market price of vanna; the smile's curvature is the price of volga. Selling wings is selling volga.</li>
+</ul>
+<h3>Spot-vol dynamics: the regime decides your real delta</h3>
+<div class="fig" data-c="spotvol"></div>
+<div class="cap">How ATM IV responds to a spot move under three rules, given the model skew. Under local vol, implied vol at a strike is roughly the average of local vol between spot and strike, which is why ATM IV moves at about twice the skew slope.</div>
+<ul>
+<li><b>Sticky strike:</b> each strike keeps its IV; ATM slides along the skew. Typical of slow grinds up.</li>
+<li><b>Sticky delta (moneyness):</b> the whole smile travels with spot; ATM IV unchanged. Typical of steady trends with no fear.</li>
+<li><b>Local vol / "sticky local vol":</b> ATM IV moves about 2× the skew slope. Sell-offs often realise this or steeper.</li>
+</ul>
+<p><b>Measure it.</b> Regress 5-minute changes in ATM IV (trading clock, forward-based) on 5-minute ln(F) changes, separately for up and down moves. Compare the beta with the skew slope ∂σ/∂ln K. If the realised spot-vol beta is steeper than the skew implies, puts are cheap relative to how vol actually behaves: favour put spreads and short call-side risk reversals. If flatter, the skew is rich: sell it (put credit spreads, broken-wing put flies, short risk reversals hedged with futures).</p>
+<div class="box"><b>Delta is regime-dependent</b>The delta that minimises hedge P&amp;L variance is Δ<sub>BS</sub> + vega·∂σ/∂S. With spot down and vol up (Nifty), ∂σ/∂S &lt; 0, so the minimum-variance delta is <i>lower</i> than the BS delta for calls and more negative for puts. Hull and White (2017) found this empirically for S&amp;P 500 options. Practical rule: hedge long calls with a bit less futures than BS says, long puts with a bit more, and fit the adjustment on your own data.</div>
+
+<h3>The risk-neutral distribution (Breeden–Litzenberger)</h3>
+<p>The second derivative of call prices in strike is the market's (risk-neutral) density: q(K) = e<sup>rT</sup>·∂²C/∂K² ≈ e<sup>rT</sup>·[C(K−h) − 2C(K) + C(K+h)]/h². You can read it straight off the chain with butterflies.</p>
+<div class="fig" data-c="rnd"></div>
+<div class="tw"><table data-rnd></table></div>
+<ul>
+<li>Under put skew the market gives large falls more probability than a flat-vol lognormal (table above). But N(−d₂) computed with a put's own, higher IV <b>overstates</b> its chance of finishing in the money: the exact digital is P(S<sub>T</sub> &lt; K) = N(−d₂) + e<sup>rT</sup>·vega·∂σ/∂K, and ∂σ/∂K is negative. Read probabilities off put spreads (or this density), not off a formula fed a single IV.</li>
+<li>Risk-neutral is not real-world. Compare the market's left-tail probabilities with the empirical frequency of those moves in your history over the same horizon. The ratio is the tail VRP: what put sellers are paid per unit of real risk.</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="p3">P3. What a delta-hedged option really earns</h2>
+<p>The base manual's gamma–theta identity is the instantaneous version. Integrated over the life of a position hedged at the implied vol σ<sub>i</sub>:</p>
+<p class="m">P&amp;L = ½ ∫<sub>0</sub><sup>T</sup> e<sup>−rt</sup> · Γ<sub>t</sub> S<sub>t</sub>² · (σ<sub>r,t</sub>² − σ<sub>i</sub>²) dt</p>
+<p>The realised variance is <b>weighted by dollar gamma (Γ·S²) at the time and place it happens</b>. The same realised vol can produce very different P&amp;L:</p>
+<div class="fig" data-c="gweight"></div>
+<div class="cap">Gamma rent earned per day by a hedged straddle, as a function of where spot sits relative to the strike. Near expiry the payout concentrates in a narrow band around the strike.</div>
+<ul>
+<li><b>"RV beat IV and my long straddle still lost."</b> Nifty moved 1.5% on day 1 (low gamma once it was away from the strike) and then sat still far from the strike. The moves happened where you owned little gamma.</li>
+<li><b>Short strangles get paid in lumps.</b> While spot is between the strikes, the strangle collects little gamma rent; when spot visits a strike near expiry, the whole bill arrives at once. Theta does not accrue smoothly in P&amp;L terms.</li>
+<li><b>Variance swaps pay uniformly; straddles do not.</b> NSE lists no variance swaps, but India VIX is computed like one: a 1/K²-weighted strip of OTM options. So <b>VIX² against subsequent realised variance</b> is the cleanest VRP measure, and <b>VIX minus ATM IV</b> measures how rich the wings are, because the strip includes the skewed wings.</li>
+</ul>
+<h3>Hedge at implied or at realised vol?</h3>
+<p>Ahmad and Wilmott (2005): hedging with the <b>implied</b> vol gives a smooth mark-to-market but a path-dependent final P&amp;L (the formula above). Hedging with the <b>realised</b> vol (if you knew it) locks in a deterministic final profit, V(σ<sub>r</sub>) − V(σ<sub>i</sub>), but the daily mark-to-market swings. Traders hedge at implied because they do not know realised; know that your final P&amp;L is then path-dependent.</p>
+<h3>Discrete hedging error</h3>
+<p>Hedging N times over the life leaves noise with standard deviation ≈ <b>√(π/4)·vega·σ/√N</b> (Kamal and Derman). Doubling hedge frequency cuts noise only by √2 while doubling costs. Hedge on <b>moves</b>, not on the clock: Nifty's variance arrives in bursts, and a clock-based hedger trades in quiet periods and lags in fast ones.</p>
+<h3>Granularity: the problem nobody mentions</h3>
+<p>The Nifty futures lot equals the option lot, so the smallest hedge is <b>1.0 delta per straddle lot</b>. A 1-lot straddle cannot be delta-hedged until its delta exceeds ±0.5, by which point most of the scalping value is gone. Meaningful gamma scalping needs roughly 10+ straddle lots per futures lot of hedge resolution. Below that, you are running a long-straddle directional trade with occasional rebalancing, which is fine, but do not judge it as a scalping strategy. Run the simulator with 1 lot and with 10.</p>
+<h3>Bands, not targets</h3>
+<p>Whalley and Wilmott derived the optimal no-trade band around the BS delta under proportional costs λ: half-width H = (3e<sup>−r(T−t)</sup>·λ·S·Γ² / 2γ)<sup>1/3</sup>, where γ is risk aversion. Two practical takeaways that survive any choice of γ: the band widens with gamma to the 2/3 power and with costs to the 1/3 power, and when you breach it you <b>re-hedge to the band edge, not to zero</b>.</p>
+<div class="tool"><h4>Delta-hedge Monte Carlo</h4><div class="calc">
+<label><select id="hsSide" data-k="hs"><option value="1">Long straddle</option><option value="-1">Short straddle</option></select></label>
+<label>DTE <input id="hsD" data-k="hs" type="number" value="5" min="1"></label>
+<label>Traded IV % <input id="hsI" data-k="hs" type="number" value="13" step="0.5"></label>
+<label>Realised % <input id="hsR" data-k="hs" type="number" value="16" step="0.5"></label>
+<label>Hedges/day <input id="hsN" data-k="hs" type="number" value="12" min="1"></label>
+<label>Straddle lots <input id="hsL" data-k="hs" type="number" value="10" min="1"></label>
+<label>Cost pts/unit <input id="hsC" data-k="hs" type="number" value="0.5" step="0.1"></label>
+<label><input id="hsRd" data-k="hs" type="checkbox" checked> whole futures lots</label></div>
+<div class="out" id="hsO"></div>
+<div class="cap">GBM paths at the realised vol, delta-hedged with BS delta at the traded IV, zero rates, continuous calendar time. Set lots to 1 to see the granularity problem; set IV = realised to see pure hedging noise.</div></div>
+
+<!-- ================================================================== -->
+<h2 id="p4">P4. P&amp;L attribution: explain every rupee</h2>
+<p>Every day, record each position's Greeks at the close and explain the next day's P&amp;L with them:</p>
+<p class="m">dV ≈ Δ·dS + ½Γ·dS² + Θ·dt + ν·dσ + vanna·dS·dσ + ½volga·dσ² + (skew term) + residual</p>
+<div class="tool"><h4>P&amp;L explain</h4><div class="calc">
+<label><select id="peP"></select></label><label>legs <input id="peL" type="text" value="c0:-1 p0:-1 c400:1 p-400:1"></label></div><div class="calc">
+<label>Spot move (pts) <input id="peS" data-k="pe" type="number" value="180" step="10"></label>
+<label>IV change (vol pts) <input id="peV" data-k="pe" type="number" value="-1.5" step="0.5"></label>
+<label>Days elapsed <input id="peT" data-k="pe" type="number" value="1" min="0" max="6"></label></div>
+<div class="out" id="peO"></div>
+<div class="cap">Legs: <code>c</code>/<code>p</code>/<code>f</code>, strike offset from ATM, quantity, optional <code>@days</code> (default 7). Greeks from finite differences at the start; the full re-price uses the same model.</div></div>
+<div class="tw"><table><tr><th>Symptom</th><th>Usual cause</th><th>Action</th></tr>
+<tr><td>Residual large on a big-move day</td><td>Taylor terms fail beyond about 1σ (speed, colour)</td><td>Use a full re-price and book the difference to a "jump" bucket</td></tr>
+<tr><td>Vega P&amp;L wrong sign versus ATM IV</td><td>You used ATM IV for every leg; the skew moved (sticky strike vs sticky delta)</td><td>Use each leg's own strike IV change, plus a skew term</td></tr>
+<tr><td>Monday delta you never traded</td><td>Charm over the weekend; the platform's calendar clock</td><td>Check delta at 09:10 and decide before the open</td></tr>
+<tr><td>Theta P&amp;L below the quoted theta</td><td>Calendar-clock theta overstates intraday decay (P1)</td><td>Forecast decay on your own clock</td></tr>
+<tr><td>Residual consistently above about 20% of P&amp;L</td><td>Your model is wrong, or your marks (LTP instead of mid) are stale</td><td>Mark on mids; check forward and clock</td></tr></table></div>
+<p>The point is behavioural as much as analytical. A day where every term matched the plan and IV moved against you is not a mistake. A day where most of the P&amp;L came from delta in a "neutral" strategy is.</p>
+
+<!-- ================================================================== -->
+<h2 id="p5">P5. Greek fingerprints and advanced structures</h2>
+<p>Every structure is a bundle of risks. This table prices each one at the current inputs (per 1 unit of quantity, in index points; multiply by the lot for rupees). <b>Vanna</b> = change in delta per +1 vol point. <b>Volga</b> = change in vega per +1 vol point. <b>Skew +1</b> = P&amp;L if the 25Δ-style risk reversal steepens by 1 vol (puts up, calls down). <b>Front-week vega</b> = P&amp;L if only ≤7-day IVs rise 1 point: the term-structure exposure.</p>
+<div class="tw"><table data-gf></table></div>
+<h3>What each is really a bet on</h3>
+<div class="sg">
+<div class="st"><h4>Put ratio 1×2</h4><div class="meta">Long one nearer put, short two farther</div><div class="fig" data-l="p-200:1 p-500:-2"></div><ul><li>Short skew and short volga: you sell the most expensive vol on the surface, twice.</li><li>Profit zone around the short strike; open-ended loss below. On Nifty the loss arrives with an IV spike, so it is worse than the expiry line.</li><li>Use when the RR is steep relative to realised spot-vol beta (P2). Size from the stress grid, never from margin.</li></ul></div>
+<div class="st"><h4>Call backspread 1×2</h4><div class="meta">Short ATM call, long two OTM calls</div><div class="fig" data-l="c0:-1 c300:2"></div><ul><li>Long volga and long upside, financed by the ATM. Nifty call skew is cheap, so upside convexity is the cheapest convexity on the board.</li><li>Worst case: a slow drift to the long strike at expiry.</li><li>For short-covering setups (low FII long ratio, put writers stepping up).</li></ul></div>
+<div class="st"><h4>Broken-wing put fly</h4><div class="meta">+1 ATM, −2 at −200, +1 at −500</div><div class="fig" data-l="p0:1 p-200:-2 p-500:1"></div><ul><li>Often a credit or a small debit: upside risk is at most that debit; downside risk is capped by the far wing.</li><li>Harvests put skew with a hard floor: the defined-risk version of the ratio.</li></ul></div>
+<div class="st"><h4>Jade lizard</h4><div class="meta">Short OTM put + short call spread</div><div class="fig" data-l="p-200:-1 c300:-1 c400:1"></div><ul><li>If the total credit exceeds the call-spread width, there is no upside risk at all.</li><li>Pure short put skew plus short downside gamma: a bullish-to-neutral premium trade.</li></ul></div>
+<div class="st"><h4>Zebra (zero extrinsic back ratio)</h4><div class="meta">Two ITM calls long, one ATM call short</div><div class="fig" data-l="c-300:2 c0:-1"></div><ul><li>Delta near 1, extrinsic value roughly cancels, so it behaves like a long future with a capped downside.</li><li>Option sale STT is on premium, so compare its round-trip cost with futures for your size (base manual §15).</li></ul></div>
+<div class="st"><h4>Calendar (7d short / 35d long)</h4><div class="meta">Short front, long back, same strike</div><div class="fig" data-l="c0:-1 c0:1@35"></div><ul><li>Long back vega, short front gamma: a <b>forward-vol</b> trade. Check forward vol before calling the back "cheap".</li><li>Best when the front is inflated by an event the back barely prices. On expiry day the margin offset disappears: close or roll the short the day before.</li></ul></div>
+<div class="st"><h4>Double diagonal</h4><div class="meta">Short weekly strangle, long monthly wider strangle</div><div class="fig" data-l="c300:-1 p-300:-1 c400:1@35 p-400:1@35"></div><ul><li>Short gamma near term, long vega: the short-premium structure that profits from a vol spike up to a point.</li><li>Loses on a slow drift through a short strike plus falling IV, the worst combination for it.</li></ul></div>
+<div class="st"><h4>Risk reversal</h4><div class="meta">Long OTM call, short OTM put</div><div class="fig" data-l="c300:1 p-300:-1"></div><ul><li>Mostly delta plus skew: you sell the rich put vol to buy cheap call vol.</li><li>When the RR is at an extreme, a futures-hedged RR is a nearly pure skew trade.</li></ul></div>
+</div>
+
+<!-- ================================================================== -->
+<h2 id="p6">P6. Stress, margin and the crash budget</h2>
+<p>Short-premium books are not sized by margin or by the "max loss" on the expiry diagram. They are sized by what happens in an overnight gap with an IV spike.</p>
+<p>Margin is itself a risk: SPAN rescans around the new IV, so a vol spike raises the margin on a short book at the same moment it marks the book down, and the broker squares off whatever the account can no longer carry. The Scalper ticket shows the estimated margin now and after a 50% IV jump next to Zerodha's own figure, plus the 1-day expected shortfall from replaying every archived session on the legs (the same replay as under the grid below). The estimate follows <code>nse_span.py</code>: a 20-scenario scan (price range of 4 two-day sigmas, IV ±25%, two extreme moves at 35%), a short-option minimum, exposure margin, and the max loss as the cap for defined-risk structures. Treat the broker's number as the one that counts.</p>
+<div class="tool"><h4>Stress grid (spot × IV, ₹ per lot)</h4><div class="calc">
+<label><select id="sgP"></select></label><label>legs <input id="sgL" type="text" value="c0:-1 p0:-1"></label>
+<label>after <select id="sgE" data-k="sg"><option value="0">instant gap</option><option value="1">1 day</option><option value="3">3 days</option></select></label></div>
+<div class="out tw" id="sgO"></div></div>
+<h3>Reference gaps (Nifty, close-to-close, approximate)</h3>
+<div class="tw"><table><tr><th>Date</th><th>Event</th><th>Move</th></tr>
+<tr><td>17 May 2004</td><td>Election-result shock, trading halted twice</td><td>about −12%</td></tr>
+<tr><td>23 Mar 2020</td><td>Covid lockdown sell-off</td><td>about −13%</td></tr>
+<tr><td>20 Sep 2019</td><td>Corporate tax cut announced intraday</td><td>about +5.3%</td></tr>
+<tr><td>24 Feb 2022</td><td>Russia invades Ukraine</td><td>about −4.8%</td></tr>
+<tr><td>4 Jun 2024</td><td>Election result below exit polls</td><td>about −5.9%, after +3.3% the day before</td></tr></table></div>
+<p>Weekly expiries mean a gap like 4 June 2024 can arrive with 0–1 DTE, when gamma is at its peak. The outlined cells of the grid assume about +2 vol points per 1% fall <span class="pill">illustrative</span>; in real crashes front-week IV can double.</p>
+<h3>Margin is pro-cyclical</h3>
+<ul>
+<li>NSE recomputes SPAN risk parameters several times a day. When vol spikes, margin per lot rises at the moment your position is losing, and brokers square off positions on shortfall at the worst prices.</li>
+<li>Pledged collateral haircuts can be raised in stress, so collateral shrinks at the same time.</li>
+<li>Budget for <b>stressed margin</b>: keep utilisation under about 50% in normal conditions so a doubling does not force you out. A forced exit at the high of IV turns a survivable mark-to-market into a realised loss.</li>
+</ul>
+<h3>Kelly with a fat tail</h3>
+<p>Short-premium trades have a high win rate, small wins and a rare large loss. A Kelly fraction computed from average win and average loss ignores the tail and over-bets badly.</p>
+<div class="tool"><h4>Kelly fraction with and without the tail</h4><div class="calc">
+<label>Win % <input id="kP" data-k="kelly" type="number" value="80" step="1"></label>
+<label>Win (× stake) <input id="kW" data-k="kelly" type="number" value="0.25" step="0.05"></label>
+<label>Normal loss (× stake) <input id="kL" data-k="kelly" type="number" value="0.5" step="0.05"></label>
+<label>Tail % <input id="kT" data-k="kelly" type="number" value="1" step="0.5"></label>
+<label>Tail loss (× stake) <input id="kTs" data-k="kelly" type="number" value="4" step="0.5"></label></div><div class="out" id="kO"></div>
+<div class="cap">"Stake" is the capital you assign to one trade, e.g. the margin used. A tail loss above 1× means the trade can lose more than its stake, which short options can. Normal-loss probability = 100% − win − tail.</div></div>
+<div class="box"><b>A risk budget that a desk would recognise</b>(1) Whole book: stress loss at −8%/+15 vol ≤ 6% of capital, and at a 5% gap ≤ 3% (the one set of limits, base manual <a href="nifty_trading_guide.html#s14r">§14</a>). (2) Each trade gets a share of that, so three similar trades get a third each. (3) Vega limit per expiry bucket (weekly / monthly), because weeklies and monthlies do not move one-for-one. (4) Gamma limit expressed as P&amp;L for a 1% move: ½·Γ·(0.01·S)²·lot. (5) A daily loss stop that is a multiple of the expected daily P&amp;L σ, not a round number.</div>
+
+<!-- ================================================================== -->
+<h2 id="p7">P7. Positioning done properly</h2>
+<h3>The gamma-sign problem</h3>
+<p>GEX charts assume dealers are short what customers bought, and that dealers delta-hedge. In India neither holds cleanly. In the 42 sessions from 5 Oct to 4 Dec 2026 the net writers of index options were clients (retail and HNIs) every day, and proprietary desks on at most 7 days. Many clients do not hedge continuously. Strike-by-strike OI tells you where the gamma is, not who owns it. NSE's <b>participant-wise open interest</b> (published daily after the close) tells you who owns it, in aggregate: index call long/short and put long/short contracts for Client, DII, FII and Pro.</p>
+<div class="tool"><h4>Who is short gamma (from NSE participant-wise OI)</h4>
+<div class="tw"><table><tr><th>Category</th><th>Index call long</th><th>Index call short</th><th>Index put long</th><th>Index put short</th></tr>
+<tr><td>Client</td><td><input id="po00" data-k="poi" type="number" value="900000"></td><td><input id="po01" data-k="poi" type="number" value="760000"></td><td><input id="po02" data-k="poi" type="number" value="840000"></td><td><input id="po03" data-k="poi" type="number" value="700000"></td></tr>
+<tr><td>Pro</td><td><input id="po10" data-k="poi" type="number" value="300000"></td><td><input id="po11" data-k="poi" type="number" value="440000"></td><td><input id="po12" data-k="poi" type="number" value="310000"></td><td><input id="po13" data-k="poi" type="number" value="520000"></td></tr>
+<tr><td>FII</td><td><input id="po20" data-k="poi" type="number" value="120000"></td><td><input id="po21" data-k="poi" type="number" value="90000"></td><td><input id="po22" data-k="poi" type="number" value="190000"></td><td><input id="po23" data-k="poi" type="number" value="120000"></td></tr>
+<tr><td>DII</td><td><input id="po30" data-k="poi" type="number" value="0"></td><td><input id="po31" data-k="poi" type="number" value="30000"></td><td><input id="po32" data-k="poi" type="number" value="0"></td><td><input id="po33" data-k="poi" type="number" value="0"></td></tr></table></div>
+<div class="out" id="poO"></div>
+<div class="cap">Default numbers are made up; paste the day's file. Caveats: the file aggregates all index options and all expiries in contracts, so it gives the <b>sign</b> and the <b>owner</b> of gamma, not its size. Combine it with the strike-level OI distribution of the current weekly for the size. Day-over-day changes matter more than levels.</div></div>
+<ul>
+<li>Hypothesis to test: if <b>Pro</b> is the main net short and the weekly's OI is concentrated near spot, the writers are desks more likely to hedge, and pinning is more likely.</li>
+<li>Hypothesis to test: if <b>Client</b> is a large net short, the writers are mostly unhedged retail and HNIs whose stops sit just beyond the big OI strikes, so a break through a wall accelerates instead of pinning.</li>
+<li>FII net long puts rising while FII index futures longs fall is hedged de-risking, not a naked bearish bet.</li>
+</ul>
+<h3>Aggressor-classified OI: the only way to read OI change</h3>
+<p>OI up does not say who opened. Classify each volume increment by aggressor: a trade at or above the prior ask is buyer-initiated; at or below the prior bid, seller-initiated; in between, use the tick rule. Then, per strike and per 1–5 minutes:</p>
+<div class="tw"><table><tr><th></th><th>Buyer-initiated volume dominates</th><th>Seller-initiated volume dominates</th></tr>
+<tr><td><b>ΔOI &gt; 0</b></td><td>Aggressive <b>buyers opening</b> (long build-up in that option)</td><td>Aggressive <b>writers opening</b>: real writing</td></tr>
+<tr><td><b>ΔOI &lt; 0</b></td><td>Writers <b>covering</b> in a hurry (short covering)</td><td>Holders <b>dumping</b> longs (long liquidation)</td></tr></table></div>
+<p>Your recorder already stores what this needs (<code>ltp, vol, oi, bid, ask</code> per row). OI in the feed updates in batches, so aggregate over windows rather than per tick.</p>
+<pre>import pandas as pd, numpy as np
+df = pd.read_csv("book_ticks/NIFTY_2026-11-06.csv.gz")             # or nse_tick_recorder.read_day
+o = df[df.kind == "OPT"].sort_values("t_ms").copy()
+g = o.groupby("inst")
+o["dv"]  = g.vol.diff().clip(lower=0)                                 # traded qty since the previous row
+o["pb"], o["pa"] = g.bid.shift(), g.ask.shift()                       # quote before the trade
+side = np.where(o.ltp >= o.pa, 1, np.where(o.ltp <= o.pb, -1, np.sign(g.ltp.diff().fillna(0))))
+o["buy"], o["sell"] = o.dv * (side > 0), o.dv * (side < 0)
+o["bucket"] = pd.to_datetime(o.t_ms, unit="ms").dt.floor("5min")
+w = o.groupby(["strike", "typ", "bucket"]).agg(buy=("buy", "sum"), sell=("sell", "sum"), oi0=("oi", "first"), oi1=("oi", "last"))
+w["dOI"] = w.oi1 - w.oi0
+w["state"] = np.select([(w.dOI > 0) & (w.buy > w.sell), (w.dOI > 0) & (w.sell >= w.buy),
+                        (w.dOI < 0) & (w.buy > w.sell), (w.dOI < 0) & (w.sell >= w.buy)],
+                       ["long_open", "write_open", "short_cover", "long_exit"], "flat")</pre>
+<h3>Pinning: who is long gamma at the strike</h3>
+<p>Pinning requires the <b>hedgers</b> to be long gamma at the strike: they sell rallies and buy dips into it, which damps the move. When the hedgers are short gamma, the same strike repels: they buy rallies and sell dips. Max pain predicts neither; it assumes writers win and ignores who hedges. Test pinning yourself: on expiry days, compare |spot − max-OI strike| at 15:30 with the same distance at 12:30, split by the participant-OI regime above.</p>
+<h3>Charm and vanna flows by the calendar</h3>
+<ul>
+<li><b>Monday into Tuesday expiry:</b> OTM weekly deltas collapse toward zero overnight. Writers who hedged short OTM options with futures unwind those hedges overnight and at the open. Whether that flow pushes spot toward or away from the heavy strikes depends on who is short what (participant OI); measure the Monday-close to Tuesday-open drift by regime.</li>
+<li><b>After a scheduled event:</b> IV crush reduces OTM put deltas (vanna); the futures hedges against them are bought back. This is the mechanism behind "relief rallies" after non-events.</li>
+<li><b>Thursday:</b> BSE Sensex weekly options expire on Thursdays (verify). Sensex and Nifty share most of their heavyweights, so Thursday has a second 0DTE hedging flow. Compare Nifty's Thursday intraday realised vol and closing-window behaviour with Wednesday and Friday.</li>
+</ul>
+<h3>Futures roll as a flow signal</h3>
+<p>Fair roll spread (next − near) ≈ S·(r − q)·(days between expiries)/365. A roll trading rich means longs are rolling aggressively (conviction); cheap means shorts are rolling or longs are not. Combine it with rollover percentage: high rollover at a rich spread is bullish continuation; low rollover at a cheap spread is position exhaustion.</p>
+
+<!-- ================================================================== -->
+<h2 id="p8">P8. Microstructure and execution</h2>
+<h3>What the book can and cannot tell you</h3>
+<ul>
+<li><b>Total buy and sell quantity</b> (tbq/tsq) sum every resting order, however far from the touch. As a level it is noise (your own <code>bias_eval.py</code> found the level anti-predictive); its 2-minute change, z-scored, carries a little: 52.3% direction hits one snapshot ahead on 16 days, 50% from the third on (§P15). Too small to trade alone.</li>
+<li><b>Microprice</b> = (bid·Q<sub>ask</sub> + ask·Q<sub>bid</sub>)/(Q<sub>bid</sub> + Q<sub>ask</sub>). A better short-term fair value than the mid when the touch is lopsided.</li>
+<li><b>Queue imbalance</b> I = (Q<sub>bid</sub> − Q<sub>ask</sub>)/(Q<sub>bid</sub> + Q<sub>ask</sub>) predicts the next mid move well only for <b>large-tick</b> instruments, where the spread is usually one tick. A ₹2 OTM option at a ₹0.05 tick is large-tick: imbalance matters. A ₹150 ATM option is small-tick: the spread is several ticks and imbalance is weak. The same signal behaves differently across the chain.</li>
+</ul>
+<h3>Adverse selection: why your limit orders fill when they shouldn't</h3>
+<p>Option market makers quote off futures (or the synthetic forward) and requote within milliseconds. A resting bid of yours in an option is a free option you give away: when futures drop, the makers pull and re-quote, and your stale bid is the one that gets hit. <b>Measure markouts:</b> for every passive fill, record the mid 1 s, 5 s and 30 s later. Consistently negative markouts mean you are being picked off; switch those entries to marketable limits, or rest only when futures are quiet.</p>
+<h3>Implementation shortfall</h3>
+<p>Measure cost against the <b>decision price</b> (mid when the signal fired), not against your limit. Split it into delay (signal to order), spread (half-spread paid) and impact (fill vs mid at order time). For retail sizes in ATM Nifty weeklies impact is negligible; delay and spread are the whole cost. For far OTM strikes and 0DTE afternoons, impact follows roughly the square-root law: cost ≈ Y·σ<sub>daily</sub>·√(Q/ADV) with Y near 1.</p>
+<h3>Execution rules that come from microstructure</h3>
+<ul>
+<li><b>Multi-leg orders:</b> work the illiquid leg first, passively; hit the liquid leg last, aggressively. For margin, buy wings before selling bodies.</li>
+<li><b>Freeze quantity:</b> orders above the exchange freeze limit are rejected; slice them (Kite's auto-slice or your own). The limit changes with lot size.</li>
+<li><b>Trigger stops on the underlying, not on option premium.</b> Spread blow-outs at news fire premium stops at the worst print. (Your engine already watches stops on the tick feed.)</li>
+<li><b>Expiry after 15:00:</b> liquidity in expiring strikes thins as the settlement average locks in, and they stop trading at 15:30 while everything else runs to 15:45. Close short ATM 0DTE before 15:00 unless you are deliberately trading the average, and run hedges down by 15:30: after that the expiring leg has no delta. Worked example and leg-by-leg list: <a href="nifty_trading_guide.html#s9c">base manual §9</a>.</li>
+<li><b>Market-wide circuit breakers</b> (index-based, 10% / 15% / 20%) halt all equity and derivative trading; the halt length depends on the time of day, and trading resumes with a pre-open call auction. A short-gamma position cannot be closed during a halt. Check NSE for the current trigger and halt schedule.</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="p9">P9. Forecasting realised volatility</h2>
+<p>Selling or buying premium is a bet on RV against IV, so the RV forecast is the core model. Corsi's <b>HAR-RV</b> model is simple, hard to beat, and captures vol clustering across horizons:</p>
+<p class="m">RV<sub>t+1</sub> = c + β<sub>d</sub>·RV<sub>t</sub> + β<sub>w</sub>·RV<sub>t−4..t</sub> + β<sub>m</sub>·RV<sub>t−21..t</sub> + ε</p>
+<div class="tool"><h4>HAR forecast and VRP</h4><div class="calc">
+<label>RV yesterday % <input id="hrD" data-k="har" type="number" value="11" step="0.5"></label>
+<label>RV 5-day % <input id="hrW" data-k="har" type="number" value="12" step="0.5"></label>
+<label>RV 22-day % <input id="hrM" data-k="har" type="number" value="13" step="0.5"></label>
+<label>Current IV % <input id="hrI" data-k="har" type="number" value="14" step="0.5"></label></div><div class="calc mu">
+<label>c <input id="hrC" data-k="har" type="number" value="0.8" step="0.1"></label><label>β<sub>d</sub> <input id="hrBd" data-k="har" type="number" value="0.35" step="0.05"></label>
+<label>β<sub>w</sub> <input id="hrBw" data-k="har" type="number" value="0.35" step="0.05"></label><label>β<sub>m</sub> <input id="hrBm" data-k="har" type="number" value="0.22" step="0.05"></label><span class="pill" data-calpill="har">illustrative coefficients</span></div>
+<div class="out" id="hrO"></div></div>
+<pre>import numpy as np, pandas as pd, statsmodels.api as sm
+# d: daily DataFrame with Open, High, Low, Close for Nifty (or 5-min RV per day from book_ticks)
+# A daily-bar proxy is noisy; prefer the sum of squared 5-min futures returns per day from book_ticks.
+gap = np.log(d.Open / d.Close.shift())                                          # overnight
+rs = np.log(d.High/d.Close)*np.log(d.High/d.Open) + np.log(d.Low/d.Close)*np.log(d.Low/d.Open)  # Rogers–Satchell
+rv = np.sqrt(252 * (gap**2 + rs)) * 100                                         # annualised, vol points
+X = pd.DataFrame({"d": rv, "w": rv.rolling(5).mean(), "m": rv.rolling(22).mean()})
+X["event"] = d.index.isin(EVENT_DAYS).astype(int)                              # Budget, RBI, results, US CPI nights
+y = np.log(rv.shift(-1))                                                        # log-HAR: errors behave better
+m = sm.OLS(y, sm.add_constant(np.log(X[["d","w","m"]]).join(X.event)), missing="drop").fit()
+# Evaluate out of sample with QLIKE: mean(RV/F - log(RV/F) - 1), not R²</pre>
+<ul>
+<li><b>Log-HAR</b> (logs of RV) handles the skewed RV distribution better. Add an event dummy and |overnight gap|; adding VIX (HAR-X) usually helps because IV contains information RV lacks.</li>
+<li>Evaluate with <b>QLIKE</b>, which is robust to noise in the RV proxy, and walk forward: fit on a rolling 2-year window, forecast the next week.</li>
+<li><b>Trade the VRP only when IV − forecast exceeds the forecast's RMSE.</b> A 1-point edge with a 3-point forecast error is noise.</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="p10">P10. Relative value</h2>
+<h3>Implied correlation</h3>
+<p>Index variance = Σw<sub>i</sub>²σ<sub>i</sub>² + Σ<sub>i≠j</sub>w<sub>i</sub>w<sub>j</sub>ρ<sub>ij</sub>σ<sub>i</sub>σ<sub>j</sub>. Solve for an average ρ using index IV and constituent IVs:</p>
+<div class="tool"><h4>Implied correlation</h4><div class="calc">
+<label>Nifty IV % <input id="icI" data-k="corr" type="number" value="13" step="0.5"></label>
+<label>Weighted avg stock IV % <input id="icS" data-k="corr" type="number" value="22" step="0.5"></label>
+<label>Σw² % (concentration) <input id="icW" data-k="corr" type="number" value="4" step="0.5"></label></div><div class="out" id="icO"></div>
+<div class="cap">Σw² for Nifty is a few percent because of the heavyweights. The proxy assumes equal stock vols; use the top 10–15 names' monthly IVs for a better estimate.</div></div>
+<ul>
+<li>High implied correlation means macro fear: everything is expected to move together. Low means a stock-picker's market, and index vol is cheap relative to stocks.</li>
+<li>Classic dispersion (sell index vol, buy stock vol) is hard in India: stock options are monthly only, physically settled (close them before expiry), and wide. Use implied correlation as a <b>regime gauge</b> rather than as a trade.</li>
+<li>Heavyweight results (HDFC Bank, Reliance, ICICI Bank) add a visible event lump to the Nifty weekly: estimate it with the event-move formula from the base manual, and compare with weight × the stock's own implied move.</li>
+</ul>
+<h3>Cross-index and cross-exchange</h3>
+<ul>
+<li><b>Nifty weekly (NSE, Tuesday) vs Sensex weekly (BSE, Thursday):</b> correlation near 1, different expiry days and different vol levels. A relative-vol trade is possible in principle, but margins do not offset across exchanges, so check with your broker before assuming a hedge benefit.</li>
+<li><b>Bank Nifty</b> now has monthly options only. Bank Nifty leading or lagging Nifty intraday is still information for Nifty trades, not a reason to hold both.</li>
+<li><b>GIFT Nifty</b> trades nearly around the clock in USD. Its basis against NSE near-month futures is stable in normal times; a shift in that basis overnight is the first sign of foreign positioning before the Indian open.</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="p11">P11. Research like a quant</h2>
+<h3>Options-backtest pitfalls</h3>
+<div class="tw"><table><tr><th>Pitfall</th><th>Fix</th></tr>
+<tr><td>Filling at LTP</td><td>Fill at the opposite side of the book (or mid plus half-spread plus slippage). LTP in a thin strike can be minutes old.</td></tr>
+<tr><td>"ATM" decided with the close</td><td>Choose strikes from information available at the decision time only.</td></tr>
+<tr><td>IV from spot</td><td>Use the synthetic forward per expiry (P2).</td></tr>
+<tr><td>Ignoring regime breaks</td><td>Tuesday expiry (Sep 2025), lot revisions, Bank Nifty weeklies ending, upfront premium margin, the closing auction (3 Aug 2026) and its revision (7 Dec 2026): each changes the market. Segment results by regime (<a href="nifty_trading_guide.html#s2r">dates in the base manual §2</a>).</td></tr>
+<tr><td>Overlapping trades counted as independent</td><td>Block-bootstrap by day or week; compute statistics on daily P&amp;L, not per trade.</td></tr>
+<tr><td>Testing many variants, reporting the best</td><td>Deflated Sharpe (below); keep a log of every variant tried.</td></tr>
+<tr><td>Costs as a flat ₹ per trade</td><td>STT, exchange fees, GST, stamp duty and slippage by strike and time of day.</td></tr>
+<tr><td>Expiry handled as the 15:30 tick</td><td>Settle on the 15:00–15:30 average (P1), except expiries from 3 Aug to 4 Dec 2026, which settled on the official auction close.</td></tr>
+<tr><td>Short-vol Sharpe taken at face value</td><td>Negative skew and fat tails inflate Sharpe; use the probabilistic Sharpe with skew and kurtosis.</td></tr>
+<tr><td>Parameter tuning on the whole sample</td><td>Walk forward, or purged and embargoed cross-validation (no training window overlapping the test window).</td></tr></table></div>
+<div class="tool"><h4>Deflated Sharpe ratio (Bailey and López de Prado)</h4><div class="calc">
+<label>Annual Sharpe <input id="dsS" data-k="dsr" type="number" value="2" step="0.1"></label>
+<label>Years of data <input id="dsY" data-k="dsr" type="number" value="1.5" step="0.5"></label>
+<label>Variants tried <input id="dsN" data-k="dsr" type="number" value="80"></label>
+<label>Skew (daily) <input id="dsK" data-k="dsr" type="number" value="-1.5" step="0.1"></label>
+<label>Kurtosis (normal = 3) <input id="dsU" data-k="dsr" type="number" value="12" step="1"></label></div><div class="out" id="dsO"></div>
+<div class="cap">The expected maximum Sharpe of N skill-less trials is about SE·[(1−γ)Φ⁻¹(1−1/N) + γΦ⁻¹(1−1/(Ne))], γ = Euler's constant. With 1–2 years of data, the luckiest of 100 random variants routinely shows an annual Sharpe near 2.</div></div>
+<h3>A research agenda for your own recorder</h3>
+<p>These studies use only data you already collect (<code>book_ticks/</code>, <code>replay/*.jsonl</code>) and the evaluators already in this repo (<code>bias_eval.py</code>, <code>auto_eval.py</code>). Each has a single metric, so the answer is yes or no.</p>
+<div class="tw"><table><tr><th>#</th><th>Question</th><th>Metric</th></tr>
+<tr><td>1</td><td>Intraday variance clock u(m) and overnight share</td><td>Share of daily variance per 15-minute bucket, stability across months</td></tr>
+<tr><td>2</td><td>Does the variance-elapsed ratio at 10:30/11:00 classify the day?</td><td>Rank correlation of VER(11:00) with the variance from 11:00 to 15:30 (not the full day, which contains the morning); P&amp;L of short ATM vs long ATM conditional on VER terciles</td></tr>
+<tr><td>3</td><td>Aggressor-classified OI vs naive OI change</td><td>Information coefficient of each with the next 15-minute futures return</td></tr>
+<tr><td>4</td><td>Book-shift signal decay</td><td>IC of <code>_bfZ</code> at 1, 2, 5, 10, 15-minute horizons; where it halves</td></tr>
+<tr><td>5</td><td>Markouts on your fills</td><td>Mean mid change 1 s / 5 s / 30 s after passive and aggressive fills</td></tr>
+<tr><td>6</td><td>Expiry pinning</td><td>|spot − max-OI strike| at 15:30 vs 12:30, by participant-OI regime</td></tr>
+<tr><td>7</td><td>Thursday (Sensex 0DTE) spillover</td><td>Nifty intraday RV and 15:00–15:30 range, Thursday vs Wednesday/Friday</td></tr>
+<tr><td>8</td><td>Realised spot-vol beta vs skew slope</td><td>Regression slope by up/down moves and VIX regime</td></tr>
+<tr><td>9</td><td>Post-event vanna drift</td><td>Futures return in the first 2 hours after RBI/Budget/CPI, conditional on IV crush size</td></tr>
+<tr><td>10</td><td>Calendar-clock IV artifact</td><td>Average IV path by time of day on non-event days</td></tr></table></div>
+
+<!-- ================================================================== -->
+<h2 id="p12">P12. Running a book: allocation and edge decay</h2>
+<h3>Is the edge still there? A sequential test</h3>
+<p>After a drawdown, the question "is my strategy broken or unlucky?" has a quantitative answer. Wald's <b>sequential probability ratio test</b> compares H1 (mean P&amp;L per trade = your backtest edge μ) with H0 (mean = 0), given the per-trade σ. Add each trade's result; stop when the log-likelihood ratio crosses a bound.</p>
+<div class="tool"><h4>SPRT on your recent trades</h4><div class="calc">
+<label>Edge per trade μ <input id="spM" data-k="sprt" type="number" value="400" step="50"></label>
+<label>σ per trade <input id="spS" data-k="sprt" type="number" value="3000" step="100"></label>
+<label>α % <input id="spA" data-k="sprt" type="number" value="5" step="1"></label>
+<label>β % <input id="spB" data-k="sprt" type="number" value="20" step="1"></label></div>
+<label class="mu" style="font-size:.85rem">Trade P&amp;Ls in order (₹, comma or space separated)</label>
+<textarea id="spX" data-k="sprt">1200 -3000 800 2500 -4100 600 1500 -2200 900 3100 -500 -3500 700 1900</textarea><div class="out" id="spO"></div>
+<div class="cap">LLR increment per trade = (μ/σ²)·(x − μ/2). Upper bound ln((1−β)/α), lower bound ln(β/(1−α)). With a small edge relative to σ, a decision takes hundreds of trades: that is the honest answer, and the reason to cut size rather than switch strategies after a few losses.</div></div>
+<h3>Allocation across strategies</h3>
+<ul>
+<li>Allocate by <b>inverse stress loss</b>, not by inverse volatility: short-premium strategies have low daily vol and huge stress losses, so vol-based allocation over-weights them.</li>
+<li>Measure correlation of daily P&amp;L between strategies <b>on stress days only</b>. Short strangles, short puts and iron condors are separate strategies that become one strategy on a −4% day.</li>
+<li>Vol-targeting (scaling size by 1/forecast RV) helps short-vol books, because it cuts size after a spike. It does not protect against the first gap.</li>
+<li>Set drawdown rules from a Monte-Carlo of your own trade distribution (the 95th-percentile drawdown over a year), not from a round number. A rule tighter than normal variance makes you abandon a working system at the worst time.</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="p13">P13. Forty pro insights</h2>
+<p class="mu">Labels (Math, Measured, Accepted, Untested, No edge found) are explained in the base manual, <a href="nifty_trading_guide.html#evkey">Start here</a>.</p>
+<p class="mu">These extend the thirty in the base manual and do not repeat them.</p>
+<ol class="ins">
+<li><span class="ev evm">Measured</span> <b>Calendar-clock IV falls through the session and jumps at the open.</b> That is the clock, not sentiment. Compare IV at the same time of day.</li>
+<li><span class="ev evx">Math</span> <b>Friday-close IV reads low and Monday-close IV reads high</b> on a calendar clock, for a fairly priced weekly (P1 table).</li>
+<li><span class="ev evx">Math</span> <b>The last 30 minutes of expiry are worth 10 minutes of variance.</b> At 15:00, a 0DTE ATM straddle is fair at about 58% of the 15:30-tick model value. (Expiries from 8 Dec 2026.)</li>
+<li><span class="ev evx">Math</span> <b>The weekly has no future; its underlying is the synthetic forward.</b> Price and hedge on F, not on spot.</li>
+<li><span class="ev evx">Math</span> <b>Call IV ≠ put IV at the same strike means your forward or your quotes are wrong.</b> That gap is your surface's error bar.</li>
+<li><span class="ev evx">Math</span> <b>India VIX is a variance-swap price.</b> VIX² against later realised variance is the clean VRP; VIX − ATM IV prices the wings.</li>
+<li><span class="ev evx">Math</span> <b>A long straddle earns gamma-weighted realised variance, not realised variance.</b> Where the move happens matters as much as its size.</li>
+<li><span class="ev evx">Math</span> <b>Doubling hedge frequency cuts hedging noise only by √2.</b> Hedge on moves, not on the clock.</li>
+<li><span class="ev evx">Math</span> <b>A 1-lot straddle cannot be gamma-scalped with 1-lot futures resolution.</b> Below about 10 lots, judge it as a directional long-vol trade.</li>
+<li><span class="ev eva">Accepted</span> <b>Re-hedge to the band edge, not to zero.</b> The optimal band scales with Γ<sup>2/3</sup> and costs<sup>1/3</sup>.</li>
+<li><span class="ev eva">Accepted</span> <b>The minimum-variance delta of index options is below the BS delta.</b> Hedge calls with less, puts with more.</li>
+<li><span class="ev eva">Accepted</span> <b>Realised spot-vol beta versus skew slope is the skew trade.</b> Steeper realised than implied: buy puts' skew; flatter: sell it.</li>
+<li><span class="ev evm">Measured</span> <b>Risk-neutral tail probabilities exceed real ones.</b> The ratio, measured on your history, is what put sellers are paid per unit of real risk.</li>
+<li><span class="ev evx">Math</span> <b>Short wings are short volga.</b> Losses accelerate per vol point, so the second +5 vol hurts more than the first.</li>
+<li><span class="ev evx">Math</span> <b>A calendar is a forward-vol trade.</b> Compute forward vol before calling the back month cheap.</li>
+<li><span class="ev eva">Accepted</span> <b>Negative forward variance is either free money or bad data.</b> On Nifty it is almost always bad data: check timestamps.</li>
+<li><span class="ev eva">Accepted</span> <b>Size from the −8% / +15 vol cell, not from margin.</b> Margin measures the exchange's risk, not yours.</li>
+<li><span class="ev eva">Accepted</span> <b>Margin is pro-cyclical.</b> Keep normal utilisation under about 50% so a doubling does not liquidate you at the IV high.</li>
+<li><span class="ev evx">Math</span> <b>A 1% tail can more than halve the Kelly fraction</b> of a high-win-rate short-premium trade; naive Kelly with a real tail can shrink the account despite a positive edge.</li>
+<li><span class="ev eva">Accepted</span> <b>OI change without the aggressor side is uninterpretable.</b> Classify it.</li>
+<li><span class="ev eva">Accepted</span> <b>Participant OI tells you who owns the gamma; strike OI tells you where.</b> You need both.</li>
+<li><span class="ev evu">Untested</span> <b>In India many writers do not hedge.</b> Gamma-flip logic imported from US markets is weaker here; their stops, not their hedges, drive the moves through OI walls.</li>
+<li><span class="ev eva">Accepted</span> <b>Queue imbalance predicts in ₹1–5 options and barely in ₹150 options.</b> Large-tick vs small-tick.</li>
+<li><span class="ev eva">Accepted</span> <b>Markouts tell you whether your limit orders are being picked off.</b> Measure them before optimising entries.</li>
+<li><span class="ev eva">Accepted</span> <b>Never rest option bids while futures are moving fast.</b> The makers re-quote; your order does not.</li>
+<li><span class="ev eva">Accepted</span> <b>Work the illiquid leg first and the liquid leg last.</b></li>
+<li><span class="ev evm">Measured</span> <b>The variance-elapsed ratio at 11:00 reads the rest of the day better than the range in points</b> (rank correlation 0.63 against 0.52 on your data). Neither is certain.</li>
+<li><span class="ev eva">Accepted</span> <b>Forecast RV with log-HAR plus event dummies, judged by QLIKE out of sample.</b></li>
+<li><span class="ev eva">Accepted</span> <b>Trade the VRP only when IV − forecast exceeds the forecast error.</b></li>
+<li><span class="ev eva">Accepted</span> <b>Implied correlation is a regime gauge</b>: high means macro fear and index vol rich relative to stocks.</li>
+<li><span class="ev evu">Untested</span> <b>Thursday is a second 0DTE day</b> through Sensex weeklies. Test its effect on Nifty.</li>
+<li><span class="ev evx">Math</span> <b>With 1–2 years of data, the best of 100 random variants shows a Sharpe near 2.</b> Deflate before believing.</li>
+<li><span class="ev evx">Math</span> <b>Short-vol Sharpe overstates quality</b> because of negative skew and fat tails; use the probabilistic Sharpe.</li>
+<li><span class="ev evx">Math</span> <b>Decide "broken or unlucky" with a sequential test, not with feelings.</b> With a small edge, the honest answer takes hundreds of trades; cut size meanwhile.</li>
+<li><span class="ev eva">Accepted</span> <b>Event crush hits the front week; back months barely move.</b> Sell the event week, own the next one.</li>
+<li><span class="ev evx">Math</span> <b>For a Tuesday weekly, Monday night has the week's biggest charm.</b> Plan Tuesday's open on Monday afternoon.</li>
+<li><span class="ev eva">Accepted</span> <b>If the P&amp;L-explain residual stays above about 20%, your model is wrong</b>, not the market.</li>
+<li><span class="ev evx">Math</span> <b>Beyond about a 1σ move, use full re-pricing</b>: Taylor Greeks understate convex losses.</li>
+<li><span class="ev evx">Math</span> <b>N(−d₂) at a put's own skewed IV overstates its chance of finishing in the money.</b> The true digital subtracts vega·|∂σ/∂K|; read probabilities off put spreads.</li>
+<li><span class="ev eva">Accepted</span> <b>Allocate by inverse stress loss, and measure strategy correlation on stress days only.</b></li>
+</ol>
+
+<!-- ================================================================== -->
+<h2 id="p14">P14. Pro formula sheet</h2>
+<div class="tw"><table><tr><th>Quantity</th><th>Formula</th></tr>
+<tr><td>Synthetic forward</td><td class="m">F = K + e<sup>rT</sup>(C − P)</td></tr>
+<tr><td>Black-76 d₁</td><td class="m">[ln(F/K) + σ²T/2] / σ√T</td></tr>
+<tr><td>Settlement-window variance</td><td class="m">σ²S²(T<sub>to 15:00</sub> + τ<sub>window</sub>/3)</td></tr>
+<tr><td>Clock conversion</td><td class="m">σ<sub>A</sub>²·T<sub>A</sub> = σ<sub>B</sub>²·T<sub>B</sub> (same total variance)</td></tr>
+<tr><td>Forward vol</td><td class="m">√[(σ₂²T₂ − σ₁²T₁)/(T₂ − T₁)]</td></tr>
+<tr><td>SVI total variance</td><td class="m">w(k) = a + b[ρ(k − m) + √((k − m)² + s²)]</td></tr>
+<tr><td>Risk-neutral density</td><td class="m">q(K) = e<sup>rT</sup>·∂²C/∂K²</td></tr>
+<tr><td>Skew-adjusted digital</td><td class="m">P(S<sub>T</sub>&lt;K) = e<sup>rT</sup>·∂P/∂K = N(−d₂) + e<sup>rT</sup>·vega·∂σ/∂K</td></tr>
+<tr><td>Minimum-variance delta</td><td class="m">Δ<sub>MV</sub> = Δ<sub>BS</sub> + vega·∂σ/∂S</td></tr>
+<tr><td>Vanna, volga (BS)</td><td class="m">vanna = −φ(d₁)·d₂/σ · (per unit σ); volga = vega·d₁d₂/σ</td></tr>
+<tr><td>Hedged P&amp;L</td><td class="m">½∫Γ S²(σ<sub>r</sub>² − σ<sub>i</sub>²)dt</td></tr>
+<tr><td>Hedging noise (N hedges)</td><td class="m">σ<sub>P&amp;L</sub> ≈ √(π/4)·vega·σ/√N</td></tr>
+<tr><td>Whalley–Wilmott band</td><td class="m">H = (3e<sup>−r(T−t)</sup>λSΓ²/2γ)<sup>1/3</sup></td></tr>
+<tr><td>Microprice</td><td class="m">(bid·Q<sub>a</sub> + ask·Q<sub>b</sub>)/(Q<sub>a</sub> + Q<sub>b</sub>)</td></tr>
+<tr><td>Square-root impact</td><td class="m">ΔP/P ≈ Y·σ<sub>d</sub>·√(Q/ADV)</td></tr>
+<tr><td>HAR-RV</td><td class="m">RV<sub>t+1</sub> = c + β<sub>d</sub>RV<sub>d</sub> + β<sub>w</sub>RV<sub>w</sub> + β<sub>m</sub>RV<sub>m</sub></td></tr>
+<tr><td>QLIKE loss</td><td class="m">RV/F − ln(RV/F) − 1</td></tr>
+<tr><td>Implied correlation</td><td class="m">ρ = (σ<sub>I</sub>² − Σw²σ²)/(Σ<sub>i≠j</sub>w<sub>i</sub>w<sub>j</sub>σ<sub>i</sub>σ<sub>j</sub>)</td></tr>
+<tr><td>Kelly (discrete outcomes)</td><td class="m">max<sub>f</sub> Σ p<sub>i</sub>·ln(1 + f·x<sub>i</sub>)</td></tr>
+<tr><td>Probabilistic Sharpe</td><td class="m">Φ[(SR − SR*)√(n−1) / √(1 − γ₃SR + (γ₄−1)SR²/4)]</td></tr>
+<tr><td>SPRT increment</td><td class="m">(μ/σ²)(x − μ/2); bounds ln((1−β)/α), ln(β/(1−α))</td></tr></table></div>
+<!-- ================================================================== -->
+<h2 id="p15">P15. Your market, measured</h2>
+<p>Everything in this section is computed by <code>pro_calibrate.py</code> from data the server has already recorded: no broker calls. Each result carries its sample size; amber means thin, red means too few to act on. The server re-runs it after each day's cleanup, so most of these numbers mature on their own. Two need you: upcoming events must be listed in <code>guide/events.txt</code>, and pinning gains one expiry a week only if the server is recording at about 12:30 on expiry day.</p>
+<div class="box warn"><b>The last 30 minutes come from the old rules</b>Every recorded day up to 4 Dec 2026 falls in the first closing-auction period, when F&amp;O stocks stopped at 15:15 and the index froze. Shares and ranges after 15:15 are extrapolated or show the auction jump. Treat them as unmeasured until about 20 sessions exist from 7 Dec 2026 on.</div>
+<p>The raw data is kept in <code>archive/</code> (<code>nse_archive.py</code>), apart from the caches the cleanup prunes: daily closes of Nifty, Bank Nifty and India VIX (back-filled from NSE's public index files: <code>python3 nse_archive.py --backfill 2015-01-01</code>, once) and every session's 1-minute index bars. Three of these numbers are also live in the dashboard: on the Home tab under the context strip (VER, IV on the trading clock, the event move, and your open book's margin and tail), and next to <b>Check margin</b> on the Scalper ticket (estimated margin, margin after a 50% IV jump, 1-day historical ES).</p>
+<div id="calSrc"></div>
+<h3>Variance clock</h3><div id="calClock"></div>
+<h3>Day type: the variance-elapsed ratio</h3><div id="calVer"></div>
+<h3>Realised vol by weekday</h3><div id="calWk"></div>
+<h3>The calendar-clock IV artifact</h3><div id="calIvc"></div>
+<h3>Your fitted surface</h3><div id="calSurf"></div>
+<h4>Surface through the recorded days</h4><div id="calSer"></div>
+<h3>Spot-vol beta vs skew</h3><div id="calSv"></div>
+<h3>Event variance in the front weekly</h3><div id="calEv"></div>
+<p class="cap">List upcoming events in <code>guide/events.txt</code>, one per line as <code>YYYY-MM-DD label</code> (RBI policy, Budget, US CPI, HDFC Bank results), so the excess variance can be attributed.</p>
+<h3>Tails: what the market prices vs what happened</h3><div id="calTail"></div>
+<h3>Volatility risk premium and the HAR forecast</h3><div id="calVrp"></div>
+<h3>Book-shift signal decay</h3><div id="calBook"></div>
+<h3>OI readings: aggressor side vs naive</h3><div id="calOi"></div>
+<h3>Fill markouts</h3><div id="calMk"></div>
+<h3>Expiry pinning</h3><div id="calPin"></div>
+<h3>Who holds the gamma (participant OI)</h3><div id="calPart"></div>
+
+<p class="mu">Educational material, not investment advice. Models are simplified; verify exchange rules and calibrate every illustrative number on your own data before risking capital.</p>
+</main></body></html>

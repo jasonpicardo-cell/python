@@ -56,7 +56,7 @@ const CH={
  gex:()=>{const A=ATM(),v=[-2,-3,-4,-2,1,3,6,8,5,2,-1,-3,-5,-4,-2];return plot([],{bars:v.map((y,i)=>({x:A-700+i*100,y})),fx:t=>t.toFixed(0),yl:'net writer gamma by strike (illustrative)',xl:'strike',vx:[A],h:200})}
 };
 function vixTable(el){const r=[10,12,14,16,18,20,25,30,40];el.innerHTML='<tr><th>VIX</th><th>1-day 1σ</th><th>1-week 1σ</th><th>1-month 1σ</th><th>ATM weekly straddle* (7d)</th></tr>'+r.map(v=>{const s=v/100,f=k=>`${(s*Math.sqrt(k)*100).toFixed(2)}% ≈ ${Math.round(NF.S*s*Math.sqrt(k))}`;return`<tr><td>${v}</td><td>${f(1/252)}</td><td>${f(1/52)}</td><td>${f(1/12)}</td><td>≈ ${Math.round(.8*NF.S*s*Math.sqrt(7/365))}</td></tr>`}).join('')}
-function calc(){const g=id=>+document.getElementById(id).value,S=g('cS'),v=g('cV')/100,d=g('cD'),o=document.getElementById('cO');if(!o)return;
+function calc(){const o=document.getElementById('cO');if(!o)return;const g=id=>+document.getElementById(id).value,S=g('cS'),v=g('cV')/100,d=g('cD');
  const st=.8*S*v*Math.sqrt(d/365),dm=S*v/Math.sqrt(252),G=.4/(S*v*Math.sqrt(Math.max(d,.05)/365));
  o.innerHTML=`ATM straddle ≈ <b>${st.toFixed(0)}</b> pts · market-implied ±1σ to expiry ≈ <b>${(S*v*Math.sqrt(d/365)).toFixed(0)}</b> pts · daily 1σ (break-even move for long gamma) ≈ <b>${dm.toFixed(0)}</b> pts · ATM gamma ≈ <b>${(G*1e4).toFixed(1)}e-4</b> (a 100-pt move shifts ATM delta by ${(G*100).toFixed(2)}) · ATM vega ≈ <b>${(.4*S*Math.sqrt(d/365)/100).toFixed(1)}</b> pts per vol pt per option`}
 function mini(el){const L=legs(el.dataset.m),r=.05,tE=Math.min(...L.map(l=>l.d)),n=61,y=[];for(let i=0;i<n;i++){const S=NF.S*(1-r+2*r*i/(n-1));y.push(L.reduce((a,l)=>a+l.q*(lv(l,S,l.d-tE)-l.p),0))}
@@ -65,3 +65,19 @@ function mini(el){const L=legs(el.dataset.m),r=.05,tE=Math.min(...L.map(l=>l.d))
 function renderAll(){document.querySelectorAll('[data-m]').forEach(mini);document.querySelectorAll('[data-l]').forEach(pay);document.querySelectorAll('[data-c]').forEach(e=>e.innerHTML=CH[e.dataset.c]());document.querySelectorAll('[data-vix]').forEach(vixTable);calc()}
 function setG(){const g=id=>+document.getElementById(id).value;NF.S=g('gS');NF.IV=g('gV')/100;NF.LOT=g('gL');renderAll()}
 document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('.thm').forEach(b=>b.onclick=()=>{const r=document.documentElement,d=r.dataset.theme=='dark'||(!r.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);r.dataset.theme=d?'light':'dark'});renderAll()});
+// search: finds text on this page, and links carry the same words to the other two pages (?q=)
+function findText(q){const w=q.toLowerCase().split(/\s+/).filter(Boolean);if(!w.length)return[];let sec='';const out=[];
+ for(const e of document.querySelectorAll('main h2,main h3,main h4,main p,main li,main tr,main .box')){if(e.closest('.toc'))continue;const x=e.textContent.replace(/\s+/g,' ').trim();if(/^H[23]$/.test(e.tagName))sec=x;
+  const l=x.toLowerCase();if(w.every(k=>l.includes(k)))out.push({e,sec,x,s:/^H\d$/.test(e.tagName)?0:l.startsWith(w[0])?1:2,i:Math.max(0,l.indexOf(w[0])-40)})}
+ return out.sort((a,b)=>a.s-b.s)}
+document.addEventListener('DOMContentLoaded',()=>{const bar=document.querySelector('.bar');if(!bar)return;const q=document.createElement('input'),r=document.createElement('div');
+ q.className='q';q.type='search';q.placeholder='Search';q.setAttribute('aria-label','Search this page');r.className='qr';r.hidden=true;bar.insertBefore(q,bar.children[1]||null);document.body.append(r);
+ const P=[['nifty_trading_guide.html','Manual'],['nifty_pro_guide.html','Pro volume'],['nifty_cheat_sheet.html','Cheat sheet']];
+ const go=h=>{r.hidden=true;document.querySelectorAll('.qh').forEach(e=>e.classList.remove('qh'));h.e.scrollIntoView({block:'center'});h.e.classList.add('qh');setTimeout(()=>h.e.classList.remove('qh'),4000)};
+ const run=()=>{const v=q.value.trim();r.replaceChildren();if(v.length<2){r.hidden=true;return}const f=findText(v);
+  f.slice(0,25).forEach(h=>{const b=document.createElement('button'),m=document.createElement('small');m.textContent=h.sec;b.append(m,(h.i?'…':'')+h.x.slice(h.i,h.i+130));b.onclick=()=>go(h);r.append(b)});
+  if(!f.length){const n=document.createElement('p');n.className='mu';n.style.margin='6px 8px';n.textContent='Nothing on this page.';r.append(n)}
+  P.filter(p=>!location.pathname.endsWith(p[0])).forEach(p=>{const a=document.createElement('a');a.href=p[0]+'?q='+encodeURIComponent(v);a.textContent='Search the '+p[1]+' →';r.append(a)});r.hidden=false};
+ q.oninput=run;q.onkeydown=e=>{if(e.key=='Escape'){q.value='';run()}if(e.key=='Enter'){const b=r.querySelector('button');if(b)b.click()}};
+ document.addEventListener('click',e=>{if(!r.contains(e.target)&&e.target!=q)r.hidden=true});
+ const u=new URLSearchParams(location.search).get('q');if(u){q.value=u;run()}});

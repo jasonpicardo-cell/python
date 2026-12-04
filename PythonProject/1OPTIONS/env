@@ -279,3 +279,18 @@ NSE_PUBLIC_IP=
 #  -subj "/CN=YOUR.STATIC.IP" -addext "subjectAltName=IP:YOUR.STATIC.IP"
 
 #Then set NSE_TLS_CERT and NSE_TLS_KEY to the full paths of those two files. This does the same thing as NSE_HTTPS=1, which is simpler.
+
+# ── Guide (guide/*.html) ─────────────────────────────────────────────
+# The Pro volume's P15 and the Pro gauge are rebuilt after each close from
+# what the server records. They need these left on. The values shown are the
+# defaults, so nothing has to be set unless you want to change one:
+#   NSE_CLEANUP=true          the daily post-close job; it also runs the rebuild
+#   NSE_PRO_CALIBRATE=1       the rebuild itself (guide/pro_calib.js and .json)
+#   NSE_BOOK_TICKS=1          order-book recorder (OI by aggressor, markouts)
+#   NSE_KEEP_BOOK_DAYS=730    how long those recordings are kept
+#   NSE_KEEP_REPLAY_DAYS=365  chain snapshots: worked trades, signal tests, pinning
+# NSE_SESSION_END_MIN (above) must match the closing time in the manual, section 2.
+# Event dates are not set here: they live in guide/events.txt.
+# Exchange holidays beyond the built-in 2026 list. The trading clock and the
+# warm-up use them. Add the rest of 2027 when NSE publishes its list.
+NSE_HOLIDAYS=2027-01-26
