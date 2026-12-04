@@ -1,0 +1,70 @@
+[
+  {
+    "id": "ac15042f",
+    "symbol": "NIFTY",
+    "name": "NIFTY 3-leg",
+    "legs": [
+      {
+        "action": "SELL",
+        "option_type": "PE",
+        "strike": 25550,
+        "qty_lots": 1,
+        "premium": 49.05,
+        "iv": 13.23,
+        "expiry": "08-Dec-2026",
+        "instrument_type": "OPTION",
+        "entry_price": null,
+        "notes": "",
+        "_greeks": {
+          "delta": 0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "action": "SELL",
+        "option_type": "CE",
+        "strike": 26000,
+        "qty_lots": 1,
+        "premium": 59.5,
+        "iv": 12.39,
+        "expiry": "08-Dec-2026",
+        "instrument_type": "OPTION",
+        "entry_price": null,
+        "notes": "",
+        "_greeks": {
+          "delta": 0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      },
+      {
+        "action": "BUY",
+        "option_type": "CE",
+        "strike": 26100,
+        "qty_lots": 1,
+        "premium": 36.65,
+        "iv": 12.46,
+        "expiry": "08-Dec-2026",
+        "instrument_type": "OPTION",
+        "entry_price": null,
+        "notes": "",
+        "_greeks": {
+          "delta": 0,
+          "gamma": 0,
+          "theta": 0,
+          "vega": 0
+        }
+      }
+    ],
+    "lot_size": 65,
+    "opened_at": 1796377099.518558,
+    "status": "open",
+    "entry_net_premium": 4673.5,
+    "closed_at": null,
+    "exit_pnl": null,
+    "exit_reason": null
+  }
+]
