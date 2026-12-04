@@ -72,6 +72,9 @@ ARROW_CHAIN_INTERVAL=3
 NSE_LAN=true
 NSE_PORT=8765
 NSE_CHAIN_TTL=8
+# End of the F&O session, in minutes after midnight IST: 945 = 15:45, the close
+# from 7 Dec 2026 (it was 940 = 15:40). Read at start-up: restart to apply.
+NSE_SESSION_END_MIN=945
 
 # Fill chart gaps from Yahoo Finance when NSE data is missing (no account
 # needed). Never overwrites NSE prices - gap-fill only. false = honest gaps.

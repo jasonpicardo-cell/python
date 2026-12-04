@@ -275,6 +275,7 @@ const f1 = (v, n = 1, u = '') => v == null || !isFinite(v) ? '—' : (+v).toFixe
 const pc = (v, n = 1) => v == null || !isFinite(v) ? '—' : (v * 100).toFixed(n) + '%';
 const conf = (n, good, thin, unit = '') => `<span class="pill ${n >= good ? 'ok' : n >= thin ? 'thin' : 'few'}">n = ${n ?? 0}${unit ? ' ' + unit : ''}${n >= good ? '' : n >= thin ? ', thin' : ', too few to act on'}</span>`;
 const tbl = (head, rows) => { const rt = head.map(h => h[0] == '>'); return `<div class=tw><table><tr>${head.map((h, i) => `<th${rt[i] ? ' class=r' : ''}>${h.replace(/^>/, '')}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${rt[i] ? ' class=r' : ''}>${c ?? '—'}</td>`).join('')}</tr>`).join('')}</table></div>` };
+const poiAge = pa => pa && pa.latest_date ? Math.round((Date.parse(CAL.generated.slice(0, 10)) - Date.parse(pa.latest_date)) / 864e5) : 0;
 const put = (id, h) => { const e = $(id); if (e) e.innerHTML = h };
 function renderCalib() {
   if (!$('calSrc')) return;
@@ -289,24 +290,24 @@ function renderCalib() {
   if (c) {
     const bars = c.u15.map((y, i) => ({ x: 9.25 + i * .25 + .125, y }));
     put('calClock', `<div class=fig>${plot([{ x: [9.25, 15.5], y: [1, 1], k: 3, dash: 1, lab: 'flat clock' }], { bars, x0: 9.25, x1: 15.5, fx: hm, yl: 'variance intensity per minute (1 = flat)', xl: 'time (IST)', h: 210, al: 'variance clock' })}</div>` +
-      `<div class=cap>Your intraday variance clock ${conf(c.n_days, 60, 20, 'days')}: mean squared 1-minute index return by 15-minute bucket, divided by the session average. ${c.extrapolated_from ? `The index feed in your files stops updating near ${c.feed_freeze_from || c.extrapolated_from} and the last bar jumps to the official close, so minutes after ${c.extrapolated_from} are extrapolated from the 20 live minutes before.` : ''}</div>` +
+      `<div class=cap>Your intraday variance clock ${conf(c.n_days, 60, 20, 'days')}: mean squared 1-minute index return by 15-minute bucket, divided by the session average. ${c.extrapolated_from ? `From 3 Aug to 4 Dec 2026 F&O stocks stopped continuous trading at 15:15, so the recorded index freezes near there and the last bar jumps to the auction close. Minutes after ${c.extrapolated_from} are extrapolated from the 20 live minutes before.` : ''}</div>` +
       tbl(['Measure', '>Your data', '>Flat clock', 'Use'], [
         ['First 15 minutes, share of session variance', pc(c.first_15_share), pc(15 / 375), 'Do not judge a day by its first 15 minutes; they are the noisiest of the day'],
         ['First hour', pc(c.first_hour_share), pc(60 / 375), 'Theta sold at 09:15 pays for this hour first'],
         ['11:45–13:30 (lunch)', pc(c.lunch_share), pc(105 / 375), 'Quietest stretch: the cheapest time to buy gamma, the worst to own it'],
-        ['Last 30 minutes (settlement window)', pc(c.last_30_share), pc(30 / 375), 'Counts one-third toward expiry settlement'],
-        ['Overnight share of daily variance', pc(c.overnight_share), '62% (calendar clock)', 'Calendar clocks over-weight nights, so calendar IV drifts down through the session and jumps at the open'],
+        ['Last 30 minutes (settlement window)', pc(c.last_30_share), pc(30 / 375), 'Counts one-third toward expiry settlement' + (c.extrapolated_from ? '. Mostly extrapolated here: the index was frozen in the old auction window' : '')],
+        ['Overnight share of daily variance', pc(c.overnight_share), '74% (calendar clock)', 'Calendar clocks over-weight nights, so calendar IV drifts down through the session and jumps at the open'],
         ['Weekday night, in sessions', f1(c.overnight_w, 2), '—', `${c.n_overnight} nights`],
         ['Weekend, in sessions', f1(c.weekend_w, 2), '—', `${c.n_weekend} weekends: ${c.weekend_w != null && c.overnight_w != null ? (c.weekend_w < c.overnight_w * 1.3 ? 'a weekend carries no more variance than a normal night, so most "weekend theta" is free' : 'weekends carry extra variance: keep paying for them') : ''}`],
         ['Session RV (annualised, no nights)', f1(c.session_vol_ann, 1, '%'), '—', 'Compare with ATM IV on a trading clock, not a calendar clock'],
-        ['Official close vs last live print', c.close_jump && c.close_jump.mean_abs_bps != null ? `${f1(c.close_jump.mean_abs_bps)} bps avg (σ ${f1(c.close_jump.sd_bps)})` : '—', '0', 'The settlement average at work: expiring strikes settle up to this far from the last tick you saw']]));
+        ['Official close vs last live print', c.close_jump && c.close_jump.mean_abs_bps != null ? `${f1(c.close_jump.mean_abs_bps)} bps avg (σ ${f1(c.close_jump.sd_bps)})` : '—', '0', `The closing auction: ${c.close_jump ? c.close_jump.n : 0} recorded days where the index froze before the close and then jumped to the auction price. Under the 3 Aug – 4 Dec 2026 rules expiries settled on that price; from 8 Dec they settle on the 15:00–15:30 VWAP value`]]));
   }
   const v = CAL.ver;
-  if (v && v.rank_corr != null) put('calVer', `<p>Variance-elapsed ratio at 11:00 against the full day, ${conf(v.n_days, 60, 25, 'days')}. Rank correlation <b>${f1(v.rank_corr, 2)}</b>: the first 105 minutes, measured on your clock against the VIX-implied day, already sort the day.</p>` +
-    tbl(['VER at 11:00 (÷ your median day)', '>Mean full-day VER (÷ median)', 'Read'], [
-      [`below ${f1(v.ver11_cut_rel[0], 2)}`, f1(v.close_rel_by_tercile[0], 2) + '×', `Quiet day: ${pc(v.bottom_tercile_days_below_median, 0)} ended below median. Sellers' day; fade extremes.`],
-      [`${f1(v.ver11_cut_rel[0], 2)}–${f1(v.ver11_cut_rel[1], 2)}`, f1(v.close_rel_by_tercile[1], 2) + '×', 'Normal: no edge from the ratio alone.'],
-      [`above ${f1(v.ver11_cut_rel[1], 2)}`, f1(v.close_rel_by_tercile[2], 2) + '×', `Realising day: ${pc(v.top_tercile_days_above_median, 0)} ended above median. No new short gamma; trend playbooks.`]]) +
+  if (v && v.rank_corr != null) put('calVer', `<p>Variance-elapsed ratio at 11:00 against the full day, ${conf(v.n_days, 60, 25, 'days')}. Rank correlation <b>${f1(v.rank_corr, 2)}</b>: but the full day contains those first 105 minutes, so much of that is built in. Against <b>11:00 to the close only</b> it is <b>${f1(v.rest_rank_corr, 2)}</b>: a useful filter, not a verdict.</p>` +
+    tbl(['VER at 11:00 (÷ your median day)', '>Mean full-day VER (÷ median)', '>Mean 11:00–close VER (÷ its median)', 'Read'], [
+      [`below ${f1(v.ver11_cut_rel[0], 2)}`, f1(v.close_rel_by_tercile[0], 2) + '×', f1((v.rest_rel_by_tercile || [])[0], 2) + '×', `Quiet: the rest of the day was below its median ${pc(v.rest_bottom_below_median, 0)} of the time. Sellers' day; fade extremes.`],
+      [`${f1(v.ver11_cut_rel[0], 2)}–${f1(v.ver11_cut_rel[1], 2)}`, f1(v.close_rel_by_tercile[1], 2) + '×', f1((v.rest_rel_by_tercile || [])[1], 2) + '×', 'Normal: no edge from the ratio alone.'],
+      [`above ${f1(v.ver11_cut_rel[1], 2)}`, f1(v.close_rel_by_tercile[2], 2) + '×', f1((v.rest_rel_by_tercile || [])[2], 2) + '×', `Realising: the rest of the day was above its median ${pc(v.rest_top_above_median, 0)} of the time. No new short gamma; trend playbooks.`]]) +
     `<p class=cap>Your median full-day VER is ${f1(v.median_close, 2)}, not 1, because VIX also prices nights and a risk premium. Read VER relative to that median.</p>`);
   const w = CAL.weekday;
   if (w) put('calWk', tbl(['Day', '>n', '>Session RV', '>15:00–close range (bps)'], Object.entries(w).map(([d, x]) => [d, x.n, f1(x.rv, 1, '%'), f1(x.close_range_bps, 1)])) +
@@ -315,7 +316,7 @@ function renderCalib() {
   if (ic && ic.calendar) {
     const xs = ic.calendar.map((_, i) => 9.25 + i * .25 + .125), ok = a => a.map(y => y == null ? 0 : y);
     put('calIvc', `<div class=fig>${plot([{ x: xs, y: ok(ic.calendar), k: 2, lab: 'ATM IV, calendar clock' }, { x: xs, y: ok(ic.trading), k: 1, lab: 'ATM IV, your trading clock' }], { zero: 1, x0: 9.25, x1: 15.5, fx: hm, yl: 'vol pts vs the day\'s average', xl: 'time (IST)', h: 200, al: 'IV clock artifact' })}</div>` +
-      `<div class=cap>Average intraday path of the front weekly's ATM IV ${conf(ic.n_days, 20, 8, 'days')}. Where the two lines separate, the move is the clock; where they move together, the market repriced. ${ic.n_days < 8 ? 'With this few days a single trending afternoon dominates the shape.' : ''}</div>`);
+      `<div class=cap>Average intraday path of the front weekly's ATM IV ${conf(ic.n_days, 20, 8, 'days')}${ic.n_expiry_days ? ` (${ic.n_expiry_days} expiry days left out: the expiring contract has no meaningful IV)` : ''}. Where the two lines separate, the move is the clock; where they move together, the market repriced. ${ic.n_days < 8 ? 'With this few days a single trending afternoon dominates the shape.' : ''}</div>`);
   }
   const s = SURF;
   if (s) {
@@ -344,10 +345,10 @@ function renderCalib() {
     ss.map(x => [x.t, f1(x.spot, 0), f1(x.atm_iv, 2), f1(x.vix, 2), f1(x.rr25, 2), f1(x.bf25, 2), f1(x.skew_slope, 2), f1(x.bkm_skew, 2), f1(x.bkm_kurt, 1), f1(x.svi_rmse, 2), x.butterfly_arb_free ? 'yes' : 'no'])));
   const sv = CAL.spotvol;
   if (sv) {
-    const rd = r => r == null ? '—' : r < 0 ? 'opposite sign to the skew slope' : r < .5 ? 'closer to sticky delta' : r < 1.5 ? 'about sticky strike' : 'local-vol-like or steeper';
+    const flat = sv.skew_slope != null && Math.abs(sv.skew_slope) < .2, rd = r => r == null ? (flat ? 'no ratio: the smile is near-symmetric' : '—') : r < 0 ? 'opposite sign to the skew slope' : r < .5 ? 'closer to sticky delta' : r < 1.5 ? 'about sticky strike' : 'local-vol-like or steeper';
     put('calSv', tbl(['Move', '>β (vol pts per 1%)', '>÷ skew slope', 'Regime', '>n (5-min steps)'], [
       ['Down moves', f1(sv.beta_down, 2), f1(sv.ratio_down, 2), rd(sv.ratio_down), sv.n_down], ['Up moves', f1(sv.beta_up, 2), f1(sv.ratio_up, 2), rd(sv.ratio_up), sv.n_up]]) +
-      `<p class=cap>β: change in the trading-clock ATM IV per +1% in the forward, regressed on 5-minute steps ${conf(sv.n_days, 20, 8, 'days')}. A negative β on down moves means IV rises as spot falls. Ratio 0 = sticky delta, 1 = sticky strike, about 2 = local vol. A ratio with an odd sign means the skew slope and the realised spot-vol move disagree; on a near-symmetric weekly smile it carries little information. Intraday β on small moves does not extrapolate to gaps, so the stress grid keeps its crash coupling.</p>`);
+      `<p class=cap>β: change in the trading-clock ATM IV per +1% in the forward, regressed on 5-minute steps ${conf(sv.n_days, 20, 8, 'days')}. A negative β on down moves means IV rises as spot falls. ${sv.n_expiry_days ? `${sv.n_expiry_days} expiry days are left out. ` : ''}Ratio 0 = sticky delta, 1 = sticky strike, about 2 = local vol, against the latest skew slope (${f1(sv.skew_slope, 2)} vol pts per 1%); it is not shown when that slope is under 0.2. A ratio with an odd sign means the skew slope and the realised spot-vol move disagree. Intraday β on small moves does not extrapolate to gaps, so the stress grid keeps its crash coupling.</p>`);
   }
   const e = CAL.events;
   if (e) put('calEv', tbl(['Measure', '>Value'], [['Front weekly total variance', f1(e.weekly_total_var * 1e4, 3) + ' ×10⁻⁴'], ['Variance units to expiry (your clock)', f1(e.units_to_expiry, 2)],
@@ -364,7 +365,7 @@ function renderCalib() {
       `<p class=cap>${conf(h.n, 500, 60, 'days')} Fitted on ${h.proxy}, which is noisy; the coefficients are loaded into the HAR tool in P9. ${h.forecast != null && h.last.iv != null ? (h.last.iv - h.forecast > h.rmse ? 'VIX exceeds the forecast by more than its error: premium is rich.' : 'VIX − forecast is inside the forecast error: no VRP signal today.') : ''}</p>` : ''));
   const bk = CAL.book_shift;
   if (bk && bk.by_h) put('calBook', tbl(['Horizon (snapshots ≈ minutes)', '>IC', '>Balanced hit %', '>n'], Object.entries(bk.by_h).map(([k, x]) => [k, f1(x.ic, 3), f1(x.balanced, 1), x.n])) +
-    `<p class=cap>The grid's book-shift read (<code>_bfZ</code>, via <code>bias_eval.py</code>) against the index ${conf(bk.n_days, 40, 15, 'days')}. Peak at ${bk.peak_h} snapshot(s)${bk.half_life_h ? `, halves by ${bk.half_life_h}` : ''}: act on it within that window or not at all.</p>`);
+    `<p class=cap>The grid's book-shift read (<code>_bfZ</code>, via <code>bias_eval.py</code>) against the index ${conf(bk.n_days, 40, 15, 'days')}. Peak at ${bk.peak_h} snapshot(s)${bk.half_life_h ? `, halves by ${bk.half_life_h}` : ''}: a small edge at best: 50% is a coin toss and nothing here covers a spread on its own.</p>`);
   const ag = CAL.aggressor;
   if (ag) put('calOi', tbl(['Reading (ATM ±5 strikes, 5-snapshot window)', '>IC with next 15-min futures move'], [['Aggressor side, weighted by |ΔOI|', f1(ag.ic_aggressor, 3)], ['Price/OI quadrant (retail reading)', f1(ag.ic_price_quadrant, 3)], ['Writers\' reading (call OI up = resistance)', f1(ag.ic_writer_reading, 3)]]) +
     `<p class=cap>${conf(ag.n_days, 40, 15, 'days')}, ${ag.n} windows (overlapping). |IC| below about 0.05 is noise at this size. A negative IC means the reading worked as a contrarian signal in this sample.</p>`);
@@ -372,10 +373,10 @@ function renderCalib() {
   if (mk) put('calMk', mk.n_matched ? tbl(['After fill', '>Mean markout (pts, + = in your favour)', '>n'], Object.entries(mk.markout_pts).map(([k, x]) => [k == '0' ? 'at fill (vs mid)' : `+${k} min`, f1(x, 2), mk.n_by_h[k]])) +
     `<p class=cap>${mk.n_matched} of ${mk.n_fills_total} fills matched to a chain snapshot; modes: ${mk.modes.join(', ')}. ${mk.modes.includes('paper') ? 'Paper fills are simulated, so they cannot show real adverse selection; run this again on live fills.' : ''}</p>` : '<p class=mu>No fills overlap the recorded chain days yet.</p>');
   const pn = CAL.pinning;
-  if (pn) put('calPin', pn.n_expiries ? tbl(['Expiry', '>Max-OI strike (prior close)', '>Distance 12:30', '>Distance 15:29', 'Pinned?'], pn.rows.map(r => [r.expiry, f1(r.max_oi_strike, 0), f1(r.dist_1230, 0), f1(r.dist_1529, 0), r.dist_1529 < r.dist_1230 ? 'closer' : 'further'])) + `<p class=cap>${conf(pn.n_expiries, 30, 10, 'expiries')}</p>` : '<p class=mu>No expiry day yet has both a prior-close OI file and minute bars.</p>');
+  if (pn) put('calPin', pn.n_expiries ? tbl(['Expiry', '>Max-OI strike', 'OI from', '>Distance 12:30', '>Distance at the close', 'Pinned?'], pn.rows.map(r => [r.expiry, f1(r.max_oi_strike, 0), r.oi_from || 'prior close', f1(r.dist_1230, 0), f1(r.dist_1529, 0), r.dist_1529 < r.dist_1230 ? 'closer' : 'further'])) + `<p class=cap>${conf(pn.n_expiries, 30, 10, 'expiries')}</p>` : '<p class=mu>No expiry day yet has both a chain recorded near 12:30 and minute bars.</p>');
   const pa = CAL.participant;
   if (pa && pa.series && pa.series.length) put('calPart', tbl(['Date', '>Client', '>Pro', '>FII', '>DII', '>FII index-futures long %'], pa.series.slice(-12).map(r => [r.date, ...['Client', 'Pro', 'FII', 'DII'].map(k => `<span class=${sc(r[k])}>${Math.round(r[k]).toLocaleString('en-IN')}</span>`), pc(r.fii_fut_long_ratio, 0)])) +
-    `<p class=cap>Net index options (long − short, calls + puts) per category: negative = net short options = short gamma. The P7 tool is pre-filled with ${pa.latest_date}. ${pa.series.length && pa.series.at(-1).fii_fut_long_ratio < .2 ? 'FII index-futures long ratio below 20%: short-covering fuel is stored.' : ''}</p>`);
+    `<p class=cap>Net index options (long − short, calls + puts) per category: negative = net short options = short gamma. The P7 tool is pre-filled with ${pa.latest_date}. ${poiAge(pa) > 5 ? `<b class=neg>That is ${poiAge(pa)} days older than this calibration: fetch newer files (dashboard Desk tab) and re-run.</b> ` : ''}${pa.series.length && pa.series.at(-1).fii_fut_long_ratio < .2 ? 'FII index-futures long ratio below 20%: short-covering fuel is stored.' : ''}</p>`);
 }
 
 /* ---------- wiring ---------- */

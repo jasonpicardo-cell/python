@@ -10,12 +10,12 @@
 <button class="thm">Theme</button><button onclick="print()">Print / PDF</button></div>
 <main>
 <h1>Nifty 50 Derivatives: the A–Z Trader's Manual</h1>
-<p class="sub">Futures, options, Greeks, volatility, India VIX, order flow (CVD, VWAP, profile), positioning (OI, PCR, participant data, gamma), 40 strategies with live payoff charts, playbooks, risk, costs, tax and process. Worked examples use Nifty ≈ 24,500, IV 13%, lot 65. Change the inputs above to re-price everything.</p>
+<p class="sub">Futures, options, Greeks, volatility, India VIX, order flow (CVD, VWAP, profile), positioning (OI, PCR, participant data, gamma), 34 strategies with live payoff charts, playbooks, risk, costs, tax and process. Worked examples use Nifty ≈ 24,500, IV 13%, lot 65. Change the inputs above to re-price everything.</p>
 
-<div class="box warn"><b>Rules that change. Verify before you rely on them.</b>Lot size (65 since the Jan 2026 revision; NSE revises lot sizes every six months), weekly expiry day (Tuesday since Sep 2025), STT rates (raised in Budget 2026: futures 0.05%, options sale 0.15% of premium, effective 1 Apr 2026), margin add-ons and position-limit rules all come from SEBI/NSE circulars and change. Your contract note and the NSE circulars page are the source of truth.</div>
+<div class="box warn"><b>Rules that change. Verify before you rely on them.</b>Lot size (65 since the Jan 2026 revision; NSE revises lot sizes every six months), weekly expiry day (Tuesday since Sep 2025), STT rates (raised in Budget 2026: futures 0.05%, options sale 0.15% of premium, effective 1 Apr 2026), session hours and the settlement method (both changed on 7 Dec 2026), margin add-ons and position-limit rules all come from SEBI/NSE circulars and change. <a href="#s2r">The dated table in §2</a> lists what is in force and where it was checked. Your contract note and the NSE circulars page are the source of truth.</div>
 
 <nav class="toc">
-<a href="#s0">0. Read this first: where money is made</a><a href="#s1">1. The underlying: Nifty 50</a><a href="#s2">2. Contracts, margins, rules</a><a href="#s3">3. Futures in depth</a><a href="#s4">4. Options and pricing</a><a href="#s5">5. The Greeks (1st and 2nd order)</a><a href="#s6">6. Volatility and India VIX</a><a href="#s7">7. Order flow: CVD, VWAP, profile, book</a><a href="#s8">8. Positioning: OI, PCR, FII data, gamma</a><a href="#s9">9. Levels and price action</a><a href="#s10">10. Strategy encyclopedia (charts)</a><a href="#s11">11. Strategy selection matrix</a><a href="#s12">12. Playbooks</a><a href="#s13">13. Adjustments and trade management</a><a href="#s14">14. Risk and position sizing</a><a href="#s15">15. Execution and costs</a><a href="#s16">16. Tax</a><a href="#s17">17. Process, journal, psychology</a><a href="#s18">18. Building and testing an edge</a><a href="#s19">19. 30 insights you won't find in books</a><a href="#s20">20. Daily routine</a><a href="#s21">21. Formulas and calculator</a><a href="#s22">22. Glossary A–Z</a>
+<a href="#s0">0. Read this first: where money is made</a><a href="#s1">1. The underlying: Nifty 50</a><a href="#s2">2. Contracts, margins, rules</a><a href="#s2r">&nbsp;&nbsp;Rules in force, with dates</a><a href="#s3">3. Futures in depth</a><a href="#s4">4. Options and pricing</a><a href="#s5">5. The Greeks (1st and 2nd order)</a><a href="#s6">6. Volatility and India VIX</a><a href="#s7">7. Order flow: CVD, VWAP, profile, book</a><a href="#s8">8. Positioning: OI, PCR, FII data, gamma</a><a href="#s9">9. Levels and price action</a><a href="#s9c">&nbsp;&nbsp;The closing session</a><a href="#s10">10. Strategy encyclopedia (charts)</a><a href="#s11">11. Strategy selection matrix</a><a href="#s12">12. Playbooks</a><a href="#s13">13. Adjustments and trade management</a><a href="#s14">14. Risk and position sizing</a><a href="#s15">15. Execution and costs</a><a href="#s16">16. Tax</a><a href="#s17">17. Process, journal, psychology</a><a href="#s18">18. Building and testing an edge</a><a href="#s19">19. 30 insights you won't find in books</a><a href="#s20">20. Daily routine</a><a href="#s21">21. Formulas and calculator</a><a href="#s22">22. Glossary A–Z</a>
 </nav>
 
 <h2 id="s0">0. Read this first: where the money actually comes from</h2>
@@ -31,13 +31,13 @@
 
 <h2 id="s1">1. The underlying: Nifty 50</h2>
 <ul>
-<li><b>Construction:</b> 50 large-cap NSE stocks, free-float market-cap weighted, base 1000 (Nov 1995). Rebalanced semi-annually (Mar/Sep), with weight caps. <b>Financials ≈ 35–38%</b>, IT ≈ 10–12%, oil &amp; gas, autos, FMCG, metals, pharma after that.</li>
-<li><b>Concentration:</b> top-10 ≈ 55–58% of the index. HDFC Bank (~11%), Reliance (~9%), ICICI Bank (~8%), Infosys (~5.6%), TCS, Bharti, ITC, L&amp;T, Kotak, Axis. <b>A 1% move in HDFC Bank ≈ 0.11% ≈ 27 Nifty points.</b> HDFC Bank, ICICI Bank and Reliance together are ~28%. On results days of these three, Nifty implied vol carries a mini-event.</li>
+<li><b>Construction:</b> 50 large-cap NSE stocks, free-float market-cap weighted, base 1000 (Nov 1995). Rebalanced semi-annually (Mar/Sep), with weight caps. <b>Financials ≈ 39%</b>, oil &amp; gas ≈ 9%, IT ≈ 8%, autos ≈ 6%, then FMCG, telecom, healthcare (30 Nov 2026).</li>
+<li><b>Concentration:</b> top-10 ≈ 55% of the index. HDFC Bank 11.1%, ICICI Bank 10.0%, Reliance 7.7%, Bharti Airtel 5.4%, L&amp;T 4.1%, SBI 4.0%, Infosys 3.5%, Axis 3.3%, Kotak 3.1%, M&amp;M 2.6% (<a href="https://www.niftyindices.com/Factsheet/Ind_Nifty50.pdf">NSE factsheet</a>, 30 Nov 2026; it is updated monthly). <b>A 1% move in HDFC Bank ≈ 0.11% ≈ 27 Nifty points.</b> HDFC Bank, ICICI Bank and Reliance together are ~29%. On results days of these three, Nifty implied vol carries a mini-event.</li>
 <li><b>Bank Nifty link:</b> HDFC Bank and ICICI Bank are ~41% of Bank Nifty, and banks are about a third of Nifty. Bank Nifty leading Nifty (or diverging from it) is information. Holding both is not diversification: correlation is typically 0.8–0.9.</li>
 <li><b>The index has no volume.</b> For order flow on "Nifty", use near-month <b>futures</b> volume and CVD, plus option volumes. The spot index is a computed number.</li>
-<li><b>Official close:</b> NSE's closing price for each stock is the <b>volume-weighted average of the last 30 minutes (15:00–15:30)</b>. The Nifty close is computed from those prices, so <b>expiry settlement is effectively a 30-minute average, not the 15:30 tick.</b> See insight #4 in §19.</li>
-<li><b>Sessions (IST):</b> pre-open call auction 09:00–09:08 (equities, and since Dec 2025 current-month futures too), continuous 09:15–15:30. <b>GIFT Nifty</b> (NSE IX, USD-denominated) trades ~21 hours and is the overnight price signal. The gap between GIFT Nifty and the prior Nifty close, adjusted for its normal premium, approximates the opening gap.</li>
-<li><b>Global hours that matter:</b> Asia open (05:30–07:00), Europe open (~12:30 in the northern winter, 13:30 in summer), US data (18:00–19:00 IST), US open (19:00/20:00 IST). Overnight risk sits in the US session.</li>
+<li><b>Official close and expiry settlement are two different numbers</b> (from 7 Dec 2026). The close of each F&amp;O stock, and so the Nifty close, comes from a <b>closing auction</b> at 15:30–15:40. Expiring index contracts settle on the index computed from each stock's <b>15:00–15:30 VWAP</b>: a 30-minute average, not the 15:30 tick and not the official close. See <a href="#s9c">the closing session</a> in §9 and insight #4 in §19.</li>
+<li><b>Sessions (IST):</b> pre-open call auction 09:00–09:08 (equities, and since Dec 2025 current-month futures too), cash market continuous 09:15–15:30, closing auction to 15:40, index F&amp;O to 15:45 (contracts expiring that day stop at 15:30). <b>GIFT Nifty</b> (NSE IX, USD-denominated) trades ~21 hours and is the overnight price signal. The gap between GIFT Nifty and the prior Nifty close, adjusted for its normal premium, approximates the opening gap.</li>
+<li><b>Global hours that matter:</b> Asia open (05:30–07:00), Europe open (13:30 in the northern winter, 12:30 in summer), US data (18:00–19:00 IST), US open (19:00 in summer, 20:00 in winter). Overnight risk sits in the US session.</li>
 </ul>
 
 <h2 id="s2">2. Contracts, margins, settlement and rules</h2>
@@ -45,12 +45,34 @@
 <tr><td>Lot size</td><td colspan="2">65 (verify; revised semi-annually based on the ₹15–20 lakh minimum contract value)</td></tr>
 <tr><td>Expiries</td><td>3 serial months: near, next, far. Expire on the last Tuesday.</td><td>Weekly every Tuesday; monthly on the last Tuesday; quarterly and half-yearly long-dated series</td></tr>
 <tr><td>Style / settlement</td><td>Cash-settled. Daily MTM against the settlement price.</td><td>European; cash-settled to intrinsic value at the final settlement price</td></tr>
-<tr><td>Final settlement price</td><td colspan="2">Nifty closing value on expiry day. If Tuesday is a holiday, expiry moves to the previous trading day.</td></tr>
+<tr><td>Final settlement price</td><td colspan="2">The index computed from its constituents' 15:00–15:30 VWAP on expiry day, <b>not</b> the official (auction) close. If Tuesday is a holiday, expiry moves to the previous trading day.</td></tr>
 <tr><td>Tick / strikes</td><td>₹0.05</td><td>50-point strikes near the money (wider far out); ₹0.05 tick</td></tr>
 <tr><td>Margin</td><td>SPAN + exposure (~10–12% of notional in calm markets)</td><td>Buyer: premium paid upfront. Writer: SPAN + exposure (ELM ~2% of notional) + extra 2% ELM on expiry day for short options expiring that day</td></tr></table></div>
 <h4>SEBI's 2024–25 retail F&amp;O measures and what they changed</h4>
 <ul><li>Minimum contract value ₹15 lakh, which is why lots went up.</li><li>One weekly expiry per exchange, on its benchmark index. NSE kept only Nifty weekly; Bank Nifty and Fin Nifty weeklies ended in Nov 2024. Weekly expiry moved to <b>Tuesday</b> in Sep 2025.</li><li>Option premium collected upfront from buyers; no intraday leverage beyond the premium.</li><li>The calendar-spread margin benefit is removed on expiry day: a short weekly against a long monthly is margined as a naked short on the expiry day.</li><li>Index position limits monitored intraday (from 2025).</li></ul>
-<div class="box"><b>Margin mechanics that save money</b>(1) A hedged position (iron fly or condor) needs a fraction of the margin of a naked straddle, because SPAN scenarios cap the loss. (2) <b>Buy the hedge leg first</b>, then sell; reversing the order blocks the full naked margin for a moment and can be rejected. (3) Collateral from pledged stocks or liquid funds counts after a haircut, but SEBI's 50:50 rule means at least half of margin must be cash or cash-equivalent. (4) A long option ITM at expiry is settled to intrinsic value. Square off before 15:30 if the intrinsic is tiny, to avoid paying the exercise STT on it.</div>
+<div class="box"><b>Margin mechanics that save money</b>(1) A hedged position (iron fly or condor) needs a fraction of the margin of a naked straddle, because SPAN scenarios cap the loss. (2) <b>Buy the hedge leg first</b>, then sell; reversing the order blocks the full naked margin for a moment and can be rejected. (3) Collateral from pledged stocks or liquid funds counts after a haircut, but SEBI's 50:50 rule means at least half of margin must be cash or cash-equivalent. (4) A long option ITM at expiry is settled to intrinsic value. Exercise STT is charged on that intrinsic value, so letting a tiny-intrinsic option expire costs next to nothing; the pre-2019 trap, STT on the full contract value, is gone. The real reason to square off is that you would rather have the traded price than the 15:00–15:30 average. An expiring contract cannot be sold after 15:30.</div>
+<h3 id="s2r">Rules in force (checked 4 Dec 2026)</h3>
+<div class="tw"><table><tr><th>Rule</th><th>In force</th><th>Since</th><th>Source</th></tr>
+<tr><td>Index F&amp;O hours</td><td>09:15–15:45. <b>Contracts expiring that day stop at 15:30.</b></td><td>7 Dec 2026</td><td><a href="https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1792079571420.pdf">SEBI circular, 15 Oct 2026</a>, para 4.2.4</td></tr>
+<tr><td>Cash market close</td><td>Continuous to 15:30; closing auction 15:30–15:40 in F&amp;O stocks; post-close session 15:50–16:00</td><td>7 Dec 2026</td><td>Same, para 4.2</td></tr>
+<tr><td>Index expiry settlement</td><td>Index value computed from each constituent's VWAP over the last 30 minutes of continuous trading (15:00–15:30). The exchange publishes the running value live.</td><td>7 Dec 2026 (first Nifty expiry: 8 Dec)</td><td>Same, para 4.9.1</td></tr>
+<tr><td>Daily futures settlement price</td><td>15:15–15:45 VWAP</td><td>7 Dec 2026</td><td><a href="https://www.kotakneo.com/news/regulations/nse-new-closing-auction-and-f-and-o-trading-rules-from-7-december/">Kotak Neo summary</a>; NSE circular not read</td></tr>
+<tr><td>Freeze quantity</td><td>Nifty 1,800 (27 lots of 65), Bank Nifty 900</td><td>2 Nov 2026</td><td><a href="https://nsearchives.nseindia.com/content/circulars/FAOP77189.pdf">NSE/FAOP/77189</a></td></tr>
+<tr><td>Lot size</td><td>Nifty 65, Bank Nifty 30, on every listed expiry</td><td>Jan 2026 series</td><td>Your broker's contract list, 4 Dec 2026</td></tr>
+<tr><td>Expiry day</td><td>Nifty weekly every Tuesday, monthly on the last Tuesday; on a holiday, the trading day before. <b>Next one: the January 2027 monthly expires Monday 25 Jan</b> (Tuesday 26 Jan is Republic Day)</td><td>Sep 2025</td><td>Same contract list</td></tr>
+<tr><td>STT</td><td>Futures 0.05% of sell value; options 0.15% of sell premium; exercised options 0.15% of intrinsic value</td><td>1 Apr 2026</td><td><a href="https://cleartax.in/s/securities-transaction-tax-stt">ClearTax</a>; exercise rate from one broker blog. Check a contract note.</td></tr>
+<tr><td>Expiry-day margin</td><td>Extra 2% ELM on short index options expiring that day; no calendar-spread benefit that day</td><td>Nov 2024 / Feb 2025</td><td>SEBI circular, 1 Oct 2024 (not re-read)</td></tr></table></div>
+<p class="mu">When a rule changes, update the row, its date and its source. A rule without a date is how this guide came to describe a closing method that had been replaced months earlier.</p>
+<h4>Regimes: cut every backtest at these dates</h4>
+<div class="tw"><table><tr><th>From</th><th>What changed</th><th>What it breaks</th></tr>
+<tr><td>20 Nov 2024</td><td>Minimum contract value ₹15 lakh; one weekly per exchange; +2% ELM on expiry day</td><td>Bank Nifty weekly history; lot-based sizing</td></tr>
+<tr><td>Feb 2025</td><td>Premium collected upfront; no calendar benefit on expiry day</td><td>Margin and return-on-margin figures</td></tr>
+<tr><td>1 Sep 2025</td><td>Nifty weekly moves from Thursday to Tuesday</td><td>Every weekday and days-to-expiry effect</td></tr>
+<tr><td>Jan 2026</td><td>Lot 75 → 65</td><td>Rupee P&amp;L and cost per lot</td></tr>
+<tr><td>1 Apr 2026</td><td>Higher STT</td><td>Futures scalping most of all</td></tr>
+<tr><td>3 Aug 2026</td><td>First closing auction: F&amp;O stocks stop at 15:15, auction to 15:35, F&amp;O to 15:40, <b>expiries settle on the auction close</b></td><td>The last 25 minutes of expiry days; index bars freeze at about 15:15</td></tr>
+<tr><td><b>7 Dec 2026</b></td><td>Cash back to 15:30, auction 15:30–15:40, F&amp;O to 15:45, <b>expiries settle on the 15:00–15:30 VWAP</b></td><td>Anything measured after 15:00 from 3 Aug to 4 Dec</td></tr></table></div>
+
 
 <h2 id="s3">3. Futures in depth</h2>
 <h3>Fair value and basis</h3>
@@ -117,7 +139,7 @@
 <h3>Term structure</h3>
 <p>Normally <b>upward sloping (contango)</b>: weekly IV is below monthly. <b>Inverted (backwardation)</b>, with weekly above monthly, means stress now or an event inside the week. An inversion that resolves (front IV falling back below back IV) is a classic "all-clear" signal for sellers. Calendars profit when the front falls relative to the back.</p>
 <h3>Skew: the shape of fear</h3>
-<div class="fig"><div data-c="smile"></div><div class="cap">Nifty has a <b>put skew (smirk)</b>: OTM puts trade at higher IV than equidistant calls, because the index crashes down and grinds up. In a sell-off the whole curve lifts and steepens. "Spot down, vol up" is the normal correlation.</div></div>
+<div class="fig"><div data-c="smile"></div><div class="cap">Nifty has a <b>put skew (smirk)</b>: OTM puts trade at higher IV than equidistant calls, because the index crashes down and grinds up. In a sell-off the whole curve lifts and steepens. "Spot down, vol up" is the normal correlation. The charts in this manual use a fixed put skew. <b>Short weeklies are often flatter</b>: your recorded surfaces are at times near-symmetric or call-skewed, so read the live smile (Pro volume, P15) before paying or collecting for skew.</div></div>
 <ul><li><b>Sticky strike vs sticky delta:</b> in a grind-up market, IV per strike tends to stay put (sticky strike), so ATM IV falls as spot rises into lower-IV strikes. Calls gain less than delta implies, and long calls in a slow rally disappoint.</li>
 <li><b>Risk reversal (25Δ put IV − 25Δ call IV)</b> is the market's fear gauge. A widening RR with spot flat means someone is buying protection, often a warning before the price shows it.</li>
 <li>Selling OTM puts collects the skew premium, but you are selling the exact insurance the market fears most. Size accordingly.</li></ul>
@@ -128,7 +150,7 @@
 <h3>India VIX</h3>
 <p>Computed by NSE from the order book (best bid/ask) of near- and next-month Nifty options using the CBOE VIX methodology. It is the market's <b>30-day expected annualised volatility</b>. It is <b>not</b> a directional indicator, although it is inversely correlated with Nifty because crashes come with vol spikes.</p>
 <div class="tw"><table data-vix></table></div>
-<p class="mu">*Approximate straddle from 0.8·S·σ·√T at the chart's spot. Daily 1σ ≈ VIX/16 in % (√252 ≈ 15.9). Roughly 68% of days close inside ±1σ, but Nifty's fat tails produce more 3σ days than the normal distribution predicts.</p>
+<p class="mu">*Approximate straddle from 0.8·S·σ·√T at the chart's spot. Daily 1σ ≈ VIX/16 in % (√252 ≈ 15.9). A normal distribution puts 68% of days inside ±1σ. On Nifty since 2015 it is <b>about 79%</b>, because VIX usually sits above the volatility that follows. The days outside are larger than the normal distribution predicts.</p>
 <div class="tw"><table><tr><th>VIX regime</th><th>Typical behaviour</th><th>Bias</th></tr>
 <tr><td>&lt; 11</td><td>Complacent, tight ranges, cheap options</td><td>Buy cheap premium: calendars, debit spreads. Naked short premium pays little for its gap risk.</td></tr>
 <tr><td>11–15</td><td>Normal</td><td>Balanced. Use the realised-vs-implied test daily.</td></tr>
@@ -159,11 +181,11 @@
 <li><b>Day types</b>: <i>Trend</i> (one-directional, closes at the extreme, IB small relative to the day), <i>Normal variation</i> (one IB extension), <i>Neutral</i> (both sides extended, closes mid), <i>Double distribution</i> (two value areas joined by a single-print LVN), <i>Non-trend</i> (tight, before events).</li>
 <li><b>Opening types</b>: Open-Drive (strongest, do not fade), Open-Test-Drive, Open-Rejection-Reverse, Open-Auction (rotational, fade the edges).</li></ul>
 <h3>Order book</h3>
-<p>Total bid quantity (TBQ) against total offer quantity (TSQ) is easy to spoof and, as a <i>level</i>, tends to be contrarian or useless. The <b>change</b> in book balance is informative. Your dashboard's z-scored 2-minute change in ln(bid/offer) tested predictive while the level tested anti-predictive. Read the book as a <b>flow</b>, never as a snapshot. Large resting orders that are pulled as price approaches are spoof tells; orders that keep refilling are icebergs (real absorption).</p>
+<p>Total bid quantity (TBQ) against total offer quantity (TSQ) is easy to spoof and, as a <i>level</i>, tends to be contrarian or useless. The <b>change</b> in book balance does better, but not by much. On 16 recorded days your dashboard's z-scored 2-minute change in ln(bid/offer) called the index direction 52.3% of the time one snapshot (about a minute) ahead, 51.7% at two and 50% from three on. That does not cover a spread: use it to time an entry you already want, not as a reason to trade. Read the book as a <b>flow</b>, never as a snapshot. Large resting orders that are pulled as price approaches are spoof tells; orders that keep refilling are icebergs (real absorption).</p>
 
 <h2 id="s8">8. Positioning: option chain, OI, PCR, max pain, FII data, gamma</h2>
 <h3>Reading the option chain</h3>
-<ul><li><b>Highest call OI strike</b> marks resistance where writers defend; <b>highest put OI strike</b> marks support. In India most OI is <i>written</i> by stronger hands (prop and FPI desks), while retail buys.</li>
+<ul><li><b>Highest call OI strike</b> marks resistance where writers defend; <b>highest put OI strike</b> marks support. Do not assume the writers are the strong hands: in NSE's participant data <b>clients are the net option writers</b> and FIIs the net buyers (below).</li>
 <li><b>Change in OI matters more than the OI level.</b> Fresh put writing at higher strikes as price rises means support is shifting up (bullish). Call writing moving down means the ceiling is dropping (bearish). Call OI unwinding at the resistance strike while price approaches it means writers are fleeing, which is a breakout tell.</li>
 <li><b>Straddle/strangle concentration:</b> heavy combined CE+PE OI at one strike close to expiry makes that strike a <b>magnet</b> (pin candidate).</li>
 <li><b>Premium behaviour:</b> if a call's premium stays bid while spot falls, someone is buying it (the delta is not explaining the price). That is often an early tell.</li></ul>
@@ -175,12 +197,12 @@
 <div class="tw"><table><tr><th>Metric</th><th>Compute</th><th>Read</th></tr>
 <tr><td>FII index-futures long ratio</td><td>FII long / (long + short) index futures</td><td>Below ~20% means FIIs are extremely short (short-covering fuel; contrarian bullish). Above ~70% means heavily long (complacent). Track the direction over 5 days.</td></tr>
 <tr><td>FII index options net</td><td>Long calls − short calls, long puts − short puts</td><td>Net long puts plus short calls is a protective or bearish stance. Watch big day-on-day shifts.</td></tr>
-<tr><td>Client (retail) positioning</td><td>Same split for Clients</td><td>Often the contrarian side at extremes</td></tr>
-<tr><td>Pro (prop) positioning</td><td>Net short options most days</td><td>They are the premium sellers; their exits from shorts precede vol expansions</td></tr>
+<tr><td>Client positioning (retail, HNIs, corporates)</td><td>Same split for Clients</td><td><b>Net short</b> index options in all 42 sessions from 5 Oct to 4 Dec 2026 (by 80,000 to 663,000 contracts)</td></tr>
+<tr><td>Pro (prop) positioning</td><td>Same split for Pro</td><td>Net <b>long</b> in 35 of the same 42 sessions; FIIs were net long in all 42. A swing of Pro to net short is the unusual state.</td></tr>
 <tr><td>FII/DII cash (provisional, ~18:00)</td><td>Net buy/sell ₹ crore</td><td>Persistent FII selling with DII absorbing means a range with downside skew. Single days are noise.</td></tr></table></div>
 <h3>Gamma exposure (GEX) and the gamma flip</h3>
 <div class="fig"><div data-c="gex"></div><div class="cap">Illustrative net gamma of the hedging community by strike. Where hedgers are <b>long gamma</b> (green) they sell rallies and buy dips, which suppresses volatility and pins price. Where they are <b>short gamma</b> (red) they buy rallies and sell dips, which amplifies moves. The strike where net gamma changes sign is the <b>gamma flip</b>: above it markets mean-revert, below it they trend and gap.</div></div>
-<p>India-specific: retail are net option <i>buyers</i>, so the writing community (prop and FPI) is net <b>short gamma</b> in aggregate. When spot runs into a strike with huge short OI, writers who delta-hedge must chase, which is the short-covering-style acceleration through OI walls on expiry afternoons. When spot sits between two heavy strikes with falling IV, hedge flows pin it. Treat any GEX model as a <i>regime</i> indicator (trend vs. revert), not a level oracle. Your dashboard's tests found it informative as context but not better than book shift as a direction call.</p>
+<p>India-specific: by contracts, <b>clients are net short options, so they are short gamma</b>; FIIs, and on most days props, are long it (participant table above; the file pools all index options and expiries, so it gives the sign, not the size). Many clients do not delta-hedge, so US-style gamma-flip logic is weaker here. When spot runs into a strike with huge short OI, it is mostly their stops and covering, not hedging, that accelerate the move through the wall. When spot sits between two heavy strikes with falling IV, hedge flows pin it. Treat any GEX model as a <i>regime</i> indicator (trend vs. revert), not a level oracle. Your dashboard's tests found it informative as context but not better than book shift as a direction call.</p>
 
 <h2 id="s9">9. Levels, price action and time of day</h2>
 <h3>Level hierarchy (strongest first)</h3>
@@ -193,9 +215,30 @@
 <tr><td>09:30–10:15</td><td>Initial balance forms; opening type becomes clear</td><td>ORB and opening-drive entries; decide the day type</td></tr>
 <tr><td>10:15–11:30</td><td>Trend continuation or IB failure</td><td>Best risk:reward pullback entries</td></tr>
 <tr><td>11:30–13:00</td><td>Lunch lull, low volume, false breaks</td><td>Premium sellers' window; avoid new breakouts</td></tr>
-<tr><td>12:30/13:30–14:30</td><td>Europe opens; fresh flows</td><td>Second trend leg or reversal of the morning</td></tr>
+<tr><td>12:30 (summer) / 13:30 (winter)–14:30</td><td>Europe opens; fresh flows</td><td>Second trend leg or reversal of the morning</td></tr>
 <tr><td>14:30–15:00</td><td>Positioning and expiry hedging</td><td>Expiry: gamma at its peak, so pins and breaks happen here</td></tr>
-<tr><td>15:00–15:30</td><td>Closing-price window (30-minute VWAP)</td><td>Square-offs; settlement is being averaged in</td></tr></table></div>
+<tr><td>15:00–15:30</td><td>Settlement window (30-minute VWAP) on expiry days; square-offs on all days</td><td>Expiring legs: be out by 15:00 or trade the average</td></tr>
+<tr><td>15:30–15:45</td><td>Closing auction in stocks; non-expiring F&amp;O still trades</td><td>Finish hedges only</td></tr></table></div>
+<h3 id="s9c">The closing session (from 7 Dec 2026)</h3>
+<div class="tw"><table><tr><th>IST</th><th>Cash stocks and the index</th><th>Contracts expiring today</th><th>All other index F&amp;O</th></tr>
+<tr><td>15:00–15:30</td><td>Continuous. The settlement VWAP builds up.</td><td>Trade toward the running average, not the live index</td><td>Normal</td></tr>
+<tr><td>15:30</td><td>Continuous trading ends</td><td><b>Stop trading. The settlement value is fixed.</b></td><td>Continue</td></tr>
+<tr><td>15:30–15:40</td><td>Closing auction (order entry ends at a random moment in 15:38–15:40). It sets the official close.</td><td>—</td><td>Trade with no continuous cash index behind them</td></tr>
+<tr><td>15:45</td><td>Closed (post-close session 15:50–16:00)</td><td>—</td><td>Stop trading</td></tr></table></div>
+<p><b>Two different numbers.</b> Expiry settles on the 15:00–15:30 VWAP value. The official Nifty close comes from the auction afterwards. They can differ, so never settle a backtest or a live position on the chart's closing price.</p>
+<h4>Where will it settle?</h4>
+<p class="m">expected settlement ≈ (average so far × minutes elapsed + index now × minutes left) / 30</p>
+<p>Example at 15:20: the running average is 24,520 and the index is 24,560. Expected settlement ≈ (24,520 × 20 + 24,560 × 10)/30 = <b>24,533</b>. A 24,550 call looks 10 points in the money on the chart but is about 17 points out of the money on the average. To finish in the money, the index must average above <b>24,610</b> for the last 10 minutes. (The real weights are each stock's volume, not minutes; use the exchange's live indicative value when you have it.)</p>
+<h4>What to do with each leg</h4>
+<ul>
+<li><b>Short expiring options:</b> be flat by 15:00. If you stay, you are trading the average. Delta per point of index shrinks to minutes left / 30, so a hedge sized at 15:00 is about twice too large by 15:15.</li>
+<li><b>Futures or next-week options hedging an expiring leg:</b> reduce the hedge in steps through 15:00–15:30. At 15:30 the expiring leg has no delta left, and any hedge still open is a naked position until 15:45.</li>
+<li><b>Calendars and diagonals:</b> the near leg disappears at 15:30 and the far leg trades on alone. Decide before 15:00 whether you want that position, and check its margin.</li>
+<li><b>Long "hero" options after 15:00:</b> price them against the average needed, as above, not against the live index.</li>
+<li><b>15:30–15:45 in non-expiring contracts:</b> expect thinner books and wider spreads until you have measured them. Use it to finish a hedge, not to start a trade.</li>
+<li><b>Your engine</b> squares off at 15:15 whatever the exchange hours, and Zerodha squares off F&amp;O intraday (MIS) positions <b>from 15:26</b> (<a href="https://zerodha.com/z-connect/general/changes-to-closing-auction-session-cas">2 Dec 2026 notice</a>), charging <a href="https://support.zerodha.com/category/trading-and-markets/trading-faqs/market-sessions/articles/intraday-auto-square-off-timings">₹50 + GST per order</a>. No new MIS orders after that, so 15:26–15:45 is only for positions carried as NRML.</li></ul>
+<p class="mu">No session has been recorded under these rules yet. Everything measured in the Pro volume's P15 comes from the old auction window, so re-check the last-30-minute numbers after about 20 sessions and four expiries.</p>
+
 <h3>Day-type call by 10:15</h3>
 <p><b>Likely trend day</b>: open outside the prior value area, open-drive, IB extension within the first hour, futures CVD aligned, price on one side of a sloping VWAP, narrow CPR, and VIX rising if down or falling if up. → Trade with the trend, buy options or futures on pullbacks, and <b>do not sell premium against it</b>. <b>Likely balance day</b>: open inside the prior value area, overlapping bars, flat VWAP, wide CPR, CVD oscillating. → Fade the VWAP 2σ bands, sell premium, take quick targets.</p>
 <h3>Indicators: what each is for</h3>
@@ -214,7 +257,7 @@
 <div class="st"><h4>Long call</h4><div class="meta"><span class="tag">Δ+ Γ+ Θ− V+</span>Strong, fast up-move expected; IV low</div><div class="fig" data-l="c0:1"></div><ul><li>Use slightly ITM (0.6Δ) for intraday direction: less theta per unit of delta, tighter spread.</li><li>Exit on time: if the move has not come by mid-session, theta and IV drift kill it.</li></ul></div>
 <div class="st"><h4>Bull call spread (debit)</h4><div class="meta"><span class="tag">Δ+ Θ≈0 V≈0</span>Moderate rise to a target</div><div class="fig" data-l="c0:1 c300:-1"></div><ul><li>Put the short strike at your target or resistance (call OI wall). Vega and theta largely cancel.</li><li>Best when IV is high but you are still bullish; buy-side cost is roughly halved.</li></ul></div>
 <div class="st"><h4>Bull put spread (credit)</h4><div class="meta"><span class="tag">Δ+ Θ+ V−</span>Not falling below support; IV high</div><div class="fig" data-l="p0:-1 p-300:1"></div><ul><li>Short strike at or below the put OI wall or VWAP −1σ. Profits from time and IV crush even if flat.</li><li>Close at 50–70% of max profit; the last part carries all the gamma risk.</li></ul></div>
-<div class="st"><h4>Call ratio backspread (1×2)</h4><div class="meta"><span class="tag">Δ+ Γ+ V+</span>Explosive upside; limited loss if wrong</div><div class="fig" data-l="c0:-1 c200:2"></div><ul><li>Worst case is spot finishing <i>at</i> the long strike. Enter for a small credit to profit even on a fall.</li><li>Ideal before events when you lean bullish but fear being wrong.</li></ul></div>
+<div class="st"><h4>Call ratio backspread (1×2)</h4><div class="meta"><span class="tag">Δ+ Γ+ V+</span>Explosive upside; limited loss if wrong</div><div class="fig" data-l="c0:-1 c200:2"></div><ul><li>Worst case is spot finishing <i>at</i> the long strike. If you can enter for a credit (strikes close together, or a long strike further out) you also profit on a fall; the version charted here costs a small debit.</li><li>Ideal before events when you lean bullish but fear being wrong.</li></ul></div>
 <div class="st"><h4>Risk reversal (bullish)</h4><div class="meta"><span class="tag">Δ+ V≈0</span>Strong bullish view, wants cheap upside</div><div class="fig" data-l="c300:1 p-300:-1"></div><ul><li>Sells the expensive skew (puts) to fund calls, which is efficient after sell-offs when put IV is elevated.</li><li>Downside is naked: put a stop on spot below support.</li></ul></div>
 <div class="st"><h4>Synthetic long</h4><div class="meta"><span class="tag">Δ≈+1</span>Futures equivalent</div><div class="fig" data-l="c0:1 p0:-1"></div><ul><li>Equal to long futures via parity. Use it when futures margin or basis is unattractive.</li></ul></div>
 <div class="st"><h4>Long futures + protective put</h4><div class="meta"><span class="tag">Δ+ Γ+</span>Trend position with a hard floor</div><div class="fig" data-l="f:1 p-200:1"></div><ul><li>Behaves like a call (synthetic call) but you pick the floor and can roll the put alone.</li></ul></div>
@@ -227,7 +270,7 @@
 <div class="st"><h4>Long put</h4><div class="meta"><span class="tag">Δ− Γ+ V+</span>Fast fall expected</div><div class="fig" data-l="p0:1"></div><ul><li>Falls come with rising IV, so puts get a vega tailwind that calls do not get in rallies. Buying puts is structurally better than buying calls for the same move.</li></ul></div>
 <div class="st"><h4>Bear put spread (debit)</h4><div class="meta"><span class="tag">Δ− Θ≈0</span>Moderate fall to support</div><div class="fig" data-l="p0:1 p-300:-1"></div><ul><li>Short strike at the put OI wall or PDL. Skew makes the short put rich, which improves the price.</li></ul></div>
 <div class="st"><h4>Bear call spread (credit)</h4><div class="meta"><span class="tag">Δ− Θ+ V−</span>Not rising above resistance</div><div class="fig" data-l="c0:-1 c300:1"></div><ul><li>Short strike at the call OI wall. Grind-ups are slow (sticky strike), which favours call-credit sellers.</li></ul></div>
-<div class="st"><h4>Put ratio backspread (1×2)</h4><div class="meta"><span class="tag">Δ− Γ+ V+</span>Crash hedge that pays a small credit</div><div class="fig" data-l="p0:-1 p-200:2"></div><ul><li>Benefits from IV expansion in a crash. Valley of loss at the long strike.</li></ul></div>
+<div class="st"><h4>Put ratio backspread (1×2)</h4><div class="meta"><span class="tag">Δ− Γ+ V+</span>Crash hedge for a small debit, at times a credit</div><div class="fig" data-l="p0:-1 p-200:2"></div><ul><li>Benefits from IV expansion in a crash. Valley of loss at the long strike.</li></ul></div>
 <div class="st"><h4>Risk reversal (bearish)</h4><div class="meta"><span class="tag">Δ− V±</span>Strong bearish view</div><div class="fig" data-l="p-300:1 c300:-1"></div><ul><li>Expensive in calm markets because you buy the skew. Better after a rally when call IV is bid.</li></ul></div>
 <div class="st"><h4>Put diagonal</h4><div class="meta"><span class="tag">Δ− Θ+</span>Slow drift down</div><div class="fig" data-l="p300:1@35 p-200:-1@7"></div><ul><li>Long ITM monthly put, sell weekly OTM puts. The roll income lowers the cost basis.</li></ul></div>
 </div>
@@ -235,7 +278,7 @@
 <h3>Neutral / range-bound (short volatility)</h3><div class="sg">
 <div class="st"><h4>Short straddle</h4><div class="meta"><span class="tag">Δ0 Γ−− Θ++ V−</span>Pin / range; IV above expected RV</div><div class="fig" data-l="c0:-1 p0:-1"></div><ul><li>Maximum theta, maximum gamma risk. Unlimited loss both ways, so <b>never run it without wings on expiry day</b>.</li><li>Stops: combined premium +25–40%, or spot leaving the straddle break-even zone.</li></ul></div>
 <div class="st"><h4>Short strangle</h4><div class="meta"><span class="tag">Δ0 Γ− Θ+ V−</span>Wide range expected</div><div class="fig" data-l="c400:-1 p-400:-1"></div><ul><li>Shorts near 0.15–0.20Δ. Touch probability is about 2× delta per side, so plan adjustments up front.</li><li>Vomma risk: the wings explode in IV spikes.</li></ul></div>
-<div class="st"><h4>Iron condor</h4><div class="meta"><span class="tag">Δ0 Γ− Θ+ V−</span>Range with defined risk</div><div class="fig" data-l="c400:-1 c600:1 p-400:-1 p-600:1"></div><ul><li>Margin is a fraction of a strangle's. Credit ≈ ⅓ of wing width is a fair target.</li><li>Monthly (30–45 DTE): take profit at 50%, exit by 21 DTE.</li></ul></div>
+<div class="st"><h4>Iron condor</h4><div class="meta"><span class="tag">Δ0 Γ− Θ+ V−</span>Range with defined risk</div><div class="fig" data-l="c400:-1 c600:1 p-400:-1 p-600:1"></div><ul><li>Margin is a fraction of a strangle's. Credit ≈ ⅓ of wing width is a fair target at 30–45 DTE; the 7-day version charted collects about a quarter.</li><li>Monthly (30–45 DTE): take profit at 50%, exit by 21 DTE.</li></ul></div>
 <div class="st"><h4>Iron fly</h4><div class="meta"><span class="tag">Δ0 Γ−− Θ++ V−</span>Strong pin expected</div><div class="fig" data-l="c0:-1 p0:-1 c400:1 p-400:1"></div><ul><li>Hedged straddle. The standard expiry-day structure: margin-efficient, with a capped worst case.</li><li>Centre it on the heaviest-OI strike when price is rotating around it after 13:00.</li></ul></div>
 <div class="st"><h4>Long call butterfly</h4><div class="meta"><span class="tag">Δ0 Γ− Θ+</span>Cheap pin bet at a target</div><div class="fig" data-l="c-200:1 c0:-2 c200:1"></div><ul><li>Debit-limited. Best risk:reward on expiry day when it is centred on a magnet strike.</li></ul></div>
 <div class="st"><h4>Broken-wing put butterfly</h4><div class="meta"><span class="tag">Δ+ Θ+</span>Neutral-bullish, no upside risk</div><div class="fig" data-l="p-200:1 p-300:-2 p-500:1"></div><ul><li>Entered for a credit, so nothing is lost if the market rallies. Risk sits below the shorts.</li></ul></div>
@@ -279,7 +322,7 @@
 <h3>P1 — Expiry-day premium harvest (Tuesday)</h3>
 <ul><li><b>Filter:</b> VIX not spiking (under +8% on the day), gap under 0.7%, no event that day, the first 30 minutes inside the prior day's range.</li>
 <li><b>Entry 09:30–10:00:</b> iron fly on the ATM/heaviest-OI strike with wings at about 1.2× the straddle price, or a 0.15Δ iron condor. <b>Buy the wings first.</b></li>
-<li><b>Exit:</b> stop when combined premium is up 30%, or spot moves outside the straddle break-evens. Target 40–60% of credit. Always flat by 15:00–15:15; the closing-window averaging means there is little left to earn.</li>
+<li><b>Exit:</b> stop when combined premium is up 30%, or spot moves outside the straddle break-evens. Target 40–60% of credit. Always flat by 15:00: after that the settlement is being averaged in and there is little left to earn.</li>
 <li><b>Sizing:</b> max loss (wing width − credit) × lots ≤ 1% of capital. Expiry-day ELM increases margin.</li>
 <li><b>Re-entry:</b> once, after a stop, only if the price re-enters balance (back inside VWAP ±1σ for 15 minutes).</li></ul>
 <h3>P2 — Expiry afternoon gamma break</h3>
@@ -337,12 +380,17 @@
 <tr><td>23 Mar 2020 (COVID)</td><td>≈ −13% in a day; VIX near 84 that week</td><td>Naked shorts are unbounded. Margin calls arrive at the worst moment.</td></tr>
 <tr><td>4 Jun 2024 (election results)</td><td>≈ −6% close, −8% intraday</td><td>Scheduled binary events need defined risk or no position</td></tr>
 <tr><td>1 Feb 2021 (Budget)</td><td>≈ +4.7%</td><td>Upside shocks hurt call writers too</td></tr>
-<tr><td>Aug 2024 (yen carry unwind) / Apr 2025 (tariff shock)</td><td>−2.5% to −3%+ gap days</td><td>Global overnight gaps skip your stops</td></tr></table></div>
-<p><b>Overnight rule:</b> carry no naked short options overnight that a 3% gap would turn into a loss above 3% of capital. Gaps happen before your stop can act.</p>
+<tr><td>7 Apr 2025 (tariff shock)</td><td>Opened <b>−5.0%</b>, closed −3.2%</td><td>Global overnight gaps skip your stops</td></tr>
+<tr><td>5 Aug 2024 (yen carry unwind)</td><td>≈ −2.7% close</td><td>A Monday gap after a Friday "theta" sale</td></tr></table></div>
+<h4>How often Nifty gaps (2,878 opens, Jan 2015 – 3 Dec 2026)</h4>
+<div class="tw"><table><tr><th>Open vs previous close</th><th>Gap down</th><th>Gap up</th></tr>
+<tr><td>1% or more</td><td>89</td><td>105</td></tr><tr><td>2% or more</td><td>30</td><td>18</td></tr><tr><td>3% or more</td><td>12</td><td>8</td></tr><tr><td>5% or more</td><td>4</td><td>0</td></tr></table></div>
+<p class="mu">Worst opens: −9.1% (23 Mar 2020), −5.6% (9 Nov 2016), −5.03% (13 Mar 2020), −5.00% (7 Apr 2025). Largest gap up: +4.9% (3 Feb 2026). The median gap is 0.28%, and 1 open in 100 is beyond ±2.5%. Source: your <code>archive/</code>.</p>
+<p><b>Overnight rule:</b> carry no naked short options overnight that a 3% gap would turn into a loss above 3% of capital, <b>or a 5% gap into a loss above 6%</b>. A 3% gap, up or down, has come about 1.7 times a year, so it is a normal bad day and not the tail. Gaps happen before your stop can act.</p>
 
 <h2 id="s15">15. Execution and costs</h2>
 <h3>Execution rules</h3>
-<ul><li>Limit orders always; marketable limits (a few ticks through) for urgency. Avoid market orders in the first 2 minutes and on OTM strikes with thin books.</li><li>Trade liquid strikes: ATM ±10 strikes on the weekly. Check the bid–ask spread as a % of premium (aim under 0.5%).</li><li>Large orders: respect the exchange <b>freeze quantity</b> (orders above it are rejected; slice them, or use your broker's iceberg orders).</li><li>Multi-leg: basket orders or buy-first sequencing. Record slippage (fill vs. mid at signal) and review it weekly. It is often the largest hidden cost.</li><li>API/algo trading by retail falls under SEBI's 2025 framework (broker-registered algos, static IP and order-rate thresholds). Confirm your status with your broker.</li></ul>
+<ul><li>Limit orders always; marketable limits (a few ticks through) for urgency. Avoid market orders in the first 2 minutes and on OTM strikes with thin books.</li><li>Trade liquid strikes: ATM ±10 strikes on the weekly. Check the bid–ask spread as a % of premium (aim under 0.5%).</li><li>Large orders: respect the exchange <b>freeze quantity</b> (Nifty 1,800 = 27 lots; orders above it are rejected; slice them, or use your broker's iceberg orders).</li><li>Multi-leg: basket orders or buy-first sequencing. Record slippage (fill vs. mid at signal) and review it weekly. It is often the largest hidden cost.</li><li>API/algo trading by retail falls under SEBI's 2025 framework (broker-registered algos, static IP and order-rate thresholds). Confirm your status with your broker.</li></ul>
 <h3>Cost of a round trip (1 lot, ₹20/order brokerage)</h3>
 <div class="tw"><table><tr><th>Charge</th><th>Option (premium 150, 65 qty)</th><th>Futures (24,500, 65 qty)</th></tr>
 <tr><td>Brokerage (both sides)</td><td>₹40</td><td>₹40</td></tr>
@@ -354,7 +402,7 @@
 <p class="mu">Add the spread: about 0.5–1 pt on ATM weeklies, 0.5–2 pts on futures. A scalper targeting 5 pts on options gives up about 30–40% to friction. Rates as of the Budget 2026 changes; check your contract note.</p>
 
 <h2 id="s16">16. Tax (India), in outline</h2>
-<ul><li>F&amp;O profit is <b>non-speculative business income</b>, taxed at your slab rate. File <b>ITR-3</b>.</li><li><b>Turnover</b> for audit purposes = the sum of absolute profits and losses of each trade (ICAI guidance), not the contract value. A tax audit is required when turnover exceeds the threshold (₹10 crore when cash transactions are ≤5%), or when you declare a profit below 6% of turnover with income above the basic exemption (and opted out of presumptive taxation earlier).</li><li>Losses can be set off against other non-salary income in the year, and carried forward for <b>8 years</b> against business income if you file on time.</li><li>Deductible: brokerage and charges (<b>not STT</b>), data and software subscriptions, internet, hardware depreciation, advisory fees, a proportionate office cost.</li><li>Pay advance tax quarterly (15 Jun/Sep/Dec/Mar). Keep a P&amp;L statement and ledger from the broker. <span class="mu">Consult a CA; rules change annually.</span></li></ul>
+<ul><li>F&amp;O profit is <b>non-speculative business income</b>, taxed at your slab rate. File <b>ITR-3</b>.</li><li><b>Turnover</b> for audit purposes = the sum of absolute profits and losses of each trade (ICAI guidance), not the contract value. A tax audit is required when turnover exceeds the threshold (₹10 crore when cash transactions are ≤5%), or when you declare a profit below 6% of turnover with income above the basic exemption (and opted out of presumptive taxation earlier).</li><li>Losses can be set off against other non-salary income in the year, and carried forward for <b>8 years</b> against business income if you file on time.</li><li>Deductible: brokerage and charges, <b>including STT</b> (deductible when F&amp;O is business income, which it normally is; it is not when computing capital gains), data and software subscriptions, internet, hardware depreciation, advisory fees, a proportionate office cost.</li><li>Pay advance tax quarterly (15 Jun/Sep/Dec/Mar). Keep a P&amp;L statement and ledger from the broker. <span class="mu">Consult a CA; rules change annually.</span></li></ul>
 
 <h2 id="s17">17. Process, journal and psychology</h2>
 <h3>Metrics to compute monthly</h3>
@@ -379,7 +427,7 @@
 <h2 id="s18">18. Building and validating an edge</h2>
 <ol><li><b>Hypothesis</b> with a mechanism ("writers hedge into OI walls on expiry afternoons, so breaks extend"), not a pattern alone.</li>
 <li><b>Data:</b> tick or 1-minute futures and option chain snapshots, including bid/ask. Your <code>book_ticks/</code> recorder and <code>replay/*.jsonl</code> are exactly that.</li>
-<li><b>Backtest honestly:</b> fills at bid/ask, not LTP; costs from §15; no look-ahead (decide on bar close, fill on the next bar); account for the regime shifts (weekly expiry was Thursday until Aug 2025; lot sizes changed; Bank Nifty weeklies ended Nov 2024).</li>
+<li><b>Backtest honestly:</b> fills at bid/ask, not LTP; costs from §15; no look-ahead (decide on bar close, fill on the next bar); split at the regime dates in §2 (expiry day, lots, STT, closing auction).</li>
 <li><b>Robustness:</b> parameter plateaus rather than peaks; walk-forward (fit on 6 months, test on the next 2, roll); Monte Carlo reshuffle of the trade order for drawdown distributions; out-of-sample holdout untouched until the end.</li>
 <li><b>Multiple-testing discount:</b> testing 20 variants will produce one "significant" result by luck. Require t-stat &gt; 3 or a deflated Sharpe.</li>
 <li><b>Paper → small live → scale:</b> 1 lot until 50 live trades match the backtest's expectancy within its confidence band.</li></ol>
@@ -389,17 +437,17 @@
 <li><b>The straddle is the market's forecast.</b> ATM straddle ≈ 0.8·S·σ·√T. Compare it with the realised daily range every day; that one comparison tells you whether to be a buyer or seller.</li>
 <li><b>Time value halves when DTE quarters</b> (√T). A 28-DTE straddle is still half-priced at 7 DTE, so weekly sellers earn the steepest part of the curve.</li>
 <li><b>Daily break-even for long gamma = S·IV/√252 ≈ VIX/16 %.</b> If Nifty is not moving that much, buyers are paying rent for nothing.</li>
-<li><b>Expiry settles on a 30-minute average.</b> After 15:00, every minute locks in about 1/30 of the settlement. Expiring options trade toward the <i>expected average</i>, not the live index, so gamma effectively decays through the closing window and late "hero" moves pay less than they appear to.</li>
+<li><b>Expiry settles on a 30-minute average.</b> (True again from 8 Dec 2026; from 3 Aug to 4 Dec 2026 expiries settled on the closing auction.) After 15:00, every minute locks in about 1/30 of the settlement. Expiring options trade toward the <i>expected average</i>, not the live index, so gamma effectively decays through the closing window and late "hero" moves pay less than they appear to.</li>
 <li><b>Probability of touch ≈ 2 × delta.</b> Your "80% win-rate" 0.20Δ short gets tested 40% of the time. Your adjustment plan matters more than your entry.</li>
 <li><b>Weekend theta is priced in on Friday.</b> Market makers mark IV down into Friday's close, so the "free weekend decay" is mostly gone before you sell. Monday's open re-marks it.</li>
 <li><b>Puts are structurally better long-directional vehicles than calls.</b> Falls bring IV expansion (vega tailwind); rallies bring IV compression (sticky strike).</li>
 <li><b>Weekly shorts are gamma trades; monthly shorts are vega trades.</b> Hedge the right risk: futures for gamma, long back-month options for vega.</li>
-<li><b>Intraday direction is cheaper through ITM options than futures after the 2026 STT changes.</b> STT per unit of delta on a 0.65Δ option is about 0.15% × premium / 0.65 against 0.05% × the full index value for futures, often 5–10× less, though the option spread is wider. Compute both for your size.</li>
+<li><b>Intraday direction is cheaper through ITM options than futures after the 2026 STT changes.</b> STT per unit of delta on a 0.65Δ option is about 0.15% × premium / 0.65 against 0.05% × the full index value for futures, roughly 20× less on STT alone for a 150–250 point premium, though the option spread takes back part of that. Compute both for your size.</li>
 <li><b>OI levels lie; OI changes speak.</b> Put writers shifting up a strike while price holds tells you more than the biggest OI number.</li>
-<li><b>The order book as a level is noise; as a 2-minute change it is a signal.</b> Spoofers move levels; they cannot fake sustained net shifts cheaply.</li>
+<li><b>The order book as a level is noise; its 2-minute change is a weak signal.</b> On your data it is right about 52% of the time one minute ahead and 50% after three. It can time an entry; it cannot justify one.</li>
 <li><b>Nifty and VIX rising together is a warning</b>: someone is paying up for upside or protection into strength.</li>
 <li><b>Implied event move = √(front variance − base variance).</b> Price every Budget, RBI or result day this way instead of guessing.</li>
-<li><b>Three stocks are ~28% of Nifty.</b> HDFC Bank, ICICI Bank and Reliance order flow and results are index events. Their divergence from Nifty predicts index catch-up.</li>
+<li><b>Three stocks are ~29% of Nifty.</b> HDFC Bank, ICICI Bank and Reliance order flow and results are index events. Their divergence from Nifty predicts index catch-up.</li>
 <li><b>Futures premium shrinking in a rally</b> = spot-led, arbitrage-fed or long-unwinding move, which is usually weaker. Premium expanding in a rally means leveraged conviction.</li>
 <li><b>Buy wings first.</b> Margin for an iron fly can be a fraction of a naked straddle's, so the same capital supports a safer structure.</li>
 <li><b>Calendar margin relief vanishes on expiry day.</b> Close or roll the short weekly the day before or you face naked margin.</li>
@@ -415,7 +463,7 @@
 <li><b>The longest losing streak is predictable</b> (ln N / ln(1/(1−W))). Pre-commit to it so variance does not make you abandon a working system.</li>
 <li><b>Costs per trade are fixed; edge per trade is not.</b> Halving trade frequency on marginal setups often raises net P&amp;L.</li>
 <li><b>Spot stops for sellers, premium stops for buyers.</b> Each matches what actually invalidates that trade.</li>
-<li><b>Any backtest before Sep 2025 is a different market</b> (Thursday expiries, different lots, Bank Nifty weeklies, no upfront premium margin). Weight recent data heavily.</li>
+<li><b>Any backtest before Sep 2025 is a different market</b> (Thursday expiries, different lots, Bank Nifty weeklies, no upfront premium margin), and expiry afternoons from 3 Aug to 4 Dec 2026 are another. Cut at the dates in §2 and weight recent data heavily.</li>
 </ol>
 
 <h2 id="s20">20. Daily routine</h2>
@@ -424,7 +472,7 @@
 <tr><td><b>08:30–09:10</b></td><td>GIFT Nifty vs. fair premium (gap estimate), US close and futures, Asia, crude, USDINR, US yields; news on heavyweights; plan A/B for gap up, flat and gap down; size limits for the day.</td></tr>
 <tr><td><b>09:15–10:15</b></td><td>Opening type, opening range, IB; CVD and book shift; VIX direction; day-type call by 10:15 → choose a playbook. No trades in the first 5 minutes unless it is a planned ORB.</td></tr>
 <tr><td><b>Session</b></td><td>Only playbook setups at levels; log each entry; check stops are placed. Re-check position Greeks hourly (and after 13:00 on expiry day, every 15 minutes).</td></tr>
-<tr><td><b>15:00–15:30</b></td><td>Close intraday positions; decide overnight holdings against the 3% gap rule.</td></tr>
+<tr><td><b>15:00–15:45</b></td><td>Expiry day: expiring legs flat by 15:00, hedges reduced by 15:30. Every day: close intraday (MIS) positions before Zerodha's 15:26 square-off, then decide overnight holdings against the 3% and 5% gap rules (§14). F&amp;O ends at 15:45.</td></tr>
 <tr><td><b>Post-market</b></td><td>Journal, screenshots, slippage, rules followed. Weekly: stats by setup. Monthly: metrics table, size adjustments.</td></tr></table></div>
 
 <h2 id="s21">21. Formulas and quick calculator</h2>
@@ -453,6 +501,7 @@
 <tr><td><b>Butterfly</b></td><td>+1/−2/+1 strikes; pin bet</td></tr>
 <tr><td><b>Calendar</b></td><td>Short near / long far expiry, same strike</td></tr>
 <tr><td><b>Charm</b></td><td>Delta change with time</td></tr>
+<tr><td><b>Closing auction (CAS)</b></td><td>15:30–15:40 call auction that sets the official close of F&amp;O stocks; not used for index expiry settlement since 7 Dec 2026</td></tr>
 <tr><td><b>CPR</b></td><td>Central pivot range</td></tr>
 <tr><td><b>CVD</b></td><td>Cumulative (buy − sell) aggressor volume</td></tr>
 <tr><td><b>Delta-neutral</b></td><td>Net Δ ≈ 0 position</td></tr>
@@ -489,5 +538,5 @@
 <tr><td><b>VWAP</b></td><td>Volume-weighted average price</td></tr>
 <tr><td><b>Writer</b></td><td>Option seller</td></tr>
 <tr><td><b>Zero-DTE</b></td><td>Options on their expiry day</td></tr></table></div>
-<p class="mu" style="margin-top:30px">Educational material, not investment advice. Regulatory, tax and cost figures as understood in Nov 2026; verify against NSE/SEBI circulars and your contract notes.</p>
+<p class="mu" style="margin-top:30px">Educational material, not investment advice. Regulatory, tax and cost figures as checked on 4 Dec 2026 (sources in §2); verify against NSE/SEBI circulars and your contract notes.</p>
 </main></body></html>

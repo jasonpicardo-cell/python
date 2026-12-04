@@ -21,6 +21,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION, WINDOW = 375, 30
 YEAR_S = 365 * 86400
+# Exchange holidays that fall on weekdays: no session, so no session variance. Keep in step with the server's
+# _NSE_HOLIDAYS_BUILTIN (checked in test_nse); add the 2027 list when NSE publishes it, or set NSE_HOLIDAYS.
+HOLIDAYS = {"2026-01-15", "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31", "2026-04-03", "2026-04-14", "2026-05-01",
+            "2026-05-28", "2026-06-26", "2026-09-14", "2026-10-02", "2026-10-20", "2026-11-10", "2026-11-24", "2026-12-25",
+            "2027-01-26"}
 _cache = {"path": None, "mtime": None, "data": None}
 
 
@@ -67,6 +72,12 @@ def _weights(clock):
     return ow, ww
 
 
+def no_session(d):
+    """True on a weekend or an exchange holiday (built in, or listed in NSE_HOLIDAYS)."""
+    iso = d.isoformat()
+    return d.weekday() >= 5 or iso in HOLIDAYS or iso in {x.strip() for x in (os.environ.get("NSE_HOLIDAYS") or "").split(",")}
+
+
 def units_per_year(clock):
     ow, ww = _weights(clock)
     return 252 + 200 * ow + 52 * ww
@@ -83,9 +94,11 @@ def variance_units(now, expiry, clock):
         return 0.0
     units = frac_remaining(max(m, 0), u5, averaging=False) if 0 <= m < SESSION else (1.0 if m < 0 else 0.0)
     d = now.date()
+    if no_session(d):
+        units = 0.0
     while True:
         nd = d + timedelta(days=1)
-        while nd.weekday() >= 5:
+        while no_session(nd):
             nd += timedelta(days=1)
         units += ww if (nd - d).days >= 3 else ow
         d = nd

@@ -5672,10 +5672,55 @@ def test_pro_calibrate():
     fri = _dt.datetime(2026, 11, 13, 15, 30, tzinfo=IST); tue = _dt.datetime(2026, 11, 17, 15, 30, tzinfo=IST)
     u = P.variance_units(fri, tue, {"u5": None, "overnight_w": 0.25, "weekend_w": 0.35})
     check("pro_calib: variance units Fri close -> Tue expiry", abs(u - (0.35 + 1 + 0.25 + 355 / 375)) < 1e-3, f"{u}")
+    # 25 Dec 2026 (a Friday holiday): Thursday's close to Tuesday's expiry is one long weekend gap, Monday, a night and Tuesday
+    thu = _dt.datetime(2026, 12, 24, 15, 30, tzinfo=IST); ex_ = _dt.datetime(2026, 12, 29, 15, 30, tzinfo=IST)
+    hol = _dt.datetime(2026, 12, 25, 11, 0, tzinfo=IST); ck_ = {"u5": None, "overnight_w": 0.25, "weekend_w": 0.35}
+    u_h = P.variance_units(thu, ex_, ck_)
+    import nse_pro_live as _PL
+    import nse_chain_server as _srv
+    check("pro_calib: an exchange holiday carries no session variance, and the live gauge agrees",
+          abs(u_h - (0.35 + 1 + 0.25 + 355 / 375)) < 1e-3 and all(abs(_PL.variance_units(x, ex_, ck_) - P.variance_units(x, ex_, ck_)) < 1e-9 for x in (thu, hol))
+          and P.variance_units(hol, ex_, ck_) <= u_h, f"{u_h}")
+    check("pro live: holiday list covers the server's", _srv._NSE_HOLIDAYS_BUILTIN <= _PL.HOLIDAYS, str(_srv._NSE_HOLIDAYS_BUILTIN - _PL.HOLIDAYS))
     c = np.array([24000 + i * 0.5 for i in range(375)], float)
     c[360:374] = c[359]; c[374] = c[359] * 1.001
     r2, live, jump = P.day_r2({"c": c, "o": c.copy()})
     check("pro_calib: frozen feed tail detected", live == 359 and np.all(np.isnan(r2[360:])) and abs(jump - 10) < 0.1, f"live {live} jump {jump}")
+    # VER: the rest of the day is judged on its own. Mornings vary, afternoons are the same size: full day correlates, the rest does not
+    rg = np.random.default_rng(5)
+    vm, vd = {}, []
+    for i in range(40):
+        d_ = _dt.date(2026, 1, 1) + _dt.timedelta(days=i)
+        sd = np.where(np.arange(375) < 105, 0.0002 * (1 + i % 8), 0.0002)
+        cc = 24000 * np.exp(np.cumsum(sd * rg.choice([-1.0, 1.0], 375)))
+        vm[d_] = {"c": cc, "o": np.concatenate([[24000.0], cc[:-1]])}
+        vd.append((d_, 24000, 24000, 24000, 24000, 14.0))
+    vr = P.study_ver(vm, vd, None)
+    check("pro_calib: VER at 11:00 is judged on 11:00-to-close, not only on the full day that contains it",
+          vr["rank_corr"] > 0.9 and abs(vr["rest_rank_corr"] or 0) < 0.6 and len(vr["rest_rel_by_tercile"]) == 3, str(vr)[:300])
+    # expiry day: the expiring contract is left out of the IV clock and the spot-vol beta, and feeds the pinning study
+    def _snaps(day_, exp_day, iv_):
+        out_, ex_ = [], int(_dt.datetime(exp_day.year, exp_day.month, exp_day.day, 15, 30, tzinfo=IST).timestamp())
+        for j in range(0, 370, 5):
+            t_ = _dt.datetime(day_.year, day_.month, day_.day, 9, 15, tzinfo=IST) + _dt.timedelta(minutes=j)
+            S_ = 24000 + 40 * math.sin(j / 25); T_ = (ex_ - t_.timestamp()) / P.YEAR_S
+            rows_ = []
+            for kk in range(23700, 24350, 50):
+                cp, pp = float(P.black(S_, kk, T_, iv_, True)), float(P.black(S_, kk, T_, iv_, False))
+                rows_.append({"strike": float(kk), "ce_bid": max(cp - 0.1, 0.05), "ce_ask": cp + 0.1, "pe_bid": max(pp - 0.1, 0.05), "pe_ask": pp + 0.1,
+                              "ce_oi": 9000 if kk == 24100 else 100, "pe_oi": 9000 if kk == 24100 else 100})
+            out_.append({"t": t_, "underlying_value": S_, "expiry_epoch": ex_, "strikes": rows_})
+        return out_
+    d1, d2 = _dt.date(2026, 12, 4), _dt.date(2026, 12, 8)
+    ic1, sv1 = P.study_iv_clock_and_spotvol({d1: _snaps(d1, d2, 0.13)}, None)
+    ic2, sv2 = P.study_iv_clock_and_spotvol({d1: _snaps(d1, d2, 0.13), d2: _snaps(d2, d2, 0.13)}, None)
+    check("pro_calib: expiry-day snapshots never reach the IV clock or the spot-vol beta (they once made it -43 vol per 1%)",
+          sv1["n_days"] == sv2["n_days"] == 1 and sv2["n_expiry_days"] == 1 and sv1["beta_down"] is not None and sv1["beta_down"] == sv2["beta_down"]
+          and ic1["trading"] == ic2["trading"], f"{sv1} {sv2}")
+    cl_ = np.linspace(24000, 24090, 375)
+    pin = P.study_pinning("/nonexistent", {d2: {"c": cl_, "o": cl_}}, "NIFTY", {d1: _snaps(d1, d2, 0.13), d2: _snaps(d2, d2, 0.13)})
+    check("pro_calib: pinning reads the biggest strike from the recorded expiry-day chain, so it does not need OI files that are pruned",
+          pin["n_expiries"] == 1 and pin["rows"][0]["max_oi_strike"] == 24100 and pin["rows"][0]["oi_from"] == "chain 12:30" and pin["pinned_share"] == 1.0, str(pin))
     # end to end on synthetic files
     tmp = tempfile.mkdtemp(prefix="procal")
     try:
@@ -5753,6 +5798,30 @@ def test_pro_calibrate():
               f"n={sc_.get('n')} ht={(o.get('ht') or '')[:80]}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+def test_guide_rules():
+    """The guide's market rules: one settlement method and one set of hours across the manual, the Pro volume and the cheat sheet."""
+    import re as _re
+    g = os.path.join(HERE, "guide")
+    txt = {n: open(os.path.join(g, n), encoding="utf-8").read() for n in ("nifty_trading_guide.html", "nifty_pro_guide.html", "nifty_cheat_sheet.html") if os.path.exists(os.path.join(g, n))}
+    man, sheet = txt["nifty_trading_guide.html"], txt["nifty_cheat_sheet.html"]
+    check("guide: 7 Dec 2026 closing rules in the manual and the cheat sheet (F&O to 15:45, expiring contracts to 15:30, VWAP settlement is not the official close)",
+          all(x in man for x in ('id="s2r"', 'id="s9c"', "15:45", "Contracts expiring that day stop at 15:30", "two different numbers")) and "expiring contracts to 15:30" in sheet and "the official close" in sheet)
+    avg, now_, left = 24520, 24560, 10
+    check("guide: the settlement example adds up", round((avg * (30 - left) + now_ * left) / 30) == 24533 and (24550 * 30 - avg * 20) / 10 == 24610 and "24,533" in man and "24,610" in man)
+    check("guide: broker intraday cut-off and the January 2027 holiday expiry are stated", "from 15:26" in man and "Monday 25 Jan" in man and "Mon 25 Jan" in sheet)
+    srv = open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read()
+    ex = open(os.path.join(HERE, "env.example"), encoding="utf-8").read()
+    check("env: the settings file is loaded before the session end is read, and the template sets 15:45",
+          -1 < srv.find("\n_load_dotenv()\n") < srv.find("\nSESSION_END_MIN = ") and bool(_re.search(r"(?m)^NSE_SESSION_END_MIN=945$", ex)))
+    bad = []
+    for n, t in txt.items():
+        ids = _re.findall(r'id="([^"]+)"', t)
+        bad += [f"{n}#{h}" for h in _re.findall(r'href="#([^"]+)"', t) if h not in ids]
+        bad += [f"{n}->{f}#{h}" for f, h in _re.findall(r'href="(nifty_[a-z_]+\.html)#([^"]+)"', t) if f in txt and f'id="{h}"' not in txt[f]]
+        bad += [f"{n}<{tag}>" for tag in ("div", "table", "tr", "td", "ul", "ol") if len(_re.findall(rf"<{tag}[\s>]", t)) != t.count(f"</{tag}>")]
+    check("guide: links resolve and tags balance", not bad, str(bad))
+
 
 def test_pro_archive_live_risk():
     """The permanent archive (nse_archive.py), the post-close research job, the live Pro gauge (nse_pro_live.py) and
@@ -5941,7 +6010,11 @@ def test_pro_archive_live_risk():
                 called.append(cmd)
                 return type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})()
             with _cl.redirect_stdout(_io.StringIO()):
-                res_ = S._post_close_research(tmp, run=fake_run, fetch=lambda url: (404, ""))
+                asked = []
+                res_ = S._post_close_research(tmp, run=fake_run, fetch=lambda url: (404, ""),
+                                              poi=lambda n: asked.append(n) or {"series": [{"date": "2026-11-05"}], "downloaded": 1})
+            check("pro server: post-close job fetches participant OI before it calibrates, so the Pro guide's positioning is not stale",
+                  asked == [30] and res_["participant_oi"] == {"last": "2026-11-05", "downloaded": 1}, str(res_)[:300])
             check("pro server: post-close job catches up daily closes, then runs pro_calibrate in a child process",
                   "backfill" in res_ and called and called[0][-1] == tmp and called[0][1].endswith("pro_calibrate.py") and res_["calibrate"]["rc"] == 0, str(res_)[:300])
         finally:
@@ -5981,11 +6054,121 @@ def test_pro_archive_live_risk():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_strategy_wizard():
+    """Strategy wizard: limits hold, no invented edge, calendars need liquid far legs, naked shorts never offered, page wiring."""
+    import importlib, math
+    sys.path.insert(0, HERE)
+    W = importlib.import_module("nse_wizard"); S = importlib.import_module("nse_chain_server")
+    exps = ["08-Dec-2026", "15-Dec-2026", "22-Dec-2026", "29-Dec-2026", "05-Jan-2027", "25-Jan-2027", "23-Feb-2027"]
+
+    def chain(exp, dte, iv, oi=20000, vol=50000, spr=0.004, spot=25700.0, quotes=True):
+        T, F = dte / 365, 25700.0 * math.exp(W.R * dte / 365)
+        rows = []
+        for i in range(-25, 26):
+            K = 25700.0 + 50 * i
+            r = {"strike": K}
+            v = iv - 0.25 * math.log(K / F) + 1.0 * math.log(K / F) ** 2
+            for t, p in (("CE", "ce"), ("PE", "pe")):
+                m = max(W.b76(F, K, T, v, t) * math.exp(-W.R * T), 0.05)
+                h = max(m * spr / 2, 0.025)
+                r.update({p + "_ltp": m, p + "_bid": m - h if quotes else 0, p + "_ask": m + h if quotes else 0, p + "_bid_qty": 650, p + "_ask_qty": 650,
+                          p + "_oi": oi, p + "_volume": vol, p + "_iv": v * 100})
+            rows.append(r)
+        return {"symbol": "NIFTY", "expiry": exp, "dte": dte, "underlying_value": spot, "strikes": rows, "strike_gap": 50, "lot_size": 65,
+                "qty_per_contract": 65, "all_expiries": exps, "session_state": "open", "timestamp": "t"}
+    near, f1, f2 = chain(exps[0], 4.0, 0.13), chain(exps[1], 11.0, 0.135), chain(exps[3], 25.0, 0.137)
+    check("wizard: far legs are the next two expiries and the next monthly",
+          W.far_expiries(exps, exps[0]) == [exps[1], exps[2], exps[3]] and W.far_expiries([exps[3], exps[5], exps[6]], exps[3]) == [exps[5], exps[6]]
+          and W.far_expiries(exps, "junk") == [], str(W.far_expiries(exps, exps[0])))
+    b = W.Book(near); px, pr = b.density()
+    mean = sum(a * c for a, c in zip(px, pr))
+    call = sum(max(a - 25900, 0) * c for a, c in zip(px, pr)) * math.exp(-W.R * b.T)
+    check("wizard: the implied density sums to 1, averages the forward and reprices an option", abs(sum(pr) - 1) < 1e-9 and abs(mean - b.F) < 8
+          and abs(call - b.q[(25900.0, "CE")]["mid"]) < 2.5, f"mean {mean:.1f} F {b.F:.1f} call {call:.2f} vs {b.q[(25900.0, 'CE')]['mid']:.2f}")
+    bad = []
+    n = 0
+    for cap, tg, ls in ((500000, 10000, 15000), (300000, 3000, 20000), (1000000, 50000, 50000), (60000, 6000, 3000)):
+        for view in W.VIEWS:
+            r = W.recommend(near, [f1, f2], cap, tg, ls, view)
+            for x in r["recs"]:
+                n += 1
+                legs = x["legs"]
+                sold = {t: sum(l["action"] == "SELL" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
+                held = {t: sum(l["action"] == "BUY" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
+                if not (x["max_loss"] <= ls + 1 and x["capital"] <= cap + 1 and x["lots"] >= 1 and (x["max_profit"] is None or x["max_profit"] >= tg)
+                        and all(sold[t] <= held[t] for t in sold)                      # every short is covered
+                        and x["p_target"] <= r["ceiling"] + 3 and x["ev"] < 0.06 * ls and all(l["grade"] for l in legs)
+                        and (view != "cal" or x["calendar"]) and (view in ("any", "cal") or view in x["views"])):
+                    bad.append((cap, tg, ls, view, x["kind"], x["max_loss"], x["capital"], x["p_target"], x["ev"]))
+    check("wizard: every trade stays inside the capital and the loss cap, can reach the target, covers its shorts and shows no free edge", n > 25 and not bad, f"{n} {bad[:3]}")
+    c = W.recommend(near, [f1, f2], 1000000, 10000, 30000, "cal")
+    thin = W.recommend(near, [chain(exps[1], 11.0, 0.135, oi=200), chain(exps[3], 25.0, 0.137, spr=0.12)], 1000000, 10000, 30000, "cal")
+    mixed = W.recommend(near, [chain(exps[1], 11.0, 0.135, oi=200), f2], 1000000, 10000, 30000, "cal")
+    check("wizard: calendars only on far legs with the OI and spread for it; the reason is reported",
+          c["recs"] and not thin["recs"] and [f["why"] for f in thin["far"]] == ["OI", "spread"] and thin["rejected"]["liquidity"] > 0
+          and mixed["recs"] and all(l["expiry"] == exps[3] for x in mixed["recs"] for l in x["legs"] if l["far"]), str(thin["far"]))
+    x = c["recs"][0]
+    check("wizard: a calendar is sized on expiry-day margin (no calendar benefit), and a lower far IV lowers its best case",
+          x["capital"] > 1.5 * x["margin_now"] and x["max_profit_iv"] < x["max_profit"] and x["max_loss"] >= x["debit"], str({k: x[k] for k in ("capital", "margin_now", "max_profit", "max_profit_iv")}))
+    s1 = W.recommend(near, [f1], 500000, 400000, 5000, "range")
+    check("wizard: an impossible ask returns no trade, the closest ones and the fair-odds ceiling", not s1["recs"] and s1["short"] and s1["ceiling"] < 2
+          and all(z["max_profit"] < 400000 and z["max_loss"] <= 5001 for z in s1["short"]), str(s1["ceiling"]))
+    nq = W.recommend(chain(exps[0], 4.0, 0.13, quotes=False), [], 500000, 10000, 15000)
+    check("wizard: no quotes after hours = last prices, and it says so; bad inputs are refused",
+          nq["ok"] and nq["recs"] and nq["quoted"] is False and not W.recommend(near, [], 0, 1, 1)["ok"] and not W.recommend(near, [], 100, 1, 200)["ok"])
+    # --- server: shared cache only, one failing far expiry does not lose the rest
+    calls, saved = [], S._cached_chain
+
+    def fake(sym, exp, band, client="?", max_age=0.0):
+        calls.append((exp, max_age))
+        if exp == exps[2]:
+            raise RuntimeError("down")
+        return {None: near, exps[1]: f1, exps[3]: f2}[exp], {}
+    try:
+        S._cached_chain = fake
+        o = S._wizard("nifty", "", 500000, 10000, 15000, "any")
+    finally:
+        S._cached_chain = saved
+    check("wizard server: near chain plus at most three far ones, all through the shared cache; a failed expiry is named",
+          o["ok"] and o["skipped"] == [exps[2]] and len(calls) == 4 and all(a > 0 for _, a in calls) and len(o["far"]) == 2, str(calls))
+    # --- page
+    d = open(DASH, encoding="utf-8").read()
+    panel = d[d.index('id="tab-strategy"'):d.index('id="tab-builder"')]
+    js = ("const fmtInt=n=>String(Math.round(n)),fmtRupee=n=>'Rs'+Math.round(n),escapeHtml=s=>String(s),renderPayoffSvg=()=>'<svg></svg>';\n"
+          + "\n".join(_js_func(d, f) for f in ("_wizZone", "_wizCard", "_wizHtml", "_wizRupees"))
+          + f"\nconst A={json.dumps(c)},B={json.dumps(s1)};"
+          + "\nconsole.log(JSON.stringify({a:_wizHtml(A),b:_wizHtml(B),c:_wizHtml({ok:false,msg:'nope'}),r:_wizRupees({unit:'pct',capital:500000,target:2,loss:3}),s:_wizRupees({unit:'rs',capital:500000,target:2,loss:3})}))")
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    try:
+        h = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        h = {}
+    check("wizard page: on the Strategy tab; cards, far-leg liquidity and the nothing-fits message render; % and rupee inputs",
+          'id="wizRun"' in panel and "data-wiz-idx" in h.get("a", "") and "Calendar far legs" in h.get("a", "") and "expiry day drops the" in h.get("a", "")
+          and "Nothing meets the target" in h.get("b", "") and "nope" in h.get("c", "") and "undefined" not in h["a"] + h["b"] and "NaN" not in h["a"] + h["b"]
+          and h["r"] == {"capital": 500000, "target": 10000, "loss": 15000} and h["s"]["target"] == 2, res.stderr[-300:])
+    js = ("const els={serverUrl:{value:''}};let fetched=[];const _bldExpFetch=(s,e)=>fetched.push(e);const document={getElementById:()=>({classList:{contains:()=>true}})};"
+          "const _bldExp={c:{},busy:{}};const builderState={legs:[{expiry:'N'},{expiry:'F'}]};\n" + _js_func(d, "_bldExpiries")
+          + "\nconst d1={symbol:'NIFTY',expiry:'N',dte:4,strikes:[1],expiries_data:{}};_bldExpiries(d1);const f1=fetched.length;"
+            "_bldExp.c['NIFTY|F']={t:Date.now(),dte:11,strikes:[2]};_bldExpiries(d1);"
+            "const d2={symbol:'NIFTY',expiry:'N',dte:4,strikes:[1],expiries_data:{N:{dte:4},F:{dte:9,strikes:[3]}}};_bldExpiries(d2);"
+            "console.log(JSON.stringify({f1,n:fetched.length,a:d1.expiries_data,b:d2.expiries_data.F.dte}))")
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    try:
+        h = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        h = {}
+    check("builder: on a broker feed the legs' expiries get their real days to expiry (they read 0); the NSE source's own are kept",
+          h.get("f1") == 1 and h.get("n") == 1 and h["a"]["N"]["dte"] == 4 and abs(h["a"]["F"]["dte"] - 11) < 0.01 and h["b"] == 9
+          and "_bldExpiries(data);" in _js_func(d, "renderBuilder"), res.stderr[-300:] or str(h))
+    check("builder: EV / lot has its days to expiry (it read NaN)", "isDefinedRisk, dteNear }" in _js_func(d, "analyzeLegsCalc"))
+
+
 def main():
     for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_aggressor_flow, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_pro_archive_live_risk):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

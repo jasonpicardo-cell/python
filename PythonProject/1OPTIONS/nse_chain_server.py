@@ -225,40 +225,7 @@ import os as _os
 # the environment BEFORE anything else reads them. Precedence stays sane:
 # a variable already exported in the shell wins over the file, and command
 # line flags win over both.
-# ══════════════════════════════════════════════════════════════════════
-# ══════════════════════════════════════════════════════════════════════
-# SESSION BOUNDS — updated for the Closing Auction Session (CAS)
-#
-# From 3 August 2026, SEBI's CAS changed the end of the trading day:
-#   * continuous trading in F&O-eligible CASH stocks ends 15:15, then those
-#     stocks go into a 20-minute auction that sets their closing price
-#   * EQUITY DERIVATIVES keep trading until 15:40 - ten minutes past the old
-#     close - so index options are live after the cash market has stopped
-#   * the Nifty close is now derived from CAS equilibrium prices, which is why
-#     3 August saw a ~200-point move in the final minutes
-#
-# Index options themselves are NOT in the auction; they trade continuously to
-# 15:40. So a dashboard that stops at 15:30 silently drops the last ten
-# minutes of options trading from candles, OI flow, alerts and every archive
-# the historical panels read - during a window where price discovery is
-# unusually active because the underlying close is landing.
-# ══════════════════════════════════════════════════════════════════════
-SESSION_OPEN_MIN = 9 * 60 + 15         # 09:15 IST
-SESSION_END_MIN = int(_os.environ.get("NSE_SESSION_END_MIN", 15 * 60 + 40))   # 15:40
-CAS_CASH_CUTOFF_MIN = 15 * 60 + 15     # F&O cash stocks stop continuous trade
-SESSION_LEN_MIN = SESSION_END_MIN - SESSION_OPEN_MIN                          # 385
-
-
-def _in_session(mins: int) -> bool:
-    """True for a minute inside the derivatives trading day (09:15-15:40)."""
-    return SESSION_OPEN_MIN <= mins < SESSION_END_MIN
-
-
-def _envbool_g(name: str, default: bool) -> bool:
-    v = _os.environ.get(name)
-    return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
-
-
+# Loaded before anything below reads a setting: the session bounds are fixed at import.
 # Candidate names for the settings file, in priority order. ".env" is the
 # convention, but a plain "env" is common on machines where a leading dot makes
 # the file awkward to see or edit - and silently loading nothing because of a
@@ -306,6 +273,39 @@ def _load_dotenv(path: str = None) -> int:
 
 
 _load_dotenv()
+
+# ══════════════════════════════════════════════════════════════════════
+# ══════════════════════════════════════════════════════════════════════
+# SESSION BOUNDS — updated for the Closing Auction Session (CAS)
+#
+# From 3 August 2026, SEBI's CAS changed the end of the trading day:
+#   * continuous trading in F&O-eligible CASH stocks ends 15:15, then those
+#     stocks go into a 20-minute auction that sets their closing price
+#   * EQUITY DERIVATIVES keep trading until 15:40 - ten minutes past the old
+#     close - so index options are live after the cash market has stopped
+#   * the Nifty close is now derived from CAS equilibrium prices, which is why
+#     3 August saw a ~200-point move in the final minutes
+#
+# Index options themselves are NOT in the auction; they trade continuously to
+# 15:40. So a dashboard that stops at 15:30 silently drops the last ten
+# minutes of options trading from candles, OI flow, alerts and every archive
+# the historical panels read - during a window where price discovery is
+# unusually active because the underlying close is landing.
+# ══════════════════════════════════════════════════════════════════════
+SESSION_OPEN_MIN = 9 * 60 + 15         # 09:15 IST
+SESSION_END_MIN = int(_os.environ.get("NSE_SESSION_END_MIN", 15 * 60 + 40))   # env sets 945 (15:45) from 7 Dec 2026
+CAS_CASH_CUTOFF_MIN = 15 * 60 + 15     # F&O cash stocks stop continuous trade
+SESSION_LEN_MIN = SESSION_END_MIN - SESSION_OPEN_MIN                          # 385
+
+
+def _in_session(mins: int) -> bool:
+    """True for a minute inside the derivatives trading day (09:15-15:40)."""
+    return SESSION_OPEN_MIN <= mins < SESSION_END_MIN
+
+
+def _envbool_g(name: str, default: bool) -> bool:
+    v = _os.environ.get(name)
+    return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
 
 # ══════════════════════════════════════════════════════════════════════
 # RUN SETTINGS — edit these if you start the server by pressing ▶ Run in an
@@ -2387,9 +2387,10 @@ def _run_cleanup(dry: bool = None) -> dict:
             "detail": res, "archive": arch, "ran": time.strftime("%Y-%m-%d %H:%M")}
 
 
-def _post_close_research(here: str = None, run=None, fetch=None) -> dict:
+def _post_close_research(here: str = None, run=None, fetch=None, poi=None) -> dict:
     """After the daily cleanup: catch up missing daily index closes from NSE's public archive (at most 15 files,
-    no broker call), check the order-book recorder wrote today, and refresh the Pro guide calibration
+    no broker call) and participant OI (NSE again; today's is out only after ~17:30, so it arrives with the next
+    session's run), check the order-book recorder wrote today, and refresh the Pro guide calibration
     (pro_calibrate.py, in a child process so it never holds the server's GIL). NSE_PRO_CALIBRATE=0 skips the last."""
     import subprocess as _sp
     here = here or _DATA_ROOT
@@ -2401,6 +2402,11 @@ def _post_close_research(here: str = None, run=None, fetch=None) -> dict:
                                                      **({"fetch": fetch} if fetch else {}))
     except Exception as e:  # noqa: BLE001
         out["backfill"] = {"error": f"{type(e).__name__}: {e}"}
+    try:                                # the Pro guide reads participant_oi/; before this, files came only from Desk > Fetch
+        pr = (poi or _poi_series)(30)
+        out["participant_oi"] = {"last": pr["series"][-1]["date"] if pr.get("series") else None, "downloaded": pr.get("downloaded")}
+    except Exception as e:  # noqa: BLE001
+        out["participant_oi"] = {"error": f"{type(e).__name__}: {e}"}
     lt = time.gmtime(time.time() + 19800)
     if lt.tm_wday < 5 and RUN_DATA_SOURCE == "zerodha":
         bt = _os.path.join(here, "book_ticks", f"NIFTY_{time.strftime('%Y-%m-%d', lt)}.csv.gz")
@@ -7200,6 +7206,32 @@ def _pro_risk_legs(items, chain=None):
     return legs, under, lot, spot, (atm or sorted(l["iv"] for l in legs)[len(legs) // 2])
 
 
+def _wizard(symbol: str, expiry, capital: float, target: float, loss: float, view: str) -> dict:
+    """Strategy wizard (Strategy tab): the near chain plus up to three far expiries for calendars, through the shared
+    chain cache, so a run costs at most one quote call per expiry that is not already on screen. No orders."""
+    import nse_wizard as W
+    symbol = (symbol or "NIFTY").upper()
+    near, _m = _cached_chain(symbol, expiry or None, 4, client="wizard", max_age=15)
+    if near.get("error") or not near.get("strikes"):
+        return {"ok": False, "msg": near.get("error") or "no chain"}
+    fars, skipped = [], []
+    have = near.get("expiries_data") or {}                  # the NSE source already carries the other expiries
+    for e in W.far_expiries(near.get("all_expiries"), near.get("expiry")):
+        try:
+            if (have.get(e) or {}).get("strikes"):
+                fars.append(dict(near, expiry=e, dte=have[e]["dte"], strikes=have[e]["strikes"]))
+                continue
+            d, _m = _cached_chain(symbol, e, 4, client="wizard", max_age=30)
+            if d.get("strikes") and d.get("expiry") == e:
+                fars.append(d)
+            else:
+                skipped.append(e)
+        except Exception:  # noqa: BLE001
+            skipped.append(e)
+    out = W.recommend(near, fars, capital, target, loss, view, symbol)
+    return dict(out, skipped=skipped, session=near.get("session_state"), timestamp=near.get("timestamp"))
+
+
 def _pro_risk(items) -> dict:
     import nse_span
     r = _pro_risk_legs(items)
@@ -8128,6 +8160,20 @@ class Handler(BaseHTTPRequestHandler):
                                             list((data.get("NIFTY") or {}).get("weights", {}).keys())})
             except Exception as e:  # noqa: BLE001
                 self._send_json({"ok": False, "error": str(e)})
+            return
+
+        if parsed.path == "/api/wizard":
+            # information only: legs, strikes and lots for a capital / target / max loss (Strategy tab)
+            try:
+                import nse_span
+                g = lambda k, dflt="": qs.get(k, [dflt])[0]  # noqa: E731
+                sym_ = g("symbol", "NIFTY").upper()
+                if sym_ not in nse_span.INDEX_SYMBOLS:
+                    self._send_json({"ok": False, "msg": "index options only: stock options settle by delivery"})
+                else:
+                    self._send_json(_wizard(sym_, g("expiry"), float(g("capital", "0")), float(g("target", "0")), float(g("loss", "0")), g("view", "any")))
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"ok": False, "msg": f"{type(e).__name__}: {e}"})
             return
 
         if parsed.path in ("/api/pro/live", "/api/pro/risk"):

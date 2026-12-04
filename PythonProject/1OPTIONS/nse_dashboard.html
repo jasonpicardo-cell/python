@@ -1905,6 +1905,21 @@
   }
   .customize-btn:hover { background: var(--accent-dim); border-color: var(--accent); }
 
+  /* ---------- Strategy wizard (top of the Strategy tab) ---------- */
+  .wiz { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; }
+  .wiz h3 { margin: 0 0 10px; font-size: 14.5px; }
+  .wiz-form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+  .wiz-form label { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--muted); }
+  .wiz-form input, .wiz-form select { background: var(--panel-3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 8px; font-size: 12.5px; font-family: 'IBM Plex Mono', monospace; }
+  .wiz-form input { width: 100px; }
+  .wiz-note { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin: 10px 0; }
+  .wiz-note b { color: var(--text); }
+  .wiz .strategy-grid { grid-template-columns: repeat(auto-fit, minmax(min(370px, 100%), 1fr)); }
+  .wiz-legs { width: 100%; border-collapse: collapse; font-size: 10.5px; font-family: 'IBM Plex Mono', monospace; }
+  .wiz-legs th { text-align: right; font-weight: 500; color: var(--muted-2); font-size: 9.5px; padding: 2px 4px; }
+  .wiz-legs td { text-align: right; padding: 3px 4px; border-top: 1px solid var(--border); white-space: nowrap; }
+  .wiz-legs th:first-child, .wiz-legs td:first-child { text-align: left; }
+
   /* ---------- Strategy Builder tab ---------- */
   .builder-layout { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
   @media (max-width: 900px) { .builder-layout { grid-template-columns: 1fr; } }
@@ -3944,6 +3959,21 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     </section>
 
     <section id="tab-strategy" class="tab-panel">
+      <div class="wiz" id="wizPanel">
+        <h3>Strategy wizard<i class="hi" data-h="strat-wizard">i</i></h3>
+        <div class="wiz-form" id="wizForm">
+          <label>Capital ₹<input type="number" id="wizCapital" min="0" step="10000"></label>
+          <label>Target return<input type="number" id="wizTarget" min="0" step="any"></label>
+          <label>Max loss<input type="number" id="wizLoss" min="0" step="any"></label>
+          <label>In<select id="wizUnit"><option value="pct">% of capital</option><option value="rs">₹</option></select></label>
+          <label>View<select id="wizView">
+            <option value="any">Any</option><option value="up">Up</option><option value="down">Down</option>
+            <option value="range">Range-bound</option><option value="move">Big move, either way</option><option value="cal">Calendars only</option>
+          </select></label>
+          <button class="btn" id="wizRun">Find trades</button>
+        </div>
+        <div id="wizOut"></div>
+      </div>
       <div class="sentiment-banner" id="sentimentBanner">
         <div class="label">Rule-based sentiment read</div>
         <div class="value" id="sentimentValue">—</div>
@@ -35010,6 +35040,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'pcrAlertCfg',         // near-band PCR change alert
     'grindCfg',            // slow-trend detector
     'ctxChartCfg',         // which context series are drawn
+    'wizCfgV1',            // Strategy wizard: capital, target, max loss, view
     'ctxClockOpacity',     // context-pane clock watermark strength (default 30)
     'ctxSignals',          // Buy/Sell lines in the context pane (default on)
     'pdPrepCollapsed',     // (old) PD prep card collapsed for the day
@@ -36638,7 +36669,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const hasFutures = legs.some(l=>l.instrument_type==='FUTURES');
     const isDefinedRisk = !maxLossUnlimited && !hasFutures && ceBuy>=ceSell && peBuy>=peSell;
 
-    return { maxProfit, maxProfitUnlimited, maxLoss, maxLossUnlimited, breakevens, popPct, isDefinedRisk };
+    return { maxProfit, maxProfitUnlimited, maxLoss, maxLossUnlimited, breakevens, popPct, isDefinedRisk, dteNear };
   }
 
   // ---------- Builder state ----------
@@ -36700,6 +36731,135 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     showToast(`+ Added BUY ${fmtInt(strike)} ${optionType} to Builder`);
   });
 
+  // ── Strategy wizard (Strategy tab): capital, target and max loss in; legs, strikes and lots out ──
+  // The work is in nse_wizard.py (/api/wizard). Runs only on the button: no polling, no orders.
+  const _WIZ_KEY = 'wizCfgV1';
+  const _WIZ = { res: null, busy: false };
+  const _WIZ_IDS = { capital: 'wizCapital', target: 'wizTarget', loss: 'wizLoss', unit: 'wizUnit', view: 'wizView' };
+  function _wizLoad() {
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(_WIZ_KEY) || '{}') || {}; } catch (_) {}
+    c = Object.assign({ capital: 500000, target: 2, loss: 2, unit: 'pct', view: 'any' }, c);
+    for (const [k, id] of Object.entries(_WIZ_IDS)) { const el = document.getElementById(id); if (el) el.value = c[k]; }
+  }
+  function _wizRead() {
+    const c = {};
+    for (const [k, id] of Object.entries(_WIZ_IDS)) { const v = document.getElementById(id).value; c[k] = (k === 'unit' || k === 'view') ? v : (+v || 0); }
+    return c;
+  }
+  function _wizRupees(c) {
+    const f = c.unit === 'pct' ? c.capital / 100 : 1;
+    return { capital: c.capital, target: c.target * f, loss: c.loss * f };
+  }
+  function _wizZone(z) {
+    return (z || []).map(([a, b]) => a == null && b == null ? 'anywhere' : a == null ? `≤ ${fmtInt(b)}` : b == null ? `≥ ${fmtInt(a)}` : `${fmtInt(a)} to ${fmtInt(b)}`).join(' or ') || '—';
+  }
+  function _wizCard(x, i, r) {
+    const lean = { up: ['Bullish', 'Up'], down: ['Bearish', 'Down'], range: ['Neutral', 'Range'], move: ['Neutral', 'Big move'] }[x.views[0]];
+    const legs = x.legs.map(l => `<tr title="OI ${fmtInt(l.oi)} · volume ${fmtInt(l.vol)} · IV ${l.iv}% · ${l.touch_lots} lots at the touch">
+        <td><span class="${l.action === 'BUY' ? 'pos-txt' : 'neg-txt'}">${l.action}</span> ${fmtInt(l.strike)} ${l.option_type}</td>
+        <td>${escapeHtml(l.expiry.replace(/-\d{4}$/, ''))}</td><td>${l.price.toFixed(2)}</td>
+        <td>${l.spread_pct == null ? '—' : l.spread_pct.toFixed(1) + '%'}</td><td>${fmtInt(l.oi)}</td><td class="${l.grade === 'good' ? 'pos-txt' : ''}">${l.grade}</td></tr>`).join('');
+    const slow = x.legs.filter(l => l.touch_lots < x.lots).length;
+    const notes = [];
+    if (x.calendar) notes.push(`Close the far leg when the near one expires. ${fmtRupee(x.margin_now)} opens it, but expiry day drops the calendar margin benefit, so ${fmtRupee(x.capital)} is what holding needs. If far IV falls 10%, the chance of the target drops to ${x.p_target_iv}%.`);
+    if (slow) notes.push(`${slow} leg${slow > 1 ? 's have' : ' has'} fewer lots at the touch than the ${x.lots} needed: work the order in slices.`);
+    return `<div class="strat-card">
+      <div class="strat-head">
+        <div class="strat-title"><h3>${escapeHtml(x.kind)} · ${x.lots} lot${x.lots > 1 ? 's' : ''}</h3>
+          <div class="strat-badges"><span class="cat-badge ${lean[0]}">${lean[1]}</span><span class="cplx-badge Basic">lots set by ${x.bound}</span></div></div>
+        <div class="pop-display"><div class="pop-value">${x.p_target}%</div><div class="pop-label">chance of target</div></div>
+      </div>
+      <table class="wiz-legs"><thead><tr><th>Leg</th><th>Expiry</th><th>Price</th><th>Spread</th><th>OI</th><th>Liq.</th></tr></thead><tbody>${legs}</tbody></table>
+      ${renderPayoffSvg(x.curve, x.breakevens, r.spot)}
+      <div class="strat-metrics">
+        <div class="strat-metric"><div class="m-label">Max profit</div><div class="m-value pos">${x.max_profit == null ? 'Open' : fmtRupee(x.max_profit)}</div></div>
+        <div class="strat-metric"><div class="m-label">Max loss</div><div class="m-value neg">${fmtRupee(x.max_loss)}</div></div>
+        <div class="strat-metric"><div class="m-label">Target needs ${escapeHtml(r.symbol)} at</div><div class="m-value">${_wizZone(x.zones)}</div></div>
+        <div class="strat-metric"><div class="m-label">Capital needed<span class="est-tag">EST</span></div><div class="m-value">${fmtRupee(x.capital)}</div></div>
+        <div class="strat-metric"><div class="m-label">Chance of any profit</div><div class="m-value">${x.p_profit}%</div></div>
+        <div class="strat-metric"><div class="m-label">Spread + charges</div><div class="m-value">${fmtRupee(x.cost)}</div></div>
+      </div>
+      ${notes.length ? `<div class="margin-note">${notes.join(' ')}</div>` : ''}
+      <button class="customize-btn" data-wiz-idx="${i}">Open in Builder →</button>
+    </div>`;
+  }
+  function _wizHtml(r) {
+    if (!r || !r.ok) return `<div class="wiz-note"><b>No result.</b> ${escapeHtml((r && r.msg) || 'The server did not answer.')}</div>`;
+    const list = r.recs.length ? r.recs : r.short;
+    const far = r.far.map(f => `<b>${escapeHtml(f.expiry.replace(/-\d{4}$/, ''))}</b> ${f.ok}/${f.of} strikes tradable (ATM spread ${f.spread_pct == null ? '—' : f.spread_pct + '%'}, OI ${fmtInt(f.oi)}${f.why ? `; misses: ${escapeHtml(f.why)}` : ''})`);
+    const rej = Object.entries(r.rejected).filter(([, n]) => n).map(([k, n]) => `${n} on ${k}`).join(', ');
+    const calShown = list.some(x => x.calendar), cr = Object.entries(r.cal_rejected || {}).sort((a, b) => b[1] - a[1])[0];
+    return `<div class="wiz-note">
+        ${r.recs.length ? '' : `<b>Nothing meets the target inside these limits.</b> ${r.short.length ? 'The closest are below; they stay inside your capital and max loss but fall short of the target. ' : ''}Lower the target or allow a larger loss.<br>`}
+        Target <b>${fmtRupee(r.target)}</b>, max loss <b>${fmtRupee(r.loss)}</b>, held to <b>${escapeHtml(r.expiry)}</b> (${r.dte} days, one standard deviation ±${fmtInt(r.sd)} points).
+        At fair prices no trade can reach that target more than <b>${r.ceiling}%</b> of the time.
+        <br>Calendar far legs: ${far.length ? far.join(' · ') : 'none available'}.${r.skipped && r.skipped.length ? ` Not loaded: ${escapeHtml(r.skipped.join(', '))}.` : ''}${!calShown && cr && (r.view === 'any' || r.view === 'cal' || r.view === 'range') ? ` No calendar made the list; most were dropped on ${escapeHtml(cr[0])}.` : ''}
+        ${rej ? `<br>Dropped: ${rej}.` : ''}
+        ${r.quoted ? '' : '<br><b>No live bid and ask for some expiries:</b> last prices are used there and the spreads are not checked.'}
+        ${r.session && r.session !== 'open' ? `<br>Market ${escapeHtml(r.session)}: prices are from ${escapeHtml(r.timestamp || 'the last session')}. Run it again in market hours before trading.` : ''}
+      </div>
+      <div class="strategy-grid">${list.map((x, i) => _wizCard(x, i, r)).join('')}</div>`;
+  }
+  async function _wizRun() {
+    if (_WIZ.busy) return;
+    const c = _wizRead(), m = _wizRupees(c), out = document.getElementById('wizOut'), btn = document.getElementById('wizRun');
+    try { localStorage.setItem(_WIZ_KEY, JSON.stringify(c)); } catch (_) {}
+    _WIZ.busy = true; btn.disabled = true; btn.textContent = 'Working…';
+    try {
+      const q = new URLSearchParams({ symbol: state.symbol, capital: m.capital, target: m.target, loss: m.loss, view: c.view });
+      if (state.expiry && state.expiryUser) q.set('expiry', state.expiry);
+      const res = await fetch(`${els.serverUrl.value.replace(/\/+$/, '')}/api/wizard?${q}`, { signal: AbortSignal.timeout(45000) });
+      _WIZ.res = res.status === 404 ? { ok: false, msg: 'This server has no wizard yet: restart nse_chain_server.py.' } : await res.json();
+    } catch (e) {
+      _WIZ.res = { ok: false, msg: 'Could not reach the server: ' + e.message };
+    } finally {
+      _WIZ.busy = false; btn.disabled = false; btn.textContent = 'Find trades';
+    }
+    out.innerHTML = _wizHtml(_WIZ.res);
+  }
+  function _wizToBuilder(i) {
+    const r = _WIZ.res, x = r && r.ok && (r.recs.length ? r.recs : r.short)[i];
+    if (!x) return;
+    if (r.symbol !== state.symbol) { showToast(`These trades are for ${r.symbol}: switch back to it first`); return; }
+    loadStrategyIntoBuilder({ legs: x.legs.map(l => ({ action: l.action, option_type: l.option_type, strike: l.strike, premium: l.price, iv: l.iv,
+      qty_lots: x.lots, expiry: l.expiry, instrument_type: 'OPTION', entry_price: null, notes: '' })) });
+  }
+  _wizLoad();
+  document.getElementById('wizRun').addEventListener('click', _wizRun);
+  document.getElementById('wizForm').addEventListener('keydown', e => { if (e.key === 'Enter') _wizRun(); });
+  document.getElementById('wizOut').addEventListener('click', e => { const b = e.target.closest('[data-wiz-idx]'); if (b) _wizToBuilder(+b.dataset.wizIdx); });
+
+  // Expiries the Builder's legs use. The broker feeds send one expiry per chain and leave expiries_data empty, so every
+  // leg read 0 days to expiry and calendars could not be priced. The chain on screen fills its own expiry; any other is
+  // fetched while the Builder is open, at most once a minute (shared server cache).
+  const _bldExp = { c: {}, busy: {} };
+  function _bldExpiries(data) {
+    if (!data || !data.expiry) return;
+    const ed = data.expiries_data = data.expiries_data || {};
+    const need = [...new Set(builderState.legs.filter(l => l.instrument_type !== 'FUTURES' && l.expiry).map(l => l.expiry))];
+    if (need.length && !ed[data.expiry]) ed[data.expiry] = { dte: data.dte, strikes: data.strikes || [] };
+    for (const exp of need) {
+      if (exp === data.expiry) continue;
+      const key = data.symbol + '|' + exp, hit = _bldExp.c[key], age = hit ? Date.now() - hit.t : Infinity;
+      if (ed[exp] && !ed[exp]._bld) continue;                        // the NSE source sent it
+      if (hit) ed[exp] = { dte: +Math.max(hit.dte - age / 86400000, 0).toFixed(4), strikes: hit.strikes, _bld: 1 };
+      if (age > 60000 && !_bldExp.busy[key] && document.getElementById('tab-builder')?.classList.contains('active')) _bldExpFetch(data.symbol, exp, key);
+    }
+  }
+  async function _bldExpFetch(sym, exp, key) {
+    _bldExp.busy[key] = true;
+    try {
+      const q = new URLSearchParams({ symbol: sym, expiry: exp, band: '4', maxage: '60' });
+      const d = await (await fetch(`${els.serverUrl.value.replace(/\/+$/, '')}/api/chain?${q}`, { signal: AbortSignal.timeout(20000) })).json();
+      if (d && d.expiry === exp && d.strikes?.length) {
+        _bldExp.c[key] = { t: Date.now(), dte: d.dte, strikes: d.strikes };
+        if (state.symbol === sym) _safe(() => renderBuilder(), 'renderBuilder');
+      }
+    } catch (_) {
+    } finally { setTimeout(() => { delete _bldExp.busy[key]; }, 10000); }      // a failing expiry is retried, not hammered
+  }
+
   function loadStrategyIntoBuilder(strategy) {
     // pre-built strategies still use the old near/far tag internally —
     // translate that into real expiry strings the generalized builder uses.
@@ -36707,7 +36867,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const farExpiry = state.lastData?.far_expiry;
     builderState.legs = strategy.legs.map(l => {
       const { expiry_tag, ...rest } = l;
-      return { ...rest, expiry: expiry_tag === 'far' ? (farExpiry || nearExpiry) : nearExpiry };
+      return { ...rest, expiry: l.expiry || (expiry_tag === 'far' ? (farExpiry || nearExpiry) : nearExpiry) };
     });
     builderState.dateSliderDays = 0;
     [...els.tabs].forEach(t => t.classList.remove('active'));
@@ -37324,6 +37484,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     }
 
     if (!data) return;
+    _bldExpiries(data);
     const lotSize = data.lot_size || 50;
     const expiryDteMap = {};
     for (const [exp, info] of Object.entries(data.expiries_data || {})) expiryDteMap[exp] = info.dte;
@@ -44134,6 +44295,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'compact-mode':      '<strong>Compact Mode</strong>Hides the decorative LORE-tier esoteric panels (hexagon chart, natural squares, digit-root wheel, vibration levels, and similar) across the Gann/Numerology tabs, leaving the load-bearing panels visible. Nothing is deleted — toggle it back anytime. Your choice is remembered. Useful once you know which panels you actually read.',
     'suggest-view':      '<strong>View &amp; Risk Filter</strong>Override the auto regime read with your own directional view (bullish / bearish / neutral / big-move), and optionally restrict to defined-risk structures only. With Auto, the engine infers the view from OC WTT/WTB status and IV context. Each suggestion now shows a live quantified preview — actual strikes, POP, credit/debit, max loss and EV computed from the current chain before you deploy.',
     'iv-rv':             '<strong>IV − Realized Vol Spread</strong>ATM IV minus intraday realized volatility (Parkinson estimator on session high/low, day-scaled, annualized). Positive spread = options are pricing MORE movement than the market is delivering — the core premium-selling edge. Negative = market moving more than options price in — short premium is negative-edge, own gamma instead. Early session readings are noisy (small sample); trust it more after 11:00.',
+    'strat-wizard':      '<strong>Strategy Wizard</strong>Enter your capital, the return you want and the most you can lose. It tries every defined-risk CE / PE structure on the liquid strikes and shows the best of each kind, with the most lots that fit your capital, your max loss and the liquidity of every leg.<br><br><b>Held to the near expiry.</b> Entries are at the ask (buys) and bid (sells), with Zerodha charges. Capital is a SPAN-style estimate including the extra expiry-day margin; check the real figure with your broker.<br><br><b>Chance of target</b> is what the option prices imply. It ranks trades by fit and cost; it is not a win rate or an edge, and it knows nothing about your view.<br><br><b>Liquidity.</b> A leg needs two-sided quotes, OI of 500 and volume of 100 contracts, and a spread within 4% or 0.5 points. These limits are judgement, not backtested.<br><br><b>Calendars</b> are priced against the next two expiries and the next monthly. The far leg is valued on the forward vol between the two expiries. The Scalping tab cannot place two-expiry trades.<br><br>Naked shorts are never offered: the max loss could not hold.',
     'risk-sizing':       '<strong>Risk-Based Lot Sizing</strong>Enter your max acceptable loss per trade; the builder computes max lots = risk ÷ (max loss per lot) for the current structure and warns when your quantity exceeds it. For undefined-risk structures (naked strangles, ratios) it refuses to size by max loss — those must be sized by margin and delta instead. Sizing decided before entry is the discipline that compounds.',
     'fii-score':         '<strong>FII Activity Score</strong>Directional bias from today\'s FII net flow against the 5-day average. <b>How to use:</b> a single day tells you very little - FII flow is noisy, frequently reverses, and is reported after the fact. What carries information is persistence: three or more days in the same direction has historically coincided with trend rather than noise. <b>Read it as context, never as a trigger:</b> the data reaches you after the market has already absorbed it, so its value is in framing the regime you are trading in, not in timing an entry. Cross-check against the index vs futures basis, since sustained FII buying usually shows up there first.',
     'be-distance':       '<strong>Breakeven Distance</strong>How far the underlying must move from current spot to reach each breakeven at expiry. For premium sellers: smaller distance = more at risk. For buyers: the distance tells you how much move you need just to break even before profiting.',

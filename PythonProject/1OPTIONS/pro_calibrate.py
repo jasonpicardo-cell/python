@@ -7,7 +7,7 @@ No broker calls. Reads only what the server already saved:
   history/NIFTY_60_*.json, warm_cache/NIFTY_*.json, ticks/NIFTY_*.csv   1-minute index bars / prices
   nse_data_cache/bhavcopy/DDMMYYYY.csv                                  daily Nifty 50 OHLC and India VIX
   replay/NIFTY_<day>.jsonl                                              ~1-minute chain snapshots (bid/ask/OI/volume, futures, VIX)
-  participant_oi/<day>.json, zerodha_cache/oi_close_<day>.json          participant OI, close OI per contract
+  participant_oi/<day>.json, zerodha_cache/oi_close_<day>.json          participant OI, close OI per contract (pinning fallback)
   trade_log/<day>.jsonl                                                 fills (paper or live)
   guide/events.txt (optional)                                           "YYYY-MM-DD label" per line, for event attribution
 
@@ -32,10 +32,13 @@ from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
+from nse_pro_live import no_session
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION = 375                     # minutes 09:15-15:30
-WINDOW = 30                       # settlement average 15:00-15:30
+WINDOW = 30                       # settlement average 15:00-15:30 (index expiries from 8 Dec 2026, and before 3 Aug 2026)
+MIN_SLOPE = 0.2                   # vol pts per 1%: below this the smile is symmetric at the money and beta / slope means nothing
 R = 0.065
 YEAR_S = 365 * 86400
 
@@ -488,8 +491,8 @@ def fit_surface(s, full=False):
 # ----------------------------------------------------------------------------- the variance clock
 def day_r2(v):
     """Squared 1-minute log returns for one day, NaN where a minute is missing or the feed was frozen.
-    The index feed often stops updating near 15:15 and the last bar then jumps to the official close
-    (the 15:00-15:30 average). Returns (r2, last_live_minute, close_jump_bps)."""
+    From 3 Aug to 4 Dec 2026 F&O stocks left continuous trading at 15:15, so the index froze there and the last bar
+    jumps to the closing-auction price. From 7 Dec 2026 (SEBI circular, 15 Oct 2026) it trades to 15:30. Returns (r2, last_live_minute, close_jump_bps)."""
     c, o = v["c"].copy(), v["o"]
     last = SESSION - 1
     j = last - 1
@@ -572,7 +575,7 @@ def units_per_year(clock):
 
 
 def variance_units(now, expiry, clock):
-    """Variance to expiry in session units on the calibrated clock (weekdays as sessions; holidays unknown)."""
+    """Variance to expiry in session units on the calibrated clock (weekends and exchange holidays carry no session)."""
     u5 = clock.get("u5") if clock else None
     ow = (clock or {}).get("overnight_w") or 0.25
     ww = (clock or {}).get("weekend_w") or max(ow, 0.35)
@@ -582,9 +585,11 @@ def variance_units(now, expiry, clock):
         return clock_frac_remaining(max(m, 0), u5) if m < SESSION else 0.0
     units = clock_frac_remaining(max(m, 0), u5, averaging=False) if 0 <= m < SESSION else (1.0 if m < 0 else 0.0)
     d = now.date()
+    if no_session(d):
+        units = 0.0
     while True:
         nd = d + timedelta(days=1)
-        while nd.weekday() >= 5:
+        while no_session(nd):
             nd += timedelta(days=1)
         units += ww if (nd - d).days >= 3 else ow
         d = nd
@@ -611,7 +616,8 @@ def study_weekday(mins):
 def study_ver(mins, daily, clock):
     """Variance-elapsed ratio: realised session variance so far / (VIX-implied daily variance x clock fraction elapsed).
     VIX includes overnight variance and the risk premium, so the typical full-day value is well below 1; the guide
-    therefore reads VER relative to your own median."""
+    therefore reads VER relative to your own median. The full day contains the first 105 minutes, so its correlation with
+    the 11:00 value is partly built in; the rest_* numbers use 11:00 to the close only and are the honest test."""
     vix = {x[0]: x[5] for x in daily if x[5]}
     ds = sorted(vix)
     prev = {ds[i]: vix[ds[i - 1]] for i in range(1, len(ds))}
@@ -624,41 +630,53 @@ def study_ver(mins, daily, clock):
         imp = (prev[d] / 100) ** 2 / units_per_year(clock)
         f11 = 1 - clock_frac_remaining(105, u5, averaging=False)
         flive = 1 - clock_frac_remaining(live + 1, u5, averaging=False) if live < SESSION - 1 else 1.0
-        rows.append((np.nansum(r2[:105]) / (imp * f11), np.nansum(r2[:live + 1]) / (imp * flive)))
+        rows.append((np.nansum(r2[:105]) / (imp * f11), np.nansum(r2[:live + 1]) / (imp * flive),
+                     np.nansum(r2[105:live + 1]) / (imp * max(flive - f11, 1e-9))))
     if len(rows) < 8:
         return {"n_days": len(rows)}
-    a, b = np.array(rows).T
-    med = float(np.median(b))
+    a, b, rest = np.array(rows).T
+    med, med_r = float(np.median(b)), float(np.median(rest))
     terc = np.quantile(a, [1 / 3, 2 / 3])
-    groups = [b[a <= terc[0]], b[(a > terc[0]) & (a <= terc[1])], b[a > terc[1]]]
+    split = lambda y: [y[a <= terc[0]], y[(a > terc[0]) & (a <= terc[1])], y[a > terc[1]]]
+    groups, rg = split(b), split(rest)
     return {"n_days": len(rows), "rank_corr": spearman(a, b), "median_close": med, "ver11_cut": terc.tolist(),
             "ver11_cut_rel": (terc / med).tolist(),
             "close_by_tercile": [float(np.mean(g)) if len(g) else None for g in groups],
             "close_rel_by_tercile": [float(np.mean(g) / med) if len(g) else None for g in groups],
             "top_tercile_days_above_median": float(np.mean(groups[2] > med)) if len(groups[2]) else None,
-            "bottom_tercile_days_below_median": float(np.mean(groups[0] < med)) if len(groups[0]) else None}
+            "bottom_tercile_days_below_median": float(np.mean(groups[0] < med)) if len(groups[0]) else None,
+            "rest_rank_corr": spearman(a, rest), "rest_rel_by_tercile": [float(np.mean(g) / med_r) if len(g) and med_r else None for g in rg],
+            "rest_top_above_median": float(np.mean(rg[2] > med_r)) if len(rg[2]) else None,
+            "rest_bottom_below_median": float(np.mean(rg[0] < med_r)) if len(rg[0]) else None}
 
 
 # ----------------------------------------------------------------------------- replay studies
 def study_iv_clock_and_spotvol(replay, clock):
+    """Intraday path of the front weekly's ATM IV on both clocks, and its 5-minute beta to the forward. Snapshots of a
+    contract expiring that day are left out: with the variance left going to zero, the trading-clock IV explodes."""
     buckets = {}
     uy = units_per_year(clock)
     pairs_dn, pairs_up = [], []
-    n_snaps = 0
+    n_snaps = n_used = 0
+    expiry_days = set()
     for d, snaps in replay.items():
         series = []
         for s in snaps:
+            exp = datetime.fromtimestamp(s["expiry_epoch"], IST)
+            if exp.date() <= s["t"].date():
+                expiry_days.add(d)
+                continue
             iv, F, T = atm_iv_quick(s)
             if iv is None or not F:
                 continue
-            exp = datetime.fromtimestamp(s["expiry_epoch"], IST)
             units = variance_units(s["t"], exp, clock)
             ivt = math.sqrt(iv * iv * T / (units / uy)) if units > 0 else None
             m = (s["t"].hour * 60 + s["t"].minute) - (9 * 60 + 15)
             series.append((s["t"], m, iv * 100, ivt * 100 if ivt else None, F))
-        n_snaps += len(series)
         if len(series) < 30:
             continue
+        n_snaps += len(series)
+        n_used += 1
         mc = np.mean([x[2] for x in series])
         mt = np.mean([x[3] for x in series if x[3]])
         for t, m, ic, it, F in series:
@@ -679,7 +697,7 @@ def study_iv_clock_and_spotvol(replay, clock):
                     if abs(dF) > 0.02:
                         (pairs_dn if dF < 0 else pairs_up).append((dF, dv))
                 last = (t, m, ic, it, F)
-    ivc = {"bucket_min": 15, "calendar": [], "trading": [], "n_days": len(replay), "n_snaps": n_snaps}
+    ivc = {"bucket_min": 15, "calendar": [], "trading": [], "n_days": n_used, "n_snaps": n_snaps, "n_expiry_days": len(expiry_days)}
     for b in range(SESSION // 15):
         x = buckets.get(b)
         ivc["calendar"].append(float(np.mean(x[0])) if x and x[0] else None)
@@ -692,7 +710,7 @@ def study_iv_clock_and_spotvol(replay, clock):
         return float(np.sum(x * y) / np.sum(x * x)), len(pairs)
     bd, nd = beta(pairs_dn)
     bu, nu = beta(pairs_up)
-    return ivc, {"beta_down": bd, "beta_up": bu, "n_down": nd, "n_up": nu, "n_days": len(replay)}
+    return ivc, {"beta_down": bd, "beta_up": bu, "n_down": nd, "n_up": nu, "n_days": n_used, "n_expiry_days": len(expiry_days)}
 
 
 def study_aggressor(replay, horizon=15, window=5, nstrikes=5):
@@ -839,33 +857,42 @@ def parse_weekly(sym, ts):
         return None
 
 
-def study_pinning(root, mins, sym="NIFTY"):
-    files = sorted(glob.glob(os.path.join(root, "zerodha_cache", "oi_close_*.json")))
-    by_day = {}
-    for f in files:
+def study_pinning(root, mins, sym="NIFTY", replay=None):
+    """Did spot finish nearer the biggest strike than it was at 12:30? The strike is the largest CE + PE open interest
+    in the expiring chain near 12:30, from replay/ (kept 365 days). Expiries without a chain recorded near 12:30 fall
+    back on the prior close's OI file, of which only the last few are kept."""
+    best = {}
+    for d, snaps in (replay or {}).items():
+        for s in snaps:
+            off = abs(s["t"].hour * 60 + s["t"].minute - 750)
+            if off > 60 or datetime.fromtimestamp(s["expiry_epoch"], IST).date() != d or (d in best and best[d][0] <= off):
+                continue
+            oi = {r["strike"]: (r.get("ce_oi") or 0) + (r.get("pe_oi") or 0) for r in s["strikes"]}
+            if oi and max(oi.values()) > 0:
+                best[d] = (off, max(oi, key=oi.get), "chain " + s["t"].strftime("%H:%M"))
+    for f in sorted(glob.glob(os.path.join(root, "zerodha_cache", "oi_close_*.json"))):
         try:
-            by_day[datetime.strptime(os.path.basename(f)[9:19], "%Y-%m-%d").date()] = json.load(open(f, encoding="utf-8")).get("oi", {})
+            d = datetime.strptime(os.path.basename(f)[9:19], "%Y-%m-%d").date()
+            oi = json.load(open(f, encoding="utf-8")).get("oi", {})
         except Exception:
             continue
-    rows = []
-    for d, oi in by_day.items():
-        exp = {}
+        e = min((x for x in mins if x > d), default=None)
+        if e is None or (e - d).days > 4 or e in best:
+            continue
+        strikes = {}
         for ts, v in oi.items():
             p = parse_weekly(sym, ts)
-            if p:
-                exp.setdefault(p[0], {}).setdefault(p[1], 0.0)
-                exp[p[0]][p[1]] += v or 0
-        for e, strikes in exp.items():
-            # OI known at the close before expiry day, expiry day bars available
-            if e <= d or e not in mins or (e - d).days > 4:
-                continue
-            nxt = min((x for x in mins if x > d), default=None)
-            if nxt != e:
-                continue
-            kmax = max(strikes, key=strikes.get)
-            c = mins[e]["c"]
-            at = lambda m: float(c[m]) if np.isfinite(c[m]) else float(np.nanmean(c[max(0, m - 3):m + 3]))
-            rows.append({"expiry": str(e), "max_oi_strike": kmax, "dist_1230": abs(at(195) - kmax), "dist_1529": abs(at(SESSION - 1) - kmax)})
+            if p and p[0] == e:
+                strikes[p[1]] = strikes.get(p[1], 0.0) + (v or 0)
+        if strikes and max(strikes.values()) > 0:
+            best[e] = (999, max(strikes, key=strikes.get), "prior close")
+    rows = []
+    for e in sorted(best):
+        if e not in mins:
+            continue
+        c, (_, kmax, src) = mins[e]["c"], best[e]
+        at = lambda m: float(c[m]) if np.isfinite(c[m]) else float(np.nanmean(c[max(0, m - 3):m + 3]))
+        rows.append({"expiry": str(e), "max_oi_strike": kmax, "oi_from": src, "dist_1230": abs(at(195) - kmax), "dist_1529": abs(at(SESSION - 1) - kmax)})
     return {"n_expiries": len(rows), "rows": rows,
             "pinned_share": float(np.mean([r["dist_1529"] < r["dist_1230"] for r in rows])) if rows else None}
 
@@ -1057,7 +1084,7 @@ def calibrate(root=HERE, sym="NIFTY", log=print):
     run("har", study_har, daily)
     run("vrp", study_vrp, daily)
     run("participant", study_participant, root)
-    run("pinning", study_pinning, root, mins, sym)
+    run("pinning", study_pinning, root, mins, sym, replay)
     surf = None
     if replay:
         last_day = max(replay)
@@ -1087,7 +1114,7 @@ def calibrate(root=HERE, sym="NIFTY", log=print):
                 sl = surf["skew_slope"]
                 for k in ("down", "up"):
                     b = out["spotvol"].get("beta_" + k)
-                    out["spotvol"]["ratio_" + k] = (b / sl) if (b is not None and sl) else None
+                    out["spotvol"]["ratio_" + k] = (b / sl) if (b is not None and sl and abs(sl) >= MIN_SLOPE) else None
                 out["spotvol"]["skew_slope"] = sl
         run("aggressor", study_aggressor, replay)
         run("markouts", study_markouts, root, replay, sym)
