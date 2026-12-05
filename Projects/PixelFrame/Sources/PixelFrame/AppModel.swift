@@ -833,6 +833,21 @@ final class AppModel: ObservableObject {
 
     func refreshMonitors() { monitors = MonitorControl.list() }
 
+    /// At launch: switch off again the monitors the user left off. Displays can show up late after a
+    /// login, so this retries for a while; each monitor is switched off at most once per launch.
+    func restoreMonitorChoices() {
+        var done: Set<String> = []
+        for delay in [1.0, 4, 10, 20, 40, 90] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                let handled = MonitorControl.reapplyRemembered(skipping: done)
+                done.formUnion(handled)
+                if !handled.isEmpty {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.refreshMonitors() }
+                }
+            }
+        }
+    }
+
     func setMonitor(_ monitor: ExternalMonitor, on: Bool) {
         monitorMessage = MonitorControl.set(monitor, on: on) ?? ""
         // The display list settles a moment after the reconfiguration.

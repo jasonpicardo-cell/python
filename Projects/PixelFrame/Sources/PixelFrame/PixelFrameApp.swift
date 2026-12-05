@@ -13,15 +13,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Opened by "Open at Login": run silently as a menu-bar item, no window or Dock icon.
         let launchedAtLogin = NSAppleEventManager.shared().currentAppleEvent?
             .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
-        // The login-item Apple event isn't always delivered (newer macOS): also treat a launch
-        // within a few minutes of boot as an automatic start.
-        var boot = timeval(); var size = MemoryLayout<timeval>.stride
-        let justBooted = sysctlbyname("kern.boottime", &boot, &size, nil, 0) == 0
-            && Date().timeIntervalSince1970 - TimeInterval(boot.tv_sec) < 300
-        if launchedAtLogin || justBooted {
-            WindowOpener.startHidden = true
+        // The login-item Apple event isn't always delivered (newer macOS), and "Reopen windows when
+        // logging back in" relaunches without it: also treat a launch within a few minutes of boot
+        // or of logging in as an automatic start.
+        let recent: (TimeInterval?) -> Bool = { $0.map { $0 >= 0 && $0 < 300 } ?? false }
+        if launchedAtLogin || recent(Self.secondsSinceBoot()) || recent(Self.secondsSinceConsoleLogin()) {
+            WindowOpener.startHidden()
             NSApp.setActivationPolicy(.accessory)
         }
+    }
+
+    private static func secondsSinceBoot() -> TimeInterval? {
+        var boot = timeval(); var size = MemoryLayout<timeval>.stride
+        guard sysctlbyname("kern.boottime", &boot, &size, nil, 0) == 0 else { return nil }
+        return Date().timeIntervalSince1970 - TimeInterval(boot.tv_sec)
+    }
+
+    /// Time since the user logged in at the Mac's own screen (the login can come long after boot).
+    private static func secondsSinceConsoleLogin() -> TimeInterval? {
+        setutxent(); defer { endutxent() }
+        var latest: TimeInterval?
+        while let e = getutxent() {
+            guard e.pointee.ut_type == Int16(USER_PROCESS) else { continue }
+            let line = withUnsafeBytes(of: e.pointee.ut_line) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            guard line == "console" else { continue }
+            latest = max(latest ?? 0, TimeInterval(e.pointee.ut_tv.tv_sec))
+        }
+        return latest.map { Date().timeIntervalSince1970 - $0 }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -35,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         statusItem = item
+        model.restoreMonitorChoices()
 
         // Closing the window drops back to menu-bar-only: no Dock icon, not in ⌘Tab.
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
@@ -55,6 +74,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Right after an automatic start, a "reopen" comes from macOS (e.g. a second launch by window
+        // restoration), not from the user: stay in the menu bar.
+        if WindowOpener.suppressing { return false }
         showMainWindow()
         return true
     }
@@ -181,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showMainWindow() {
+        WindowOpener.userAsked = true
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
         if let w = NSApp.windows.first(where: { $0.title == "Pixel Frame" }) {

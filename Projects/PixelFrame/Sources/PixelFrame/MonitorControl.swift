@@ -18,6 +18,13 @@ struct ExternalMonitor: Identifiable, Equatable {
 enum MonitorControl {
     private static let namesKey = "monitorNames"
     private static let offKey = "monitorsTurnedOff"     // uuid -> display ID, for monitors we switched off (they leave the online list)
+    private static let keepOffKey = "monitorsKeepOff"   // uuids the user switched off: switched off again after a restart
+
+    /// The user's choice, kept across restarts (the switch-off itself only lasts for the login session).
+    private static var keepOff: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: keepOffKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: keepOffKey) }
+    }
 
     private static var turnedOff: [String: UInt32] {
         get { (UserDefaults.standard.dictionary(forKey: offKey) as? [String: UInt32]) ?? [:] }
@@ -59,8 +66,8 @@ enum MonitorControl {
         return result
     }
 
-    /// Returns an error message, or nil on success.
-    static func set(_ monitor: ExternalMonitor, on: Bool) -> String? {
+    /// Returns an error message, or nil on success. `remember`: store this as the user's choice for the next start.
+    static func set(_ monitor: ExternalMonitor, on: Bool, remember: Bool = true) -> String? {
         if !on {
             let activeCount = list().filter(\.isOn).count + NSScreen.screens.filter { CGDisplayIsBuiltin($0.displayID ?? 0) != 0 }.count
             if activeCount <= 1 { return "Can't turn off the only active display." }
@@ -77,12 +84,30 @@ enum MonitorControl {
         var off = turnedOff
         off[monitor.id] = on ? nil : monitor.displayID
         turnedOff = off
+        if remember {
+            var keep = keepOff
+            if on { keep.remove(monitor.id) } else { keep.insert(monitor.id) }
+            keepOff = keep
+        }
         return nil
     }
 
     /// Reconnect everything (used on quit so a monitor is never left unreachable).
     static func enableAll() {
-        for m in list() where !m.isOn { _ = set(m, on: true) }
+        for m in list() where !m.isOn { _ = set(m, on: true, remember: false) }
+    }
+
+    /// Switches off again the connected monitors the user had switched off (after a restart or relaunch).
+    /// Skips `done`; returns the ids it handled. Never turns off the last active display.
+    @discardableResult
+    static func reapplyRemembered(skipping done: Set<String>) -> Set<String> {
+        let keep = keepOff
+        guard !keep.isEmpty else { return [] }
+        var handled: Set<String> = []
+        for m in list() where m.isOn && keep.contains(m.id) && !done.contains(m.id) {
+            if set(m, on: false, remember: false) == nil { handled.insert(m.id) }
+        }
+        return handled
     }
 }
 

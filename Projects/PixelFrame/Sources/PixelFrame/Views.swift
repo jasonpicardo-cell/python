@@ -31,11 +31,8 @@ struct ContentView: View {
         }
         .onAppear {
             WindowOpener.open = { openWindow(id: "main") }   // lets the menu-bar item recreate a closed window
-            if WindowOpener.startHidden {                    // launched at login: stay in the menu bar
-                WindowOpener.startHidden = false
-                DispatchQueue.main.async {
-                    NSApp.windows.filter { $0.title == "Pixel Frame" }.forEach { $0.close() }
-                }
+            if WindowOpener.suppressing {                    // started automatically: stay in the menu bar
+                WindowOpener.closeWindows()
                 return
             }
             NSApp.setActivationPolicy(.regular)
@@ -46,7 +43,33 @@ struct ContentView: View {
 
 enum WindowOpener {
     static var open: (() -> Void)?
-    static var startHidden = false
+    /// Set when the user opens the window from the menu-bar icon: ends the hidden period at once.
+    static var userAsked = false
+    private static var hiddenUntil: Date?
+
+    /// True for a while after an automatic start (login / restart): a window that appears on its own is closed.
+    static var suppressing: Bool { !userAsked && (hiddenUntil.map { Date() < $0 } ?? false) }
+
+    /// macOS can bring the window back after the first close (window restoration, a late second
+    /// launch), so keep closing any window that shows up on its own for the first 2 minutes.
+    static func startHidden() {
+        hiddenUntil = Date().addingTimeInterval(120)
+        let t = Timer(timeInterval: 1, repeats: true) { timer in
+            guard suppressing else { timer.invalidate(); return }
+            closeWindows()
+        }
+        RunLoop.main.add(t, forMode: .common)
+    }
+
+    static func closeWindows() {
+        DispatchQueue.main.async {
+            guard suppressing else { return }
+            let shown = NSApp.windows.filter { $0.title == "Pixel Frame" && $0.isVisible }
+            guard !shown.isEmpty else { return }
+            shown.forEach { $0.close() }
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
 }
 
 struct DisplayArea: View {
