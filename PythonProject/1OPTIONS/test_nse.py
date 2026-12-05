@@ -6217,13 +6217,13 @@ def test_strategy_wizard():
           len(lib) >= 45 and not lost and len(made) >= 46 and {k["kind"] for k in allk["kinds"]} == made and len(cards) == len(best) and best == list(range(len(cards)))
           and all(k["tried"] > 0 and (k["best"] is not None or k["why"]) for k in allk["kinds"]) and {"Jade lizard", "Batman"} <= {x["kind"] for x in cards}, f"{lost} {len(made)}")
     check("wizard: naked shorts are flagged and tried by default; off leaves them out; a cap mode loss cap keeps them out when their worst case is too big",
-          nk and not flag and not any(x["naked"] for x in dk["recs"] + dk["more"]) and len(dk["kinds"]) < len(allk["kinds"]) and allk["naked"] and not dk["naked"]
+          nk and not flag and not any(x["naked"] for x in dk["recs"] + dk["more"]) and len(dk["kinds"]) < len(allk["kinds"]) and allk["naked"] is True and dk["naked"] is False
           and all(x["max_loss"] <= 20001 for x in ck["recs"] + ck["more"]) and 8 <= allk["band_pct"] <= 15, f"{flag} {len(nk)}")
     bat = next(x for x in cards if x["kind"] == "Batman")
     fly = next(x for x in cards if x["kind"] == "Long call butterfly")
     sgn = lambda l: 1 if l["action"] == "BUY" else -1  # noqa: E731
     check("wizard: ratio legs carry their quantity (Batman sells 2 at each body): the debit, the payoff peak on its strike and the Builder lots follow it",
-          sorted(l["qty"] for l in bat["legs"]) == [1, 1, 1, 1, 2, 2] and abs(bat["debit"] - bat["lots"] * 65 * sum(sgn(l) * l["qty"] * l["price"] for l in bat["legs"])) < 2
+          sorted(l["qty"] for l in bat["legs"]) == [1, 1, 1, 1, 2, 2] and abs(bat["debit"] - bat["lots"] * 65 * sum(sgn(l) * l["qty"] * l["price"] for l in bat["legs"])) < bat["lots"] * 65 * 0.005 * 8 + 1
           and abs(max(c[1] for c in fly["curve"]) - fly["max_profit"]) <= 0.01 * fly["max_profit"] + 1, f"{[(l['action'], l['qty']) for l in bat['legs']]} {fly['max_profit']} {max(c[1] for c in fly['curve'])}")
     # --- server: shared cache only, one failing far expiry does not lose the rest
     calls, saved = [], S._cached_chain

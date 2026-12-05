@@ -620,8 +620,8 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
             peak = now_m
             if exp_day:
                 if cal:
-                    naked = nse_span.margin_estimate([x for x in sp if x["action"] == "SELL"], near.spot, iv0, near.dte, lot, symbol)["total"]
-                    peak = max(now_m, debit + naked)
+                    bare = nse_span.margin_estimate([x for x in sp if x["action"] == "SELL"], near.spot, iv0, near.dte, lot, symbol)["total"]
+                    peak = max(now_m, debit + bare)
                 peak += ELM_EXPIRY * near.spot * lot * shorts
         by_cap = int((capital - fixed) // (peak + ch))
         by_liq = min(c // abs(sg) for (_, _, c), (*_, sg) in zip(L, legs))

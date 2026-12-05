@@ -36827,7 +36827,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const rows = ks.map(k => {
       const x = k.best == null || !r.recs.length ? null : all[k.best], n = `${k.tried} tried`;
       if (!x) return `<tr><td>${escapeHtml(k.kind)}</td><td>${n}</td><td colspan="4" class="wiz-why">dropped: ${Object.entries(k.why).sort((a, b) => b[1] - a[1]).map(([w, c]) => `${escapeHtml(w)} ${c}`).join(', ') || '—'}</td><td></td></tr>`;
-      return `<tr${k.best < r.recs.length ? ' class="wiz-top"' : ''}><td>${k.best + 1}. ${escapeHtml(k.kind)}${x.naked ? ' <span class="neg-txt">naked</span>' : ''}</td><td>${n}</td><td>${stop ? x.p_first : x.p_target}%</td><td>${x.lots}</td>`
+      return `<tr class="${k.best < r.recs.length ? 'wiz-top' : ''}"><td>${k.best + 1}. ${escapeHtml(k.kind)}${x.naked ? ' <span class="neg-txt">naked</span>' : ''}</td><td>${n}</td><td>${stop ? x.p_first : x.p_target}%</td><td>${x.lots}</td>`
         + `<td class="neg-txt">${fmtRupee(x.max_loss)}</td><td>${fmtRupee(x.capital)}</td><td>${k.best < r.recs.length ? 'above' : `<button class="btn wiz-show" data-wiz-show="${k.best}">Show</button>`}</td></tr>`;
     }).join('');
     return `<details class="wiz-all"><summary>All ${ks.length} strategies tried (${got} with a trade inside your limits)</summary>
