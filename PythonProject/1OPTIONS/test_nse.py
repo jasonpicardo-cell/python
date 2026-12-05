@@ -6057,6 +6057,7 @@ def test_pro_archive_live_risk():
 def test_strategy_wizard():
     """Strategy wizard: limits hold, no invented edge, calendars need liquid far legs, naked shorts never offered, page wiring."""
     import importlib, math
+    from datetime import datetime
     sys.path.insert(0, HERE)
     W = importlib.import_module("nse_wizard"); S = importlib.import_module("nse_chain_server")
     exps = ["08-Dec-2026", "15-Dec-2026", "22-Dec-2026", "29-Dec-2026", "05-Jan-2027", "25-Jan-2027", "23-Feb-2027"]
@@ -6085,22 +6086,100 @@ def test_strategy_wizard():
     call = sum(max(a - 25900, 0) * c for a, c in zip(px, pr)) * math.exp(-W.R * b.T)
     check("wizard: the implied density sums to 1, averages the forward and reprices an option", abs(sum(pr) - 1) < 1e-9 and abs(mean - b.F) < 8
           and abs(call - b.q[(25900.0, "CE")]["mid"]) < 2.5, f"mean {mean:.1f} F {b.F:.1f} call {call:.2f} vs {b.q[(25900.0, 'CE')]['mid']:.2f}")
-    bad = []
+    bad, band, touch = [], [], []
     n = 0
+    IST = W.PL.IST
+    fri = datetime(2026, 12, 4, 10, 0, tzinfo=IST)                    # Friday 10:00; the near expiry is Tuesday 08-Dec
     for cap, tg, ls in ((500000, 10000, 15000), (300000, 3000, 20000), (1000000, 50000, 50000), (60000, 6000, 3000)):
-        for view in W.VIEWS:
-            r = W.recommend(near, [f1, f2], cap, tg, ls, view)
+        for hold in ("expiry", "today", "1"):
+            for view in W.VIEWS:
+                r = W.recommend(near, [f1, f2], cap, tg, ls, view, hold=hold, now=fri, risk="cap")
+                for x in r["recs"]:
+                    n += 1
+                    legs = x["legs"]
+                    sold = {t: sum(l["action"] == "SELL" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
+                    held = {t: sum(l["action"] == "BUY" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
+                    if not (x["max_loss"] <= ls + 1 and x["capital"] <= cap + 1 and x["lots"] >= 1 and (x["max_profit"] is None or x["max_profit"] >= tg)
+                            and all(sold[t] <= held[t] for t in sold)                      # every short is covered
+                            and x["p_target"] <= r["ceiling"] + 3 and x["ev"] < 0.01 * ls and all(l["grade"] for l in legs)
+                            and (view != "cal" or x["calendar"]) and (view in ("any", "cal") or view in x["views"])):
+                        bad.append((cap, tg, ls, hold, view, x["kind"], x["max_loss"], x["capital"], x["p_target"], x["ev"]))
+                    # max loss: the worst within a plausible move, not the exercise STT of a 60% move (it read 17% high)
+                    if hold == "expiry" and not x["calendar"] and x["max_loss"] > -min(c[1] for c in x["curve"]) + x["lots"] * 65 * 0.0015 * 0.15 * 25700 + 5:
+                        band.append((x["kind"], x["max_loss"], min(c[1] for c in x["curve"])))
+                    if not (x["p_target"] <= x["p_touch"] <= r["ceiling"] + 3):
+                        touch.append((hold, x["kind"], x["p_target"], x["p_touch"], r["ceiling"]))
+                    ks = [l["strike"] for l in x["legs"]]                  # a spread's best case is its width (early exits too)
+                    if x["max_profit"] is not None and not x["calendar"] and x["max_profit"] > (max(ks) - min(ks)) * 65 * x["lots"] + 1:
+                        band.append(("best case over width", hold, x["kind"], x["max_profit"], ks, x["lots"]))
+    check("wizard: every trade, held to expiry or closed early, stays inside the capital and the loss cap, can reach the target, covers its shorts and shows no free edge",
+          n > 60 and not bad, f"{n} {bad[:3]}")
+    check("wizard: max loss is the worst inside a plausible move (no 1.6x-spot exercise STT); touching the target is at least as likely as ending on it and still under the fair-odds ceiling",
+          not band and not touch, f"{band[:3]} {touch[:3]}")
+    # max loss as a stop: the capital is used, the odds are target-before-stop and stay fair
+    sbad, n2, use, tie, moved = [], 0, [], [], 0
+    for cap, tg, ls in ((500000, 10000, 10000), (500000, 25000, 10000), (100000, 2000, 2000)):
+        for hold in ("expiry", "today"):
+            r = W.recommend(near, [f1, f2], cap, tg, ls, "any", hold=hold, now=fri)
+            hc = W.recommend(near, [f1, f2], cap, tg, ls, "any", hold=hold, now=fri, risk="cap")
+            use.append((sum(x["capital"] for x in r["recs"]), sum(x["capital"] for x in hc["recs"])))
+            sc = [x["p_first"] / 100 - (W.LIQ["ok_pen"] if x["grade"] == "ok" else 0) for x in r["recs"]]
+            if sc:                                                    # near-ties (within 1 point) go to the lower gap risk
+                near_ = [x["max_loss"] for x, v in zip(r["recs"], sc) if v >= max(sc) - W.NEAR_TIE + 0.0015]
+                if r["recs"][0]["max_loss"] > min(near_) + 1:
+                    tie.append((cap, tg, ls, hold, [(x["kind"], x["p_first"], x["max_loss"]) for x in r["recs"][:3]]))
+                moved += sc != sorted(sc, reverse=True)
             for x in r["recs"]:
-                n += 1
-                legs = x["legs"]
-                sold = {t: sum(l["action"] == "SELL" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
-                held = {t: sum(l["action"] == "BUY" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
-                if not (x["max_loss"] <= ls + 1 and x["capital"] <= cap + 1 and x["lots"] >= 1 and (x["max_profit"] is None or x["max_profit"] >= tg)
-                        and all(sold[t] <= held[t] for t in sold)                      # every short is covered
-                        and x["p_target"] <= r["ceiling"] + 3 and x["ev"] < 0.06 * ls and all(l["grade"] for l in legs)
-                        and (view != "cal" or x["calendar"]) and (view in ("any", "cal") or view in x["views"])):
-                    bad.append((cap, tg, ls, view, x["kind"], x["max_loss"], x["capital"], x["p_target"], x["ev"]))
-    check("wizard: every trade stays inside the capital and the loss cap, can reach the target, covers its shorts and shows no free edge", n > 25 and not bad, f"{n} {bad[:3]}")
+                n2 += 1
+                per = x["capital"] / x["lots"]
+                if not (r["risk"] == "stop" and x["capital"] <= cap + 1 and (x["bound"] != "capital" or x["capital"] + per > cap)
+                        and x["p_first"] <= r["ceiling"] + 0.5 and abs(x["p_first"] + x["p_stop"] + x["p_open"] - 100) < 0.3
+                        and x["cost"] <= W.STOP_COST * ls + 1 and x["stop"] == ls and x["max_loss"] > 0):
+                    sbad.append((cap, tg, ls, hold, x["kind"], x["lots"], x["capital"], x["bound"], x["p_first"], x["p_stop"], x["p_open"], x["cost"]))
+    check("wizard stop mode (default): lots fill the capital (or stop at liquidity / costs within a quarter of the stop); target-before-stop never beats stop / (stop + target); the three outcomes add up",
+          n2 > 20 and not sbad and all(a > 1.5 * b for a, b in use) and not W.recommend(near, [], 500000, 10000, 15000, risk="all")["ok"], f"{n2} {sbad[:3]} {use}")
+    check("wizard stop mode: odds within 1 point of the best are a tie, and the lower gap risk ranks first",
+          not tie and moved > 0 and [x["kind"] for x in W._tiers([{"kind": "a", "score": 0.49, "max_loss": 9e4, "cost": 1}, {"kind": "b", "score": 0.485, "max_loss": 2e4, "cost": 1},
+                                                                    {"kind": "c", "score": 0.47, "max_loss": 1e4, "cost": 1}])] == ["b", "a", "c"], f"{tie[:2]} moved {moved}")
+    # unlimited target and / or max loss (None)
+    ubad, n3 = [], 0
+    for tg, ls, rk in ((None, None, "stop"), (None, 10000, "stop"), (None, 10000, "cap"), (10000, None, "stop")):
+        for hold in ("expiry", "today"):
+            r = W.recommend(near, [f1, f2], 500000, tg, ls, "any", hold=hold, now=fri, risk=rk)
+            if not r["ok"] or r["ceiling"] is not None or (ls is None and r["risk"] != "cap") or not r["recs"]:
+                ubad.append((tg, ls, rk, hold, r.get("msg"), r.get("risk"), len(r.get("recs", []))))
+                continue
+            for x in r["recs"]:
+                n3 += 1
+                risk_ = ls if r["risk"] == "stop" else x["max_loss"]
+                ok = x["capital"] <= 500001 and x["bound"] != "loss cap" if ls is None else True
+                if tg is None:
+                    ok = ok and x["p_touch"] is None and (x["max_profit"] is None or x["max_profit"] >= risk_ - 1)
+                    if r["risk"] == "stop":
+                        ok = ok and abs(x["p_first"] + x["p_stop"] + x["p_open"] - 100) < 0.3
+                else:
+                    ok = ok and (x["max_profit"] is None or x["max_profit"] >= tg) and x["p_touch"] >= x["p_target"]
+                if not ok or x["ev"] > 0.01 * 10000:
+                    ubad.append((tg, ls, rk, hold, x["kind"], x["lots"], x["max_profit"], x["max_loss"], x["capital"], x["bound"], x["ev"]))
+    check("wizard unlimited: no max loss = no stop and lots from the capital; no target = ranked on profit, best case at least the risk (no 99%-for-pennies); no fair-odds ceiling; 0 still refused",
+          n3 > 15 and not ubad and not W.recommend(near, [], 500000, 0, 1000)["ok"] and not W.recommend(near, [], 500000, 1000, 0)["ok"], f"{n3} {ubad[:3]}")
+    # the exit: sessions, nights and weekends on the trading clock; never past expiry; the expiry itself is the whole variance
+    exp_dt = datetime(2026, 12, 8, 15, 30, tzinfo=IST)
+    hz = {h: W.horizon(h, fri, exp_dt) for h in W.HOLDS}
+    late, sat = datetime(2026, 12, 4, 16, 0, tzinfo=IST), datetime(2026, 12, 5, 12, 0, tzinfo=IST)
+    sh = [W.hold_share(fri, hz[h], exp_dt) for h in ("today", "1", "2")]
+    check("wizard exit: today = 15:15 of today's session (the next one after the close or at a weekend), N sessions on skip the weekend, capped at expiry; variance share grows to 1",
+          hz["today"] == datetime(2026, 12, 4, 15, 15, tzinfo=IST) and hz["1"] == datetime(2026, 12, 7, 15, 15, tzinfo=IST) and hz["3"] == exp_dt
+          and W.horizon("today", late, exp_dt) == W.horizon("today", sat, exp_dt) == hz["1"] and hz["expiry"] == exp_dt
+          and 0 < sh[0] < sh[1] < sh[2] < 1 and W.hold_share(fri, exp_dt, exp_dt) == 1.0
+          and W.hold_share(datetime(2026, 12, 8, 16, 0, tzinfo=IST), exp_dt, exp_dt) is None, f"{hz} {sh}")
+    e0, t0 = W.recommend(near, [f1, f2], 500000, 10000, 15000, "up", hold="expiry", now=fri, risk="cap"), W.recommend(near, [f1, f2], 500000, 10000, 15000, "up", hold="today", now=fri, risk="cap")
+    sp_e = next(x for x in e0["recs"] if x["kind"] == "Bull call spread")
+    sp_t = next(x for x in t0["recs"] if x["kind"] == "Bull call spread")
+    check("wizard exit today: a narrower move (lower chance at the exit, smaller sd), no expiry-day margin, the exit named; a bad hold is refused",
+          t0["sd"] < e0["sd"] and t0["exit"].startswith("Fri 04-Dec 15:15") and not t0["expiry_day"] and e0["expiry_day"] and e0["at_expiry"] and not t0["at_expiry"]
+          and sp_t["capital"] / sp_t["lots"] < sp_e["capital"] / sp_e["lots"] and sum(x["p_target"] for x in t0["recs"]) < sum(x["p_target"] for x in e0["recs"])
+          and not W.recommend(near, [], 500000, 10000, 15000, hold="week")["ok"], f"{t0['exit']} {t0['sd']} {e0['sd']}")
     c = W.recommend(near, [f1, f2], 1000000, 10000, 30000, "cal")
     thin = W.recommend(near, [chain(exps[1], 11.0, 0.135, oi=200), chain(exps[3], 25.0, 0.137, spr=0.12)], 1000000, 10000, 30000, "cal")
     mixed = W.recommend(near, [chain(exps[1], 11.0, 0.135, oi=200), f2], 1000000, 10000, 30000, "cal")
@@ -6110,9 +6189,12 @@ def test_strategy_wizard():
     x = c["recs"][0]
     check("wizard: a calendar is sized on expiry-day margin (no calendar benefit), and a lower far IV lowers its best case",
           x["capital"] > 1.5 * x["margin_now"] and x["max_profit_iv"] < x["max_profit"] and x["max_loss"] >= x["debit"], str({k: x[k] for k in ("capital", "margin_now", "max_profit", "max_profit_iv")}))
-    s1 = W.recommend(near, [f1], 500000, 400000, 5000, "range")
+    s1 = W.recommend(near, [f1], 500000, 400000, 5000, "range", risk="cap")
     check("wizard: an impossible ask returns no trade, the closest ones and the fair-odds ceiling", not s1["recs"] and s1["short"] and s1["ceiling"] < 2
           and all(z["max_profit"] < 400000 and z["max_loss"] <= 5001 for z in s1["short"]), str(s1["ceiling"]))
+    uq = W.recommend(near, [chain(exps[1], 11.0, 0.135, quotes=False)], 1000000, 10000, 30000, "cal")
+    check("wizard: no calendar on last prices (the near-far gap would be stale); the reason is named",
+          not uq["recs"] and uq["rejected"]["no live quotes"] > 0 and uq["far"][0]["why"] == "no live quotes", str(uq["far"]))
     nq = W.recommend(chain(exps[0], 4.0, 0.13, quotes=False), [], 500000, 10000, 15000)
     check("wizard: no quotes after hours = last prices, and it says so; bad inputs are refused",
           nq["ok"] and nq["recs"] and nq["quoted"] is False and not W.recommend(near, [], 0, 1, 1)["ok"] and not W.recommend(near, [], 100, 1, 200)["ok"])
@@ -6130,14 +6212,33 @@ def test_strategy_wizard():
     finally:
         S._cached_chain = saved
     check("wizard server: near chain plus at most three far ones, all through the shared cache; a failed expiry is named",
-          o["ok"] and o["skipped"] == [exps[2]] and len(calls) == 4 and all(a > 0 for _, a in calls) and len(o["far"]) == 2, str(calls))
+          o["ok"] and o["skipped"] == [exps[2]] and len(calls) == 4 and all(a > 0 for _, a in calls) and len(o["far"]) == 2 and o["rolled"] is None, str(calls))
+    calls.clear()
+    gone = dict(near, dte=1 / 86400)                                  # expiry evening: the feed still serves today's expiry
+
+    def fake2(sym, exp, band, client="?", max_age=0.0):
+        calls.append(exp)
+        return {None: gone, exps[1]: f1, exps[2]: f2, exps[3]: f2}[exp], {}
+    try:
+        S._cached_chain = fake2
+        o2 = S._wizard("NIFTY", "", 500000, 10000, 15000, "any")
+        o3 = S._wizard("NIFTY", "", 500000, 10000, 15000, "any", "week")
+        o4 = S._wizard("NIFTY", "", 500000, None, None, "any")
+    finally:
+        S._cached_chain = saved
+    check("wizard server: a closed near expiry rolls to the next one and says so; the exit choice is passed through",
+          o2["ok"] and o2["rolled"] == exps[0] and o2["expiry"] == exps[1] and calls[:2] == [None, exps[1]]
+          and not o3["ok"] and "hold must be" in o3["msg"] and o3["rolled"] == exps[0] and o4["ok"] and o4["target"] is None and o4["loss"] is None
+          and 'num("target"), num("loss")' in open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read(), f"{calls} {o2.get('msg')}")
     # --- page
     d = open(DASH, encoding="utf-8").read()
     panel = d[d.index('id="tab-strategy"'):d.index('id="tab-builder"')]
     js = ("const fmtInt=n=>String(Math.round(n)),fmtRupee=n=>'Rs'+Math.round(n),escapeHtml=s=>String(s),renderPayoffSvg=()=>'<svg></svg>';\n"
           + "\n".join(_js_func(d, f) for f in ("_wizZone", "_wizCard", "_wizHtml", "_wizRupees"))
-          + f"\nconst A={json.dumps(c)},B={json.dumps(s1)};"
-          + "\nconsole.log(JSON.stringify({a:_wizHtml(A),b:_wizHtml(B),c:_wizHtml({ok:false,msg:'nope'}),r:_wizRupees({unit:'pct',capital:500000,target:2,loss:3}),s:_wizRupees({unit:'rs',capital:500000,target:2,loss:3})}))")
+          + f"\nconst A={json.dumps(c)},B={json.dumps(s1)},C={json.dumps(dict(t0, rolled=exps[0]))},D={json.dumps(nq)},E={json.dumps(W.recommend(near, [f1, f2], 500000, 10000, 10000, 'any', hold='today', now=fri))},U={json.dumps(W.recommend(near, [f1, f2], 500000, None, None, 'any', hold='today', now=fri))},V={json.dumps(W.recommend(near, [f1, f2], 500000, None, 10000, 'any', now=fri))};"
+          + "\nA.recs[0].legs[0].touch_lots=0;D.recs[0].legs[0].touch_lots=0;"
+          + "\nconsole.log(JSON.stringify({a:_wizHtml(A),b:_wizHtml(B),c:_wizHtml({ok:false,msg:'nope'}),r:_wizRupees({unit:'pct',capital:500000,target:2,loss:3}),s:_wizRupees({unit:'rs',capital:500000,target:2,loss:3}),"
+            "t:_wizHtml(C),d:_wizHtml(D),e:_wizHtml(E),u:_wizHtml(U),v:_wizHtml(V),w:_wizRupees({unit:'pct',capital:500000,target:2,loss:3,targetUnl:true,lossUnl:true})}))")
     res = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
     try:
         h = json.loads(res.stdout.strip().splitlines()[-1])
@@ -6147,6 +6248,23 @@ def test_strategy_wizard():
           'id="wizRun"' in panel and "data-wiz-idx" in h.get("a", "") and "Calendar far legs" in h.get("a", "") and "expiry day drops the" in h.get("a", "")
           and "Nothing meets the target" in h.get("b", "") and "nope" in h.get("c", "") and "undefined" not in h["a"] + h["b"] and "NaN" not in h["a"] + h["b"]
           and h["r"] == {"capital": 500000, "target": 10000, "loss": 15000} and h["s"]["target"] == 2, res.stderr[-300:])
+    check("wizard page: an Exit choice sent to the server and kept; touch chance and the exit shown; a rolled expiry named; no slicing advice without live depth",
+          'id="wizHold"' in panel and all(f'value="{v}"' in panel for v in W.HOLDS) and "hold: 'wizHold'" in d and "hold: c.hold" in _js_func(d, "_wizRun")
+          and "Touches target before exit" in h.get("t", "") and "Fri 04-Dec 15:15" in h.get("t", "") and f"The {exps[0]} expiry has closed" in h.get("t", "")
+          and "at the 08-Dec-2026 expiry" in h.get("a", "") and "work the order in slices" in h.get("a", "") and "work the order in slices" not in h.get("d", "")
+          and "undefined" not in h.get("t", "") + h.get("d", "") and "NaN" not in h.get("t", "") + h.get("d", ""), res.stderr[-300:])
+    e_ = h.get("e", "")
+    check("wizard page: 'Max loss is' stop / hard cap sent to the server and kept; a stop card shows target-before-stop, stopped first, the stop, gap risk and capital used",
+          'id="wizRisk"' in panel and 'value="stop"' in panel and "risk: 'wizRisk'" in d and "risk: c.risk" in _js_func(d, "_wizRun")
+          and all(k in e_ for k in ("target before stop", "Stopped first", "Neither by exit", "Gap risk", "of capital", "Max loss is your stop"))
+          and "target before stop" not in h.get("t", "") and "Touches target before exit" in h.get("t", "") and "undefined" not in e_ and "NaN" not in e_, res.stderr[-300:])
+    u_, v_ = h.get("u", ""), h.get("v", "")
+    check("wizard page: Unlimited ticks for target and max loss (sent as 'unlimited', grey the box and the stop switch); unlimited results render without a ceiling or blanks",
+          'id="wizTargetUnl"' in panel and 'id="wizLossUnl"' in panel and "?? 'unlimited'" in _js_func(d, "_wizRun") and "wizRisk" in _js_func(d, "_wizUnl")
+          and h.get("w") == {"capital": 500000, "target": None, "loss": None}
+          and all(k in u_ for k in ("Target <b>unlimited</b>", "max loss <b>unlimited</b>", "No loss limit", "No target", "profit at exit", "In profit with"))
+          and "fair prices" not in u_ and all(k in v_ for k in ("profit at exit, never stopped", "Loss at exit, not stopped", "Max loss is your stop"))
+          and not any(b in u_ + v_ for b in ("undefined", "NaN", "null")), res.stderr[-300:])
     js = ("const els={serverUrl:{value:''}};let fetched=[];const _bldExpFetch=(s,e)=>fetched.push(e);const document={getElementById:()=>({classList:{contains:()=>true}})};"
           "const _bldExp={c:{},busy:{}};const builderState={legs:[{expiry:'N'},{expiry:'F'}]};\n" + _js_func(d, "_bldExpiries")
           + "\nconst d1={symbol:'NIFTY',expiry:'N',dte:4,strikes:[1],expiries_data:{}};_bldExpiries(d1);const f1=fetched.length;"

@@ -1912,6 +1912,12 @@
   .wiz-form label { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--muted); }
   .wiz-form input, .wiz-form select { background: var(--panel-3); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 6px 8px; font-size: 12.5px; font-family: 'IBM Plex Mono', monospace; }
   .wiz-form input { width: 100px; }
+  .wiz-fld { display: flex; flex-direction: column; gap: 4px; }
+  .wiz-fh { display: flex; align-items: center; gap: 8px; }
+  .wiz-form .wiz-fh label { flex-direction: row; align-items: center; }
+  .wiz-form label.wiz-unl { gap: 3px; font-size: 10px; cursor: pointer; }
+  .wiz-form .wiz-unl input { width: auto; padding: 0; margin: 0; accent-color: var(--accent, #2f81f7); }
+  .wiz-form input:disabled, .wiz-form select:disabled { opacity: .45; }
   .wiz-note { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin: 10px 0; }
   .wiz-note b { color: var(--text); }
   .wiz .strategy-grid { grid-template-columns: repeat(auto-fit, minmax(min(370px, 100%), 1fr)); }
@@ -3963,12 +3969,17 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         <h3>Strategy wizard<i class="hi" data-h="strat-wizard">i</i></h3>
         <div class="wiz-form" id="wizForm">
           <label>Capital ₹<input type="number" id="wizCapital" min="0" step="10000"></label>
-          <label>Target return<input type="number" id="wizTarget" min="0" step="any"></label>
-          <label>Max loss<input type="number" id="wizLoss" min="0" step="any"></label>
+          <div class="wiz-fld"><span class="wiz-fh"><label for="wizTarget">Target return</label><label class="wiz-unl"><input type="checkbox" id="wizTargetUnl">Unlimited</label></span><input type="number" id="wizTarget" min="0" step="any"></div>
+          <div class="wiz-fld"><span class="wiz-fh"><label for="wizLoss">Max loss</label><label class="wiz-unl"><input type="checkbox" id="wizLossUnl">Unlimited</label></span><input type="number" id="wizLoss" min="0" step="any"></div>
+          <label>Max loss is<select id="wizRisk"><option value="stop">My stop: fill the capital</option><option value="cap">A hard cap on the worst case</option></select></label>
           <label>In<select id="wizUnit"><option value="pct">% of capital</option><option value="rs">₹</option></select></label>
           <label>View<select id="wizView">
             <option value="any">Any</option><option value="up">Up</option><option value="down">Down</option>
             <option value="range">Range-bound</option><option value="move">Big move, either way</option><option value="cal">Calendars only</option>
+          </select></label>
+          <label>Exit<select id="wizHold">
+            <option value="expiry">Hold to expiry</option><option value="today">Today, by 15:15</option>
+            <option value="1">Next session, 15:15</option><option value="2">2 sessions on</option><option value="3">3 sessions on</option>
           </select></label>
           <button class="btn" id="wizRun">Find trades</button>
         </div>
@@ -36735,21 +36746,27 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // The work is in nse_wizard.py (/api/wizard). Runs only on the button: no polling, no orders.
   const _WIZ_KEY = 'wizCfgV1';
   const _WIZ = { res: null, busy: false };
-  const _WIZ_IDS = { capital: 'wizCapital', target: 'wizTarget', loss: 'wizLoss', unit: 'wizUnit', view: 'wizView' };
+  const _WIZ_IDS = { capital: 'wizCapital', target: 'wizTarget', loss: 'wizLoss', unit: 'wizUnit', view: 'wizView', hold: 'wizHold', risk: 'wizRisk', targetUnl: 'wizTargetUnl', lossUnl: 'wizLossUnl' };
   function _wizLoad() {
     let c = {};
     try { c = JSON.parse(localStorage.getItem(_WIZ_KEY) || '{}') || {}; } catch (_) {}
-    c = Object.assign({ capital: 500000, target: 2, loss: 2, unit: 'pct', view: 'any' }, c);
-    for (const [k, id] of Object.entries(_WIZ_IDS)) { const el = document.getElementById(id); if (el) el.value = c[k]; }
+    c = Object.assign({ capital: 500000, target: 2, loss: 2, unit: 'pct', view: 'any', hold: 'expiry', risk: 'stop', targetUnl: false, lossUnl: false }, c);
+    for (const [k, id] of Object.entries(_WIZ_IDS)) { const el = document.getElementById(id); if (el) { if (el.type === 'checkbox') el.checked = !!c[k]; else el.value = c[k]; } }
+    _wizUnl();
   }
   function _wizRead() {
     const c = {};
-    for (const [k, id] of Object.entries(_WIZ_IDS)) { const v = document.getElementById(id).value; c[k] = (k === 'unit' || k === 'view') ? v : (+v || 0); }
+    for (const [k, id] of Object.entries(_WIZ_IDS)) { const el = document.getElementById(id), v = el.value; c[k] = el.type === 'checkbox' ? el.checked : (k === 'unit' || k === 'view' || k === 'hold' || k === 'risk') ? v : (+v || 0); }
     return c;
   }
   function _wizRupees(c) {
     const f = c.unit === 'pct' ? c.capital / 100 : 1;
-    return { capital: c.capital, target: c.target * f, loss: c.loss * f };
+    return { capital: c.capital, target: c.targetUnl ? null : c.target * f, loss: c.lossUnl ? null : c.loss * f };
+  }
+  // "Unlimited" greys its box; with no max loss there is no stop, so the stop / hard-cap switch has nothing to say
+  function _wizUnl() {
+    const on = id => !!(document.getElementById(id) || {}).checked, set = (id, off) => { const el = document.getElementById(id); if (el) el.disabled = off; };
+    set('wizTarget', on('wizTargetUnl')); set('wizLoss', on('wizLossUnl')); set('wizRisk', on('wizLossUnl'));
   }
   function _wizZone(z) {
     return (z || []).map(([a, b]) => a == null && b == null ? 'anywhere' : a == null ? `≤ ${fmtInt(b)}` : b == null ? `≥ ${fmtInt(a)}` : `${fmtInt(a)} to ${fmtInt(b)}`).join(' or ') || '—';
@@ -36760,24 +36777,35 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         <td><span class="${l.action === 'BUY' ? 'pos-txt' : 'neg-txt'}">${l.action}</span> ${fmtInt(l.strike)} ${l.option_type}</td>
         <td>${escapeHtml(l.expiry.replace(/-\d{4}$/, ''))}</td><td>${l.price.toFixed(2)}</td>
         <td>${l.spread_pct == null ? '—' : l.spread_pct.toFixed(1) + '%'}</td><td>${fmtInt(l.oi)}</td><td class="${l.grade === 'good' ? 'pos-txt' : ''}">${l.grade}</td></tr>`).join('');
-    const slow = x.legs.filter(l => l.touch_lots < x.lots).length;
+    const stop = r.risk === 'stop' && x.p_first != null, unlT = r.target == null;
+    const slow = r.quoted ? x.legs.filter(l => l.touch_lots < x.lots).length : 0;   // no depth after hours: nothing to say
     const notes = [];
-    if (x.calendar) notes.push(`Close the far leg when the near one expires. ${fmtRupee(x.margin_now)} opens it, but expiry day drops the calendar margin benefit, so ${fmtRupee(x.capital)} is what holding needs. If far IV falls 10%, the chance of the target drops to ${x.p_target_iv}%.`);
+    if (x.calendar) notes.push((r.at_expiry ? 'Close the far leg when the near one expires. ' : `Close both legs by ${escapeHtml(r.exit)}. `)
+      + (r.expiry_day ? `${fmtRupee(x.margin_now)} opens it, but expiry day drops the calendar margin benefit, so ${fmtRupee(x.capital)} is what holding needs. ` : '')
+      + `If far IV falls 10%, the chance of ${unlT ? 'a profit' : 'the target'} drops to ${x.p_target_iv}% (the far leg is a model value).`);
     if (slow) notes.push(`${slow} leg${slow > 1 ? 's have' : ' has'} fewer lots at the touch than the ${x.lots} needed: work the order in slices.`);
     return `<div class="strat-card">
       <div class="strat-head">
         <div class="strat-title"><h3>${escapeHtml(x.kind)} · ${x.lots} lot${x.lots > 1 ? 's' : ''}</h3>
           <div class="strat-badges"><span class="cat-badge ${lean[0]}">${lean[1]}</span><span class="cplx-badge Basic">lots set by ${x.bound}</span></div></div>
-        <div class="pop-display"><div class="pop-value">${x.p_target}%</div><div class="pop-label">chance of target</div></div>
+        ${stop && unlT ? `<div class="pop-display" title="Chance of a profit at the exit without the stop being hit first (stop watched in steps on the trading clock), from the option prices"><div class="pop-value">${x.p_first}%</div><div class="pop-label">profit at exit, never stopped</div></div>`
+          : stop ? `<div class="pop-display" title="Chance the target comes before the stop, both watched continuously (gaps aside), from the option prices"><div class="pop-value">${x.p_first}%</div><div class="pop-label">target before stop</div></div>`
+          : unlT ? `<div class="pop-display" title="Chance the P&amp;L is above zero at the exit, from the option prices"><div class="pop-value">${x.p_target}%</div><div class="pop-label">profit at exit</div></div>`
+          : `<div class="pop-display" title="Chance the P&amp;L is at or above the target at the exit, from the option prices"><div class="pop-value">${x.p_target}%</div><div class="pop-label">target at exit</div></div>`}
       </div>
       <table class="wiz-legs"><thead><tr><th>Leg</th><th>Expiry</th><th>Price</th><th>Spread</th><th>OI</th><th>Liq.</th></tr></thead><tbody>${legs}</tbody></table>
       ${renderPayoffSvg(x.curve, x.breakevens, r.spot)}
       <div class="strat-metrics">
         <div class="strat-metric"><div class="m-label">Max profit</div><div class="m-value pos">${x.max_profit == null ? 'Open' : fmtRupee(x.max_profit)}</div></div>
-        <div class="strat-metric"><div class="m-label">Max loss</div><div class="m-value neg">${fmtRupee(x.max_loss)}</div></div>
-        <div class="strat-metric"><div class="m-label">Target needs ${escapeHtml(r.symbol)} at</div><div class="m-value">${_wizZone(x.zones)}</div></div>
-        <div class="strat-metric"><div class="m-label">Capital needed<span class="est-tag">EST</span></div><div class="m-value">${fmtRupee(x.capital)}</div></div>
-        <div class="strat-metric"><div class="m-label">Chance of any profit</div><div class="m-value">${x.p_profit}%</div></div>
+        ${stop ? `<div class="strat-metric"><div class="m-label">Stop</div><div class="m-value neg">${fmtRupee(x.stop)}</div></div>
+        <div class="strat-metric" title="The structure's own worst case at these lots: what a gap through the stop could cost"><div class="m-label">Gap risk (worst case)</div><div class="m-value neg">${fmtRupee(x.max_loss)}</div></div>`
+               : `<div class="strat-metric"><div class="m-label">Max loss</div><div class="m-value neg">${fmtRupee(x.max_loss)}</div></div>`}
+        <div class="strat-metric"><div class="m-label">${unlT ? 'In profit with' : 'Target needs'} ${escapeHtml(r.symbol)} at</div><div class="m-value">${_wizZone(x.zones)}</div></div>
+        <div class="strat-metric"><div class="m-label">Capital needed<span class="est-tag">EST</span></div><div class="m-value">${fmtRupee(x.capital)} <span style="color:var(--muted);font-size:.8em">${r.capital ? Math.round(100 * x.capital / r.capital) + '% of capital' : ''}</span></div></div>
+        ${stop ? `<div class="strat-metric"><div class="m-label">${unlT ? 'Stopped' : 'Stopped first'}</div><div class="m-value">${x.p_stop}%</div></div>
+        <div class="strat-metric" title="${unlT ? 'Not stopped, but closed at a loss at the exit' : 'Neither level reached by the exit: closed there at whatever it shows'}"><div class="m-label">${unlT ? 'Loss at exit, not stopped' : 'Neither by exit'}</div><div class="m-value">${x.p_open}%</div></div>`
+               : unlT ? '' : `<div class="strat-metric" title="Chance the target is there to book at some point before the exit (closing every leg at mid less half the spread). Flat ATM vol on the trading clock: a guide, not a win rate."><div class="m-label">Touches target before exit</div><div class="m-value">${x.p_touch == null ? '—' : x.p_touch + '%'}</div></div>
+        <div class="strat-metric"><div class="m-label">Any profit at exit</div><div class="m-value">${x.p_profit}%</div></div>`}
         <div class="strat-metric"><div class="m-label">Spread + charges</div><div class="m-value">${fmtRupee(x.cost)}</div></div>
       </div>
       ${notes.length ? `<div class="margin-note">${notes.join(' ')}</div>` : ''}
@@ -36791,9 +36819,15 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const rej = Object.entries(r.rejected).filter(([, n]) => n).map(([k, n]) => `${n} on ${k}`).join(', ');
     const calShown = list.some(x => x.calendar), cr = Object.entries(r.cal_rejected || {}).sort((a, b) => b[1] - a[1])[0];
     return `<div class="wiz-note">
-        ${r.recs.length ? '' : `<b>Nothing meets the target inside these limits.</b> ${r.short.length ? 'The closest are below; they stay inside your capital and max loss but fall short of the target. ' : ''}Lower the target or allow a larger loss.<br>`}
-        Target <b>${fmtRupee(r.target)}</b>, max loss <b>${fmtRupee(r.loss)}</b>, held to <b>${escapeHtml(r.expiry)}</b> (${r.dte} days, one standard deviation ±${fmtInt(r.sd)} points).
-        At fair prices no trade can reach that target more than <b>${r.ceiling}%</b> of the time.
+        ${r.recs.length ? '' : r.target == null ? '<b>Nothing fits inside these limits</b> with a best case at least as large as the risk. Allow a larger loss or more capital.<br>'
+          : `<b>Nothing meets the target inside these limits.</b> ${r.short.length ? 'The closest are below; they stay inside your capital and max loss but fall short of the target. ' : ''}Lower the target or allow a larger loss.<br>`}
+        Target <b>${r.target == null ? 'unlimited' : fmtRupee(r.target)}</b>, max loss <b>${r.loss == null ? 'unlimited' : fmtRupee(r.loss)}</b>, exit <b>${r.at_expiry ? 'at the ' + escapeHtml(r.expiry) + ' expiry' : escapeHtml(r.exit)}</b> (one standard deviation by then ±${fmtInt(r.sd)} points${r.at_expiry ? `, ${r.dte} days` : `; ${escapeHtml(r.expiry)} expiry in ${r.dte} days`}).
+        ${r.ceiling == null ? '' : `At fair prices no trade can reach that target more than <b>${r.ceiling}%</b> of the time, whether you hold or book it when it first shows.`}
+        ${r.loss == null ? '<br><b>No loss limit:</b> lots are set by the capital and liquidity. Defined-risk structures only, so the worst case on each card stays within the capital.' : ''}
+        ${r.target == null ? `<br><b>No target:</b> each trade is held to the exit${r.risk === 'stop' ? ' unless stopped' : ''} and ranked on finishing in profit. Only trades whose best case is at least the risk (${r.risk === 'stop' ? 'the stop' : 'their worst case'}) are shown, plus those with no cap on the upside.` : ''}
+        ${r.risk === 'stop' && r.target == null ? `<br><b>Max loss is your stop:</b> lots fill the capital (or stop where costs would take a quarter of the stop); a gap through the stop can cost up to each card's worst case.` : ''}
+        ${r.risk === 'stop' && r.target != null ? `<br><b>Max loss is your stop:</b> lots fill the capital (or stop where costs would take a quarter of the stop), so the target and stop sit close and nearly every trade reaches one of them near those fair odds, less costs. Cost and gap risk are what set them apart: odds within a point of the best count as a tie and the lower gap risk ranks first; a gap through the stop can cost up to each card's worst case.` : ''}
+        ${r.rolled ? `<br>The ${escapeHtml(r.rolled)} expiry has closed: this uses ${escapeHtml(r.expiry)}.` : ''}
         <br>Calendar far legs: ${far.length ? far.join(' · ') : 'none available'}.${r.skipped && r.skipped.length ? ` Not loaded: ${escapeHtml(r.skipped.join(', '))}.` : ''}${!calShown && cr && (r.view === 'any' || r.view === 'cal' || r.view === 'range') ? ` No calendar made the list; most were dropped on ${escapeHtml(cr[0])}.` : ''}
         ${rej ? `<br>Dropped: ${rej}.` : ''}
         ${r.quoted ? '' : '<br><b>No live bid and ask for some expiries:</b> last prices are used there and the spreads are not checked.'}
@@ -36807,7 +36841,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     try { localStorage.setItem(_WIZ_KEY, JSON.stringify(c)); } catch (_) {}
     _WIZ.busy = true; btn.disabled = true; btn.textContent = 'Working…';
     try {
-      const q = new URLSearchParams({ symbol: state.symbol, capital: m.capital, target: m.target, loss: m.loss, view: c.view });
+      const q = new URLSearchParams({ symbol: state.symbol, capital: m.capital, target: m.target ?? 'unlimited', loss: m.loss ?? 'unlimited', view: c.view, hold: c.hold || 'expiry', risk: c.risk || 'stop' });
       if (state.expiry && state.expiryUser) q.set('expiry', state.expiry);
       const res = await fetch(`${els.serverUrl.value.replace(/\/+$/, '')}/api/wizard?${q}`, { signal: AbortSignal.timeout(45000) });
       _WIZ.res = res.status === 404 ? { ok: false, msg: 'This server has no wizard yet: restart nse_chain_server.py.' } : await res.json();
@@ -36827,6 +36861,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
   _wizLoad();
   document.getElementById('wizRun').addEventListener('click', _wizRun);
+  for (const id of ['wizTargetUnl', 'wizLossUnl']) document.getElementById(id).addEventListener('change', _wizUnl);
   document.getElementById('wizForm').addEventListener('keydown', e => { if (e.key === 'Enter') _wizRun(); });
   document.getElementById('wizOut').addEventListener('click', e => { const b = e.target.closest('[data-wiz-idx]'); if (b) _wizToBuilder(+b.dataset.wizIdx); });
 
@@ -44295,7 +44330,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'compact-mode':      '<strong>Compact Mode</strong>Hides the decorative LORE-tier esoteric panels (hexagon chart, natural squares, digit-root wheel, vibration levels, and similar) across the Gann/Numerology tabs, leaving the load-bearing panels visible. Nothing is deleted — toggle it back anytime. Your choice is remembered. Useful once you know which panels you actually read.',
     'suggest-view':      '<strong>View &amp; Risk Filter</strong>Override the auto regime read with your own directional view (bullish / bearish / neutral / big-move), and optionally restrict to defined-risk structures only. With Auto, the engine infers the view from OC WTT/WTB status and IV context. Each suggestion now shows a live quantified preview — actual strikes, POP, credit/debit, max loss and EV computed from the current chain before you deploy.',
     'iv-rv':             '<strong>IV − Realized Vol Spread</strong>ATM IV minus intraday realized volatility (Parkinson estimator on session high/low, day-scaled, annualized). Positive spread = options are pricing MORE movement than the market is delivering — the core premium-selling edge. Negative = market moving more than options price in — short premium is negative-edge, own gamma instead. Early session readings are noisy (small sample); trust it more after 11:00.',
-    'strat-wizard':      '<strong>Strategy Wizard</strong>Enter your capital, the return you want and the most you can lose. It tries every defined-risk CE / PE structure on the liquid strikes and shows the best of each kind, with the most lots that fit your capital, your max loss and the liquidity of every leg.<br><br><b>Held to the near expiry.</b> Entries are at the ask (buys) and bid (sells), with Zerodha charges. Capital is a SPAN-style estimate including the extra expiry-day margin; check the real figure with your broker.<br><br><b>Chance of target</b> is what the option prices imply. It ranks trades by fit and cost; it is not a win rate or an edge, and it knows nothing about your view.<br><br><b>Liquidity.</b> A leg needs two-sided quotes, OI of 500 and volume of 100 contracts, and a spread within 4% or 0.5 points. These limits are judgement, not backtested.<br><br><b>Calendars</b> are priced against the next two expiries and the next monthly. The far leg is valued on the forward vol between the two expiries. The Scalping tab cannot place two-expiry trades.<br><br>Naked shorts are never offered: the max loss could not hold.',
+    'strat-wizard':      '<strong>Strategy Wizard</strong>Enter your capital, the return you want and the most you can lose. It tries every defined-risk CE / PE structure on the liquid strikes and shows the best of each kind, with the most lots that fit your capital, your max loss and the liquidity of every leg.<br><br><b>Exit.</b> Hold to the near expiry, or close by 15:15 today or a few sessions on. An early exit gets its share of the expiry\'s variance on the trading clock (sessions, nights, weekends) and every leg is repriced on its smile and closed at mid less half the spread. Entries are at the ask (buys) and bid (sells), with Zerodha charges. Capital is a SPAN-style estimate, with the extra expiry-day margin when the hold reaches expiry day; check the real figure with your broker.<br><br><b>Unlimited.</b> Target unlimited: no target; trades are held to the exit (unless stopped) and ranked on finishing in profit, among those whose best case is at least the risk (1:1) or uncapped, so 99%-for-pennies trades are left out. Max loss unlimited: no limit and no stop; lots are set by the capital, and only defined-risk structures are offered, so the worst case stays within the capital.<br><br><b>Max loss is my stop</b> (default): lots fill the capital, limited by liquidity and by costs (at most a quarter of the stop). The card shows the chance the target comes before the stop, with both watched continuously; gaps aside, that is exact from the option prices and sits near stop ÷ (stop + target), less costs. Gap risk is the structure\'s worst case at those lots; odds within a point of the best count as a tie and the lower gap risk ranks first.<br><br><b>Max loss is a hard cap</b>: lots are limited so the structure\'s worst case stays inside it, which with a small max loss leaves capital unused. The worst case is the worse of holding to expiry and closing at the exit, within a plausible move (±6 standard deviations, 8% to 15%).<br><br><b>Target at exit</b> is what the option prices imply. <b>Touches target before exit</b> is the chance it is there to book at some point first (flat ATM vol). They rank trades by fit and cost; neither is a win rate or an edge, and neither knows your view.<br><br><b>Liquidity.</b> A leg needs two-sided quotes, OI of 500 and volume of 100 contracts, and a spread within 4% or 0.5 points. These limits are judgement, not backtested.<br><br><b>Calendars</b> are priced against the next two expiries and the next monthly. The far leg is valued on the forward vol between the two expiries, scaled so its expected value is its price now; calendars need live quotes on both legs. The Scalping tab cannot place two-expiry trades.<br><br>Naked shorts are never offered: the max loss could not hold.',
     'risk-sizing':       '<strong>Risk-Based Lot Sizing</strong>Enter your max acceptable loss per trade; the builder computes max lots = risk ÷ (max loss per lot) for the current structure and warns when your quantity exceeds it. For undefined-risk structures (naked strangles, ratios) it refuses to size by max loss — those must be sized by margin and delta instead. Sizing decided before entry is the discipline that compounds.',
     'fii-score':         '<strong>FII Activity Score</strong>Directional bias from today\'s FII net flow against the 5-day average. <b>How to use:</b> a single day tells you very little - FII flow is noisy, frequently reverses, and is reported after the fact. What carries information is persistence: three or more days in the same direction has historically coincided with trend rather than noise. <b>Read it as context, never as a trigger:</b> the data reaches you after the market has already absorbed it, so its value is in framing the regime you are trading in, not in timing an entry. Cross-check against the index vs futures basis, since sustained FII buying usually shows up there first.',
     'be-distance':       '<strong>Breakeven Distance</strong>How far the underlying must move from current spot to reach each breakeven at expiry. For premium sellers: smaller distance = more at risk. For buyers: the distance tells you how much move you need just to break even before profiting.',

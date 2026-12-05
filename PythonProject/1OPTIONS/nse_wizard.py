@@ -6,9 +6,15 @@ recommend(near, fars, ...) takes the served chains (the near expiry and the cand
 tries every defined-risk structure the liquid strikes allow. No I/O, no orders, no broker call. Served by /api/wizard,
 shown at the top of the Strategy tab.
 
-How a trade is judged, held to the NEAR expiry:
-  * entry at the touch (buy at the ask, sell at the bid), Zerodha charges, and for a calendar the far leg's half spread
-    again on the way out;
+How a trade is judged, held to the exit (`hold`: the NEAR expiry, 15:15 today, or N more sessions):
+  * entry at the touch (buy at the ask, sell at the bid), Zerodha charges, and half the spread again on every leg still
+    open at the exit (a calendar's far leg; every leg before expiry);
+  * an exit before expiry gets its share of the near expiry's variance on the trading clock (nse_pro_live: sessions,
+    nights, weekends), the price density is narrowed to it and the legs are repriced on their smiles;
+  * the chance of touching the target at any time before the exit comes from a lattice on the same variance (flat ATM
+    vol), as the chance you could have booked it;
+  * max loss is the structure's worst, held to expiry or to the exit, within a plausible move (WORST_BAND): beyond it
+    only the exercise STT on a deep in-the-money wing keeps growing;
   * lots = the most that fit the capital, the loss cap and the liquidity of every leg;
   * the chance of reaching the target comes from the option prices themselves (the density implied by the near smile),
     so before costs every trade is worth about zero. It ranks trades by fit and cost. It is not an edge or a win rate.
@@ -23,8 +29,9 @@ Short straddles, strangles and other open-ended risks are never offered: the los
 from __future__ import annotations
 
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 
+import nse_pro_live as PL
 import nse_span
 from nse_trade import CHARGES, est_charges
 
@@ -40,6 +47,14 @@ IV_STRESS = 0.90                         # calendars: the same trade with the fa
 MAX_FAR_DAYS = 65
 TOP = 6
 VIEWS = ("any", "up", "down", "range", "move", "cal")      # cal = calendars only, the best one per far expiry
+HOLDS = ("expiry", "today", "1", "2", "3")                # exit: near expiry, 15:15 of today's session, or N sessions later
+EXIT_HM = (15, 15)                                        # the Scalper's square-off time
+WORST_BAND = (6.0, 0.08, 0.15)                            # max loss within ±6 sd of the move, at least ±8%, at most ±15%
+TOUCH_STEPS = 48                                          # the touch / stop lattice: equal variance steps to the exit (cells: half a step's sd)
+RISKS = ("stop", "cap")                                   # max loss is: a stop (lots fill the capital) or a hard cap on the worst case
+STOP_COST = 0.25                                          # stop mode: the round trip's costs may use at most this share of the stop
+STOP_TRY = 3                                              # stop mode: best candidates per kind (by the exit odds) run through the lattice
+NEAR_TIE = 0.01                                           # stop mode: odds within 1 point of the best are a tie, settled by the lower gap risk
 
 
 # ----------------------------------------------------------------------------- pricing (on the forward, undiscounted)
@@ -100,6 +115,64 @@ def far_expiries(all_exp, near):
     out = [e for _d, e in later[:2]]
     monthly = [e for d, e in later if last[(d.year, d.month)] == e and e not in out]
     return out + monthly[:1]
+
+
+# ----------------------------------------------------------------------------- the exit time
+def _close(d):
+    return datetime(d.year, d.month, d.day, *EXIT_HM, tzinfo=PL.IST)
+
+
+def _next_session(d):
+    d += timedelta(days=1)
+    while PL.no_session(d):
+        d += timedelta(days=1)
+    return d
+
+
+def horizon(hold, now, exp_dt):
+    """Exit time for `hold`: the expiry, 15:15 of today's session (the next one once today's has closed), or that plus
+    N sessions; never after the expiry."""
+    if hold == "expiry":
+        return exp_dt
+    d = now.date()
+    if PL.no_session(d) or now >= _close(d):
+        d = _next_session(d)
+    for _ in range(0 if hold == "today" else int(hold)):
+        d = _next_session(d)
+    return min(_close(d), exp_dt)
+
+
+def hold_share(now, h, exp_dt, clock=None):
+    """Share of the near expiry's remaining variance that falls between now and h on the trading clock; None once the
+    expiry has passed."""
+    ue = PL.variance_units(now, exp_dt, clock)
+    if ue <= 0:
+        return None
+    if h >= exp_dt:
+        return 1.0
+    return min(max((ue - PL.variance_units(h, exp_dt, clock)) / ue, 1e-4), 1.0)
+
+
+def _narrow(px, pr, F, w):
+    """The expiry density's prices pulled in to a horizon with share w of the variance (log deviations x sqrt(w)),
+    re-centred on the forward."""
+    if w >= 1:
+        return list(px)
+    a = math.sqrt(w)
+    y = [F * (x / F) ** a for x in px]
+    m = sum(p * v for p, v in zip(pr, y))
+    return [v * F / m for v in y]
+
+
+def _tiers(rs):
+    """Stop mode's order: the best score, then everything within NEAR_TIE of it by gap risk (the worst case at those
+    lots), then cost; repeat on the rest. With a stop the odds barely differ, the damage of a gap does."""
+    rs, out = sorted(rs, key=lambda r: -r["score"]), []
+    while rs:
+        cut = rs[0]["score"] - NEAR_TIE
+        out += sorted((r for r in rs if r["score"] >= cut), key=lambda r: (r["max_loss"], r["cost"]))
+        rs = [r for r in rs if r["score"] < cut]
+    return out
 
 
 # ----------------------------------------------------------------------------- one expiry
@@ -271,17 +344,29 @@ def _far_summary(b, near, gap):
     x = b.q[(k0, "CE")]
     return {"expiry": b.expiry, "dte": round(b.dte, 1), "iv": round(100 * b.atm_iv, 2), "atm": k0, "oi": round(x["oi"]), "vol": round(x["vol"]),
             "spread_pct": round(100 * (x["ask"] - x["bid"]) / x["mid"], 2) if x["two"] else None,
-            "ok": ok, "of": len(ks), "why": max(why, key=why.get) if why else ""}
+            "ok": ok, "of": len(ks), "why": max(why, key=why.get) if why else ("" if b.quoted and near.quoted else "no live quotes")}
 
 
-def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY"):
-    """capital, target, loss in rupees. Returns {ok, recs, short, ceiling, far, rejected, ...}."""
-    if not (capital > 0 and target > 0 and loss > 0):
-        return {"ok": False, "msg": "capital, target and max loss must all be above zero"}
-    if loss > capital:
+def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY", hold="expiry", now=None, clock=None, risk="stop"):
+    """capital, target, loss in rupees; hold one of HOLDS; now (IST, aware) and the trading clock only matter when the
+    exit is before expiry. risk: 'stop' = loss is a stop, lots fill the capital, ranked on the chance of the target
+    before the stop; 'cap' = the structure's worst case stays within loss. Returns {ok, recs, short, ceiling, ...}.
+    target None = unlimited: no target, ranked on the chance of a profit at the exit (with a stop: in profit at the exit
+    and never stopped), among trades whose max profit is at least the risk (the stop, else the worst case) or uncapped. loss None = unlimited: no limit and no stop, lots set by the capital (still defined risk only,
+    so the worst case stays inside the capital)."""
+    if not (capital > 0 and (target is None or target > 0) and (loss is None or loss > 0)):
+        return {"ok": False, "msg": "capital, target and max loss must be above zero (or unlimited)"}
+    if loss is not None and loss > capital:
         return {"ok": False, "msg": "max loss is larger than the capital"}
+    if loss is None:
+        risk = "cap" if risk in RISKS else risk                       # no stop to watch: the capital alone sets the size
+    T = target if target is not None else math.inf
     if view not in VIEWS:
         return {"ok": False, "msg": "view must be one of " + ", ".join(VIEWS)}
+    if risk not in RISKS:
+        return {"ok": False, "msg": "risk must be one of " + ", ".join(RISKS)}
+    if hold not in HOLDS:
+        return {"ok": False, "msg": "hold must be one of " + ", ".join(HOLDS)}
     near = Book(near_d)
     lot = int(_f(near_d.get("lot_size")))
     if not near.spot or not lot or near.coef is None:
@@ -289,32 +374,87 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY")
     fars = [b for b in (Book(d) for d in fars_d) if b.coef is not None and b.dte > near.dte + 0.5]
     gap = _f(near_d.get("strike_gap")) or 50.0
     books = [near] + fars
+
+    # ---- the exit: share w of the near expiry's variance, calendar years th to it
+    w, th, exp_day, label = 1.0, near.T, True, "the near expiry"
+    if hold != "expiry":
+        try:
+            ed = _exp_date(near.expiry)
+        except ValueError:
+            return {"ok": False, "msg": "the near expiry has no date"}
+        exp_dt = datetime(ed.year, ed.month, ed.day, 15, 30, tzinfo=PL.IST)
+        now = now or datetime.now(PL.IST)
+        h = horizon(hold, now, exp_dt)
+        w = hold_share(now, h, exp_dt, clock)
+        if w is None:
+            return {"ok": False, "msg": f"the {near.expiry} expiry has passed: pick the next one"}
+        th = min(max((h - now).total_seconds() / PL.YEAR_S, 0.0), near.T)
+        exp_day = h.date() == ed
+        if w < 1:
+            label = h.strftime("%a %d-%b %H:%M")
+    at_exp = w >= 1
     px, pr = near.density()
-    # exact corners for the worst case: every strike, and far out on both sides
-    ext = near.strikes + [near.F * 0.6, near.F * 1.6]
-    grid = px + ext
     n = len(px)
 
-    # the far legs' vol at the near expiry: forward variance between the two, carried along the far smile
-    fwd = [None]
-    for b in fars:
-        fv = (b.atm_iv ** 2 * b.T - near.atm_iv ** 2 * near.T) / (b.T - near.T)
-        fwd.append(math.sqrt(max(fv, 0.0025)) / b.atm_iv)
+    def band(wv):
+        k = min(max(WORST_BAND[0] * near.atm_iv * math.sqrt(near.T * wv), WORST_BAND[1]), WORST_BAND[2])
+        return near.F * math.exp(-k), near.F * math.exp(k)
 
-    val_c, liq_c = {}, {}
+    def mk(pts, wv):
+        lo, hi = band(wv)
+        g = pts + near.strikes + [lo, hi]
+        return g, [lo * (1 - 1e-9) <= S <= hi * (1 + 1e-9) for S in g]
+    grids = {"e": mk(px, 1.0)}
+    grids["h"] = grids["e"] if at_exp else mk(_narrow(px, pr, near.F, w), w)
+    grid = grids["h"][0]
 
-    def value(bi, K, typ, stress=1.0):
-        """Leg value per unit at the near expiry, on the grid."""
-        key = (bi, K, typ, stress)
-        if key not in val_c:
-            if bi == 0:
-                val_c[key] = [max(S - K, 0.0) if typ == "CE" else max(K - S, 0.0) for S in grid]
-            else:
-                b = books[bi]
-                dT, v, up = b.T - near.T, b.vol(K) * fwd[bi] * stress, b.F / near.F
-                df = math.exp(-R * dT)
-                val_c[key] = [df * b76(S * up, K, dT, v, typ) for S in grid]
-        return val_c[key]
+    # the far legs' vol: what is left of their variance after the near expiry's share w is spent, along their smile
+    val_c, liq_c, den_c, fix_c = {}, {}, {}, {}
+
+    def raw_val(bi, K, typ, S, wv, stress=1.0):
+        """Leg value per unit at the point where share wv of the near variance is spent, for near forwards S."""
+        b = books[bi]
+        if bi == 0 and wv >= 1:
+            return [max(x - K, 0.0) if typ == "CE" else max(K - x, 0.0) for x in S]
+        if bi == 0:
+            var, tr = b.vol(K) ** 2 * near.T * (1 - wv), near.T * (1 - wv)
+        else:
+            rem = max(b.atm_iv ** 2 * b.T - near.atm_iv ** 2 * near.T * wv, 0.0025 * (b.T - near.T * wv))
+            var, tr = (b.vol(K) * stress) ** 2 / b.atm_iv ** 2 * rem, b.T - near.T * wv
+        sv, up, df = math.sqrt(max(var, 1e-12)), b.F / near.F, math.exp(-R * tr)
+        return [df * b76(x * up, K, 1.0, sv, typ) for x in S]
+
+    def intrinsic(bi, K, typ, S, wv):
+        """The part of raw_val that is not time value: the discounted payoff on the leg's own forward."""
+        b = books[bi]
+        tr = near.T * (1 - wv) if bi == 0 else b.T - near.T * wv
+        up, df = b.F / near.F, math.exp(-R * tr)
+        return [df * (max(x * up - K, 0.0) if typ == "CE" else max(K - x * up, 0.0)) for x in S]
+
+    def anchor(bi, K, typ, wv):
+        """Scale on the leg's TIME value that makes its expected value at wv (on the density narrowed to wv) its
+        price now, carried at the rate: the smile held by strike is not a martingale on its own, and the gap would read
+        as free edge (it did on calendars). Only time value is scaled: scaling the whole price bent deep in-the-money
+        legs at extreme prices, so a spread's legs stopped offsetting (an iron condor closed today showed a 2.8 lakh
+        best case). Expiring near legs need none: the density is the smile's own."""
+        if bi == 0 and wv >= 1:
+            return 1.0
+        key = (bi, K, typ, wv)
+        if key not in fix_c:
+            if wv not in den_c:
+                den_c[wv] = _narrow(px, pr, near.F, wv)
+            raw, intr = raw_val(bi, K, typ, den_c[wv], wv), intrinsic(bi, K, typ, den_c[wv], wv)
+            ei = sum(p * v for p, v in zip(pr, intr))
+            et = sum(p * (v - i) for p, v, i in zip(pr, raw, intr))
+            tgt = books[bi].q[(K, typ)]["mid"] * math.exp(R * near.T * wv)
+            fix_c[key] = min(max((tgt - ei) / et, 0.0), 3.0) if et > 1e-9 else 1.0
+        return fix_c[key]
+
+    def leg_val(bi, K, typ, S, wv, stress=1.0):
+        a = anchor(bi, K, typ, wv)
+        if a == 1.0:
+            return raw_val(bi, K, typ, S, wv, stress)
+        return [i + a * (x - i) for x, i in zip(raw_val(bi, K, typ, S, wv, stress), intrinsic(bi, K, typ, S, wv))]
 
     def liq(bi, K, typ):
         key = (bi, K, typ)
@@ -322,20 +462,31 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY")
             liq_c[key] = books[bi].liq(K, typ)
         return liq_c[key]
 
-    def unit_pnl(legs, stress=1.0):
-        """Points per unit on the grid after the entry at the touch and the far legs' exit at theirs; plus STT on
-        long near legs that expire in the money."""
-        out = [0.0] * len(grid)
+    def unit_pnl(legs, g, wv, stress=1.0):
+        """Points per unit after the entry at the touch and half the spread out on every leg still open at wv; plus STT
+        on long near legs that expire in the money. g: a grid name ('e' at expiry, 'h' at the exit) or a price list."""
+        S = grids[g][0] if isinstance(g, str) else g
+        out = [0.0] * len(S)
         for bi, K, typ, sg in legs:
             q = books[bi].q[(K, typ)]
-            v = value(bi, K, typ, stress if bi else 1.0)
+            if isinstance(g, str):
+                key = (g, bi, K, typ, stress if bi else 1.0)
+                if key not in val_c:
+                    val_c[key] = leg_val(bi, K, typ, S, wv, stress if bi else 1.0)
+                v = val_c[key]
+            else:
+                v = leg_val(bi, K, typ, S, wv, stress if bi else 1.0)
+            expiring = bi == 0 and wv >= 1
             entry = q["ask"] if sg > 0 else q["bid"]
-            half = (q["ask"] - q["bid"]) / 2 if bi else 0.0
-            keep = 1 - CHARGES["stt_sell"] if (bi == 0 and sg > 0) else 1.0
+            half = 0.0 if expiring else (q["ask"] - q["bid"]) / 2
+            keep = 1 - CHARGES["stt_sell"] if (expiring and sg > 0) else 1.0
             out = [o + sg * (x * keep - entry) - half for o, x in zip(out, v)]
         return out
 
-    rej = {"liquidity": 0, "capital": 0, "loss cap": 0, "target": 0}
+    def worst(u, g):
+        return -min(x for x, m in zip(u, grids[g][1]) if m) * lot
+
+    rej = {"liquidity": 0, "capital": 0, "loss cap": 0, "costs": 0, "target": 0, "reward under risk": 0, "no live quotes": 0}
     cal_rej = {}
     found, short = {}, {}
     for kind, views, legs in structures(near, fars, gap):
@@ -348,60 +499,85 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY")
             rej[why] += 1
             if cal:
                 cal_rej[why] = cal_rej.get(why, 0) + 1
+        if cal and not all(books[bi].quoted for bi, *_ in legs):
+            no("no live quotes")                                      # a calendar is the gap between two prices: stale LTPs invent it
+            continue
         L = [liq(bi, K, typ) for bi, K, typ, _ in legs]
         if not all(g for g, _, _ in L):
             no("liquidity")
             continue
         buy = sum(books[bi].q[(K, t)]["ask"] for bi, K, t, sg in legs if sg > 0) * lot
         sell = sum(books[bi].q[(K, t)]["bid"] for bi, K, t, sg in legs if sg < 0) * lot
-        far_exit = sum(books[bi].q[(K, t)]["mid"] for bi, K, t, _ in legs if bi) * lot
-        n_far = sum(1 for bi, *_ in legs if bi)
-        fixed = est_charges(0, 0, len(legs) + n_far)
-        c1 = est_charges(buy, sell + far_exit, 0)
+
+        def charges(wv, _legs=legs, _b=buy, _s=sell):
+            """(per lot, fixed) charges: the entry, plus closing at mid every leg still open at wv."""
+            op = [(bi, K, t, sg) for bi, K, t, sg in _legs if not (bi == 0 and wv >= 1)]
+            eb = sum(books[bi].q[(K, t)]["mid"] for bi, K, t, sg in op if sg < 0) * lot
+            es = sum(books[bi].q[(K, t)]["mid"] for bi, K, t, sg in op if sg > 0) * lot
+            return est_charges(_b + eb, _s + es, 0), est_charges(0, 0, len(_legs) + len(op))
+        ce, fe = charges(1.0)
+        ch, fh = charges(w)
         debit = buy - sell
         if len(legs) > 1 and not cal and any(sg < 0 for *_, sg in legs) and not 0.02 * gap * lot < abs(debit):
             no("target")                                              # nothing to earn (or a crossed, stale quote)
             continue
-        u = unit_pnl(legs)
-        worst = -min(u) * lot
-        if cal:
-            worst = max(worst, debit)
-        if worst <= 0:                                                # a free lunch is a stale quote
+        ue = unit_pnl(legs, "e", 1.0)
+        we = max(worst(ue, "e"), debit) if cal else worst(ue, "e")
+        if we <= 0:                                                   # a free lunch is a stale quote
             no("liquidity")
             continue
-        by_loss = int((loss - fixed) // (worst + c1))
-        # ---- margin for one lot: now, and at its worst (expiry day)
+        uh = ue if at_exp else unit_pnl(legs, "h", w)
+        per_lot, fixed = we + ce, fe
+        if not at_exp:                                                # the worst of holding to expiry and closing at the exit
+            wh = max(worst(uh, "h"), debit) if cal else worst(uh, "h")
+            per_lot, fixed = max(per_lot, wh + ch), max(fe, fh)
+        by_loss = int((loss - fixed) // per_lot) if loss is not None else 10 ** 9
+        # ---- margin for one lot: now, and at its worst (expiry day, when the hold reaches it)
         sp = [{"strike": K, "option_type": t, "action": "BUY" if sg > 0 else "SELL", "qty_lots": 1, "iv": 100 * books[bi].vol(K),
                "premium": books[bi].q[(K, t)]["mid"]} for bi, K, t, sg in legs]
         shorts = sum(1 for *_, sg in legs if sg < 0)
         iv0 = 100 * near.atm_iv
         if not shorts:
-            now = peak = debit
+            now_m = peak = debit
         else:
-            now = max(nse_span.margin_estimate(sp, near.spot, iv0, near.dte, lot, symbol)["total"], debit)
-            peak = now
-            if cal:
-                naked = nse_span.margin_estimate([x for x in sp if x["action"] == "SELL"], near.spot, iv0, near.dte, lot, symbol)["total"]
-                peak = max(now, debit + naked)
-            peak += ELM_EXPIRY * near.spot * lot * shorts
-        by_cap = int((capital - fixed) // (peak + c1))
-        lots = min(by_loss, by_cap, min(c for _, _, c in L))
-        if lots < 1:
-            no("loss cap" if by_loss < 1 else "capital")
-            continue
+            now_m = max(nse_span.margin_estimate(sp, near.spot, iv0, near.dte, lot, symbol)["total"], debit)
+            peak = now_m
+            if exp_day:
+                if cal:
+                    naked = nse_span.margin_estimate([x for x in sp if x["action"] == "SELL"], near.spot, iv0, near.dte, lot, symbol)["total"]
+                    peak = max(now_m, debit + naked)
+                peak += ELM_EXPIRY * near.spot * lot * shorts
+        by_cap = int((capital - fixed) // (peak + ch))
+        by_liq = min(c for _, _, c in L)
+        rt = ch + lot * sum((0.5 if (bi == 0 and at_exp) else 1.0) * (books[bi].q[(K, t)]["ask"] - books[bi].q[(K, t)]["bid"]) for bi, K, t, _ in legs)
+        if risk == "cap":
+            lots = min(by_loss, by_cap, by_liq)
+            if lots < 1:
+                no("loss cap" if by_loss < 1 else "capital")
+                continue
+            bound = "liquidity" if lots < min(by_loss, by_cap) else ("loss cap" if by_loss <= by_cap else "capital")
+        else:                                                         # the stop: costs must leave it room, the capital sets the size
+            by_cost = int((STOP_COST * loss - fh) // rt) if rt > 0 else by_cap
+            lots = min(by_cap, by_liq, by_cost)
+            if lots < 1:
+                no("capital" if by_cap < 1 else "costs")
+                continue
+            bound = "liquidity" if lots == by_liq < min(by_cap, by_cost) else ("costs" if by_cost < by_cap else "capital")
 
-        def rupees(v, _l=lots, _c=c1, _f0=fixed):
+        def rupees(v, _l=lots, _c=ch, _f0=fh):
             return [_l * (x * lot - _c) - _f0 for x in v]
-        pnl = rupees(u)
+        pnl = rupees(uh)
         body = pnl[:n]
-        p_t = sum(p for p, x in zip(pr, body) if x >= target)
-        open_up = not cal and not shorts
+        p_t = sum(p for p, x in zip(pr, body) if (x >= target if target is not None else x > 0))
+        open_up = not cal and not shorts                              # no short leg caps it (a put's cap, the index at 0, is no use)
         max_p = None if open_up else max(pnl)
         rec = {"kind": kind, "views": views, "legs": legs, "lots": lots, "pnl": pnl, "p_target": p_t, "max_profit": max_p,
-               "max_loss": lots * (worst + c1) + fixed, "capital": lots * (peak + c1) + fixed, "margin_now": lots * now,
-               "grade": "good" if all(g == "good" for g, _, _ in L) else "ok", "cal": cal, "debit": lots * debit, "u": u,
-               "cost": lots * (c1 + lot * sum((1.0 if bi else 0.5) * (books[bi].q[(K, t)]["ask"] - books[bi].q[(K, t)]["bid"]) for bi, K, t, _ in legs)) + fixed,
-               "rupees": rupees, "bound": "liquidity" if lots < min(by_loss, by_cap) else ("loss cap" if by_loss <= by_cap else "capital")}
+               "max_loss": lots * per_lot + fixed, "capital": lots * (peak + ch) + fixed, "margin_now": lots * now_m,
+               "grade": "good" if all(g == "good" for g, _, _ in L) else "ok", "cal": cal, "debit": lots * debit,
+               "cost": lots * rt + fh, "rupees": rupees, "exit_all": charges(0.0), "bound": bound}
+        if target is None and max_p is not None and max_p < (loss if risk == "stop" else rec["max_loss"]):
+            no("reward under risk")                                   # no target: at least 1:1, else 99% odds of pennies win
+            continue
         if p_t < 0.005:
             no("target")
             if max_p is not None and max_p > 0 and (slot not in short or max_p > short[slot]["max_profit"]):
@@ -409,18 +585,90 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY")
             continue
         rec["ev"] = sum(p * x for p, x in zip(pr, body))
         rec["score"] = p_t - (LIQ["ok_pen"] if rec["grade"] == "ok" else 0)
-        best = found.get(slot)
-        if best is None or (round(rec["score"], 3), rec["ev"]) > (round(best["score"], 3), best["ev"]):
-            found[slot] = rec
+        keep = found.setdefault(slot, [])
+        keep.append(rec)
+        keep.sort(key=lambda r: (-round(r["score"], 3), -r["ev"]))
+        del keep[1 if risk == "cap" else STOP_TRY:]
+
+    sdh = near.F * near.atm_iv * math.sqrt(near.T * w)
+    # the lattice: log near forward over ±6 sd of the move to the exit, equal variance steps, flat ATM vol, no drift
+    sh = max(sdh / near.F, 1e-5)
+    dv = sh * sh / TOUCH_STEPS
+    dx = math.sqrt(dv) / 2
+    half = math.ceil(6 * sh / dx)
+    cells = 2 * half + 1
+    lat_S = [near.F * math.exp((j - half) * dx) for j in range(cells)]
+    bw = int(5 * math.sqrt(dv) / dx) + 1
+    ker = [math.exp(-0.5 * (d * dx + dv / 2) ** 2 / dv) for d in range(-bw, bw + 1)]
+    ker = [k / sum(ker) for k in ker]
+    for k in range(1, TOUCH_STEPS + 1):
+        grids[f"L{k}"] = (lat_S, None)
+
+    def paths(r, stop=None):
+        """On the lattice: (mass absorbed at the target, at the stop, mass still open at the exit, the open mass's P&L
+        summed, the open mass in profit). At each step the P&L closes every leg (mid less half the spread, all charges); the last step is the
+        exit itself. Without a stop the first is the chance the target is touched at all before the exit."""
+        ca, fa = r["exit_all"]
+        mass = [0.0] * cells
+        mass[half] = 1.0
+        hit = stp = ev = 0.0
+        for k in range(1, TOUCH_STEPS + 1):
+            new = [0.0] * cells
+            for i, m in enumerate(mass):
+                if m < 1e-12:
+                    continue
+                for d, kv in enumerate(ker, i - bw):
+                    if 0 <= d < cells:
+                        new[d] += m * kv
+            u = unit_pnl(r["legs"], f"L{k}", w * k / TOUCH_STEPS)
+            pnl = r["rupees"](u) if k == TOUCH_STEPS else [r["lots"] * (x * lot - ca) - fa for x in u]
+            for j, x in enumerate(pnl):
+                if new[j] and (x >= T or (stop is not None and x <= -stop)):
+                    if x >= T:
+                        hit += new[j]
+                    else:
+                        stp += new[j]
+                    new[j] = 0.0
+            mass = new
+        return hit, stp, sum(mass), sum(m * x for m, x in zip(mass, pnl)), sum(m for m, x in zip(mass, pnl) if x > 0)
+
+    def first(r):
+        """(target first, stop first, neither by the exit) with the stop and target watched continuously (gaps aside).
+        Marked at mid less the exit costs, the P&L is a martingale under the option prices, so
+        p_first * target - p_stop * stop + E[P&L; still open] = -round-trip costs: exact however close the levels sit.
+        The lattice only supplies the open part, which a coarse step barely changes (the hits it misses between steps
+        are what a discrete watch gets wrong)."""
+        ca, fa = r["exit_all"]
+        c0 = r["lots"] * (ca + lot * sum(books[bi].q[(K, t)]["ask"] - books[bi].q[(K, t)]["bid"] for bi, K, t, _ in r["legs"])) + fa
+        _h, stp, p_open, e_open, win = paths(r, loss)
+        if target is None:                                            # no target: in profit at the exit without being stopped
+            return win, stp, p_open - win
+        pf = min(max((loss * (1 - p_open) - e_open - c0) / (target + loss), 0.0), 1 - p_open)
+        return pf, 1 - p_open - pf, p_open
+
+    if risk == "stop":                                                # rank each kind's best few on target-before-stop
+        for slot, keep in found.items():
+            for r in keep:
+                r["p_first"], r["p_stop"], r["p_open"] = first(r)
+                r["score"] = r["p_first"] - (LIQ["ok_pen"] if r["grade"] == "ok" else 0)
+            keep[:] = _tiers(keep)
+            if keep and keep[0]["p_first"] < 0.005:                    # stopped or stuck nearly every time
+                rej["target"] += len(keep)
+                keep.clear()
+    found = {slot: keep[0] for slot, keep in found.items() if keep}
+
+    # prices on the grid are near forwards at the exit; shown as spot: the basis left at the exit
+    dsp = (near.spot / near.F) ** ((near.T - th) / near.T) if near.T > 0 else 1.0
 
     def out(r):
         pnl, order = r["pnl"], sorted(range(len(grid)), key=lambda i: grid[i])
-        pts = [(grid[i], pnl[i]) for i in order]
+        pts = [(grid[i] * dsp, pnl[i]) for i in order]
 
         def cross(level):
             return [a + (level - x) / (y - x) * (b - a) for (a, x), (b, y) in zip(pts, pts[1:]) if (x - level) * (y - level) < 0]
-        zones, lo = [], (None if pts[0][1] >= target else False)
-        for c in cross(target):
+        lev = target if target is not None else 0.0                  # unlimited target: where it is in profit
+        zones, lo = [], (None if pts[0][1] >= lev else False)
+        for c in cross(lev):
             if lo is False:
                 lo = c
             else:
@@ -428,11 +676,11 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY")
                 lo = False
         if lo is not False:
             zones.append([None if lo is None else round(lo), None])
-        sd = near.F * near.atm_iv * math.sqrt(near.T)
-        far_out = lambda x: x is None or abs(x - near.F) > 4.5 * sd  # noqa: E731  (exercise STT bends deep ITM spreads, far beyond any move)
-        zones = [[None if far_out(a) else a, None if far_out(b) else b] for a, b in zones if not (far_out(a) and far_out(b) and (a or 0) > near.F)]
+        sd = max(sdh, near.F * 0.002)
+        far_out = lambda x: x is None or abs(x - near.spot) > 4.5 * sd  # noqa: E731  (exercise STT bends deep ITM spreads, far beyond any move)
+        zones = [[None if far_out(a) else a, None if far_out(b) else b] for a, b in zones if not (far_out(a) and far_out(b) and (a or 0) > near.spot)]
         ks = [K for _, K, _, _ in r["legs"]]
-        a, b = min(near.F - 3 * sd, min(ks) - gap), max(near.F + 3 * sd, max(ks) + gap)
+        a, b = min(near.spot - 3 * sd, min(ks) - gap), max(near.spot + 3 * sd, max(ks) + gap)
         legs = []
         for bi, K, t, sg in r["legs"]:
             q, bk = books[bi].q[(K, t)], books[bi]
@@ -441,21 +689,26 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY")
                          "spread_pct": round(100 * (q["ask"] - q["bid"]) / q["mid"], 2) if q["two"] else None, "oi": round(q["oi"]), "vol": round(q["vol"]),
                          "touch_lots": int(q["aq"] if sg > 0 else q["bq"]), "grade": liq(bi, K, t)[0]})
         o = {"kind": r["kind"], "views": list(r["views"]), "lots": r["lots"], "legs": legs, "calendar": r["cal"], "grade": r["grade"], "bound": r["bound"],
-             "p_target": round(100 * r["p_target"], 1), "p_profit": round(100 * sum(p for p, x in zip(pr, pnl[:n]) if x > 0), 1),
+             "p_target": round(100 * r["p_target"], 1), "p_touch": round(100 * max(paths(r)[0], r["p_target"]), 1) if target is not None else None,
+             "p_profit": round(100 * sum(p for p, x in zip(pr, pnl[:n]) if x > 0), 1),
              "max_profit": None if r["max_profit"] is None else round(r["max_profit"]), "max_loss": round(r["max_loss"]),
              "capital": round(r["capital"]), "margin_now": round(r["margin_now"]), "debit": round(r["debit"]), "cost": round(r["cost"]),
              "ev": round(sum(p * x for p, x in zip(pr, pnl[:n]))), "zones": zones, "breakevens": [round(x, 1) for x in cross(0)],
              "curve": [[round(S, 1), round(x)] for S, x in pts if a <= S <= b][::3]}
+        if risk == "stop":
+            o.update(p_first=round(100 * r["p_first"], 1), p_stop=round(100 * r["p_stop"], 1), p_open=round(100 * r["p_open"], 1), stop=round(loss))
         if r["cal"]:
-            s = r["rupees"](unit_pnl(r["legs"], IV_STRESS))[:n]
-            o["p_target_iv"] = round(100 * sum(p for p, x in zip(pr, s) if x >= target), 1)
+            s = r["rupees"](unit_pnl(r["legs"], "h", w, IV_STRESS))[:n]
+            o["p_target_iv"] = round(100 * sum(p for p, x in zip(pr, s) if (x >= target if target is not None else x > 0)), 1)
             o["max_profit_iv"] = round(max(s))
         return o
 
-    recs = [out(r) for r in sorted(found.values(), key=lambda r: (-r["score"], -r["ev"]))[:TOP]]
+    ranked = _tiers(found.values()) if risk == "stop" else sorted(found.values(), key=lambda r: (-r["score"], -r["ev"]))
+    recs = [out(r) for r in ranked[:TOP]]
     sh = [] if recs else [out(r) for r in sorted(short.values(), key=lambda r: -r["max_profit"])[:3]]
     return {"ok": True, "symbol": symbol, "spot": near.spot, "forward": round(near.F, 1), "expiry": near.expiry, "dte": round(near.dte, 2),
-            "atm_iv": round(100 * near.atm_iv, 2), "sd": round(near.F * near.atm_iv * math.sqrt(near.T)), "lot": lot,
-            "capital": capital, "target": target, "loss": loss, "view": view, "ceiling": round(100 * loss / (loss + target), 1),
+            "atm_iv": round(100 * near.atm_iv, 2), "sd": round(sdh), "sd_expiry": round(near.F * near.atm_iv * math.sqrt(near.T)), "lot": lot,
+            "risk": risk, "hold": hold, "exit": label, "at_expiry": at_exp, "expiry_day": exp_day, "var_share": round(w, 4),
+            "capital": capital, "target": target, "loss": loss, "view": view, "ceiling": round(100 * loss / (loss + target), 1) if target and loss else None,
             "recs": recs, "short": sh, "far": [_far_summary(b, near, gap) for b in fars], "rejected": rej, "cal_rejected": cal_rej,
             "quoted": all(b.quoted for b in books)}

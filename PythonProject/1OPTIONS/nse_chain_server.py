@@ -7206,14 +7206,23 @@ def _pro_risk_legs(items, chain=None):
     return legs, under, lot, spot, (atm or sorted(l["iv"] for l in legs)[len(legs) // 2])
 
 
-def _wizard(symbol: str, expiry, capital: float, target: float, loss: float, view: str) -> dict:
+def _wizard(symbol: str, expiry, capital: float, target, loss, view: str, hold: str = "expiry", risk: str = "stop") -> dict:
     """Strategy wizard (Strategy tab): the near chain plus up to three far expiries for calendars, through the shared
-    chain cache, so a run costs at most one quote call per expiry that is not already on screen. No orders."""
+    chain cache, so a run costs at most one quote call per expiry that is not already on screen. No orders.
+    A near expiry within 15 minutes of its close (or past it, before the feed rolls) gives way to the next one."""
+    import nse_pro_live as PL
     import nse_wizard as W
     symbol = (symbol or "NIFTY").upper()
     near, _m = _cached_chain(symbol, expiry or None, 4, client="wizard", max_age=15)
     if near.get("error") or not near.get("strikes"):
         return {"ok": False, "msg": near.get("error") or "no chain"}
+    rolled = None
+    if near.get("dte") is not None and float(near["dte"]) < 15 / 1440:
+        nxt = W.far_expiries(near.get("all_expiries"), near.get("expiry"))[:1]
+        d = _cached_chain(symbol, nxt[0], 4, client="wizard", max_age=15)[0] if nxt else {}
+        if not (d.get("strikes") and d.get("expiry") == nxt[0]):
+            return {"ok": False, "msg": f"the {near.get('expiry')} expiry has closed and the next one did not load"}
+        rolled, near = near.get("expiry"), d
     fars, skipped = [], []
     have = near.get("expiries_data") or {}                  # the NSE source already carries the other expiries
     for e in W.far_expiries(near.get("all_expiries"), near.get("expiry")):
@@ -7228,8 +7237,8 @@ def _wizard(symbol: str, expiry, capital: float, target: float, loss: float, vie
                 skipped.append(e)
         except Exception:  # noqa: BLE001
             skipped.append(e)
-    out = W.recommend(near, fars, capital, target, loss, view, symbol)
-    return dict(out, skipped=skipped, session=near.get("session_state"), timestamp=near.get("timestamp"))
+    out = W.recommend(near, fars, capital, target, loss, view, symbol, hold=hold, clock=(PL.calib() or {}).get("clock"), risk=risk)
+    return dict(out, skipped=skipped, rolled=rolled, session=near.get("session_state"), timestamp=near.get("timestamp"))
 
 
 def _pro_risk(items) -> dict:
@@ -8171,7 +8180,8 @@ class Handler(BaseHTTPRequestHandler):
                 if sym_ not in nse_span.INDEX_SYMBOLS:
                     self._send_json({"ok": False, "msg": "index options only: stock options settle by delivery"})
                 else:
-                    self._send_json(_wizard(sym_, g("expiry"), float(g("capital", "0")), float(g("target", "0")), float(g("loss", "0")), g("view", "any")))
+                    num = lambda k: None if g(k, "0").strip().lower() in ("unlimited", "inf", "none") else float(g(k, "0"))  # noqa: E731
+                    self._send_json(_wizard(sym_, g("expiry"), float(g("capital", "0")), num("target"), num("loss"), g("view", "any"), g("hold", "expiry"), g("risk", "stop")))
             except Exception as e:  # noqa: BLE001
                 self._send_json({"ok": False, "msg": f"{type(e).__name__}: {e}"})
             return
