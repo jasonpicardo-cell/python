@@ -7206,7 +7206,7 @@ def _pro_risk_legs(items, chain=None):
     return legs, under, lot, spot, (atm or sorted(l["iv"] for l in legs)[len(legs) // 2])
 
 
-def _wizard(symbol: str, expiry, capital: float, target, loss, view: str, hold: str = "expiry", risk: str = "stop") -> dict:
+def _wizard(symbol: str, expiry, capital: float, target, loss, view: str, hold: str = "expiry", risk: str = "stop", naked: bool = True) -> dict:
     """Strategy wizard (Strategy tab): the near chain plus up to three far expiries for calendars, through the shared
     chain cache, so a run costs at most one quote call per expiry that is not already on screen. No orders.
     A near expiry within 15 minutes of its close (or past it, before the feed rolls) gives way to the next one."""
@@ -7237,7 +7237,7 @@ def _wizard(symbol: str, expiry, capital: float, target, loss, view: str, hold: 
                 skipped.append(e)
         except Exception:  # noqa: BLE001
             skipped.append(e)
-    out = W.recommend(near, fars, capital, target, loss, view, symbol, hold=hold, clock=(PL.calib() or {}).get("clock"), risk=risk)
+    out = W.recommend(near, fars, capital, target, loss, view, symbol, hold=hold, clock=(PL.calib() or {}).get("clock"), risk=risk, naked=naked)
     return dict(out, skipped=skipped, rolled=rolled, session=near.get("session_state"), timestamp=near.get("timestamp"))
 
 
@@ -8181,7 +8181,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json({"ok": False, "msg": "index options only: stock options settle by delivery"})
                 else:
                     num = lambda k: None if g(k, "0").strip().lower() in ("unlimited", "inf", "none") else float(g(k, "0"))  # noqa: E731
-                    self._send_json(_wizard(sym_, g("expiry"), float(g("capital", "0")), num("target"), num("loss"), g("view", "any"), g("hold", "expiry"), g("risk", "stop")))
+                    self._send_json(_wizard(sym_, g("expiry"), float(g("capital", "0")), num("target"), num("loss"), g("view", "any"), g("hold", "expiry"), g("risk", "stop"),
+                                                      g("naked", "1").strip().lower() not in ("0", "off", "false", "no")))
             except Exception as e:  # noqa: BLE001
                 self._send_json({"ok": False, "msg": f"{type(e).__name__}: {e}"})
             return

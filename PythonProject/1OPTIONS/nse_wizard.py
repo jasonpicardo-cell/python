@@ -3,7 +3,7 @@
 nse_wizard.py - Strategy wizard: capital, target and maximum loss in; CE / PE legs, strikes, expiry and lots out.
 
 recommend(near, fars, ...) takes the served chains (the near expiry and the candidate far expiries for calendars) and
-tries every defined-risk structure the liquid strikes allow. No I/O, no orders, no broker call. Served by /api/wizard,
+tries every structure in the Strategy tab's library that the liquid strikes allow. No I/O, no orders, no broker call. Served by /api/wizard,
 shown at the top of the Strategy tab.
 
 How a trade is judged, held to the exit (`hold`: the NEAR expiry, 15:15 today, or N more sessions):
@@ -24,7 +24,9 @@ Calendars: the far leg is revalued at the near expiry on the FORWARD vol between
 flatter the trade whenever the near week is rich). SEBI's circular of 1 Oct 2024 withdrew the calendar margin benefit on
 expiry day and added 2% on short index options that day, so a calendar is sized on the naked short's margin.
 
-Short straddles, strangles and other open-ended risks are never offered: the loss cap could not hold.
+Naked shorts (more calls or puts sold than bought: short straddle / strangle / guts, naked call or put, jade lizard,
+front ratios, ladders, synthetics) are tried when `naked` is on (the default, Jason's choice): their loss has no floor, so
+the max loss shown is the worst within WORST_BAND, not a cap, and their margin is the naked SPAN estimate.
 """
 from __future__ import annotations
 
@@ -284,49 +286,115 @@ class Book:
 
 # ----------------------------------------------------------------------------- structures
 def structures(near, fars, gap):
-    """Yield (kind, views, legs); legs = [(book index, strike, CE/PE, +1 buy / -1 sell)], book 0 = near."""
+    """Yield (kind, views, legs); legs = [(book index, strike, CE/PE, signed lots per unit: +1 buy, -2 sell two)],
+    book 0 = near. Every structure in the Strategy tab's library that options alone can build, over a range of strikes
+    and widths; structures with a strike missing from a chain are left out here. The futures overlays (covered call,
+    protective put) are a short put and a long call by parity, and a box spread has no view: none are built."""
     ks = near.strikes
-    has = set(ks)
+    has = [set(ks)] + [set(b.strikes) for b in fars]
     atm = min(ks, key=lambda k: abs(k - near.F))
     sd = near.F * near.atm_iv * math.sqrt(near.T)
     n = max(3, min(25, math.ceil(2.2 * sd / gap)))
     st = max(1, round(n / 10))
     W = [w * st for w in (1, 2, 3, 4, 6, 8, 10)]
     offs = list(range(-2 * st, n + 1, st))
-    for side, typ, opp, view in ((1, "CE", "PE", "up"), (-1, "PE", "CE", "down")):
-        bull = side > 0
-        for o in offs:
-            K = atm + side * o * gap                                  # o > 0 = out of the money for `typ`
-            yield ("Long call" if bull else "Long put"), (view, "move"), [(0, K, typ, 1)]
-            for w in W:
-                yield ("Bull call spread" if bull else "Bear put spread"), (view,), [(0, K, typ, 1), (0, K + side * w * gap, typ, -1)]
-                S = atm - side * o * gap                              # o > 0 = out of the money for `opp`
-                yield ("Bull put spread" if bull else "Bear call spread"), (view,), [(0, S, opp, -1), (0, S - side * w * gap, opp, 1)]
-    for c in (-st, 0, st):
-        C = atm + c * gap
-        yield "Long straddle", ("move",), [(0, C, "CE", 1), (0, C, "PE", 1)]
-        for w in W[1:] + [14 * st]:
-            yield "Iron fly", ("range",), [(0, C, "CE", -1), (0, C, "PE", -1), (0, C + w * gap, "CE", 1), (0, C - w * gap, "PE", 1)]
     pos = list(range(st, n + 1, st))
-    for i in pos:
-        for j in pos:
-            if abs(i - j) > 2 * st:
-                continue
-            P, C = atm - i * gap, atm + j * gap
-            yield "Long strangle", ("move",), [(0, C, "CE", 1), (0, P, "PE", 1)]
-            for w in W:
-                yield "Iron condor", ("range",), [(0, C, "CE", -1), (0, C + w * gap, "CE", 1), (0, P, "PE", -1), (0, P - w * gap, "PE", 1)]
-    for fi in range(1, len(fars) + 1):
-        for o in range(-min(n, 8 * st), min(n, 8 * st) + 1, st):
-            K = atm + o * gap
-            if K not in has:
-                continue
-            v = "range" if abs(o) * gap <= 0.4 * sd else ("up" if o > 0 else "down")
-            for typ in ("CE", "PE"):
-                yield "Calendar", (v,), [(0, K, typ, -1), (fi, K, typ, 1)]
-        for o in pos:
-            C, P = atm + o * gap, atm - o * gap
-            yield "Double calendar", ("range",), [(0, C, "CE", -1), (0, P, "PE", -1), (fi, C, "CE", 1), (fi, P, "PE", 1)]
+    mid = (-st, 0, st)
+
+    def side_view(c, up="up", down="down"):                         # a centre near the money is a range view
+        return "range" if abs(c) * gap <= 0.4 * sd else (up if c > 0 else down)
+
+    def gen():
+        for side, typ, opp, view in ((1, "CE", "PE", "up"), (-1, "PE", "CE", "down")):
+            bull = side > 0
+            for o in offs:
+                K = atm + side * o * gap                                  # o > 0 = out of the money for `typ`
+                yield ("Long call" if bull else "Long put"), (view, "move"), [(0, K, typ, 1)]
+                yield ("Naked put" if bull else "Naked call"), (view,), [(0, atm - side * o * gap, opp, -1)]
+                for w in W:
+                    yield ("Bull call spread" if bull else "Bear put spread"), (view,), [(0, K, typ, 1), (0, K + side * w * gap, typ, -1)]
+                    S = atm - side * o * gap                              # o > 0 = out of the money for `opp`
+                    yield ("Bull put spread" if bull else "Bear call spread"), (view,), [(0, S, opp, -1), (0, S - side * w * gap, opp, 1)]
+                for w in W[:4]:
+                    J = K + side * w * gap
+                    yield ("Call ratio backspread" if bull else "Put ratio backspread"), (view, "move"), [(0, K, typ, -1), (0, J, typ, 2)]
+                    yield ("Call ratio spread" if bull else "Put ratio spread"), (view, "range"), [(0, K, typ, 1), (0, J, typ, -2)]
+                    yield ("Bull call ladder" if bull else "Bear put ladder"), (view, "range"), [(0, K, typ, 1), (0, J, typ, -1), (0, J + side * w * gap, typ, -1)]
+                    yield ("Bear call ladder" if bull else "Bull put ladder"), (view, "move"), [(0, K, typ, -1), (0, J, typ, 1), (0, J + side * w * gap, typ, 1)]
+        for typ, name in (("CE", "call"), ("PE", "put")):
+            for c in range(-n, n + 1, st):                                # butterflies centred anywhere in reach
+                C, v = atm + c * gap, side_view(c)
+                for w in W[:5]:
+                    yield f"Long {name} butterfly", (v,), [(0, C - w * gap, typ, 1), (0, C, typ, -2), (0, C + w * gap, typ, 1)]
+                for w in W[:4]:
+                    for lo, hi in ((w, 2 * w), (2 * w, w)):
+                        yield f"Broken-wing {name} butterfly", (v,), [(0, C - lo * gap, typ, 1), (0, C, typ, -2), (0, C + hi * gap, typ, 1)]
+            for c in mid:
+                C = atm + c * gap
+                for w in W[1:]:
+                    yield f"Short {name} butterfly", ("move",), [(0, C - w * gap, typ, -1), (0, C, typ, 2), (0, C + w * gap, typ, -1)]
+        for c in mid:
+            C = atm + c * gap
+            yield "Long straddle", ("move",), [(0, C, "CE", 1), (0, C, "PE", 1)]
+            yield "Short straddle", ("range",), [(0, C, "CE", -1), (0, C, "PE", -1)]
+            yield "Strap", ("up", "move"), [(0, C, "CE", 2), (0, C, "PE", 1)]
+            yield "Strip", ("down", "move"), [(0, C, "CE", 1), (0, C, "PE", 2)]
+            yield "Synthetic long", ("up",), [(0, C, "CE", 1), (0, C, "PE", -1)]
+            yield "Synthetic short", ("down",), [(0, C, "CE", -1), (0, C, "PE", 1)]
+            for w in W[1:] + [14 * st]:
+                yield "Iron fly", ("range",), [(0, C, "CE", -1), (0, C, "PE", -1), (0, C + w * gap, "CE", 1), (0, C - w * gap, "PE", 1)]
+                yield "Reverse iron fly", ("move",), [(0, C, "CE", 1), (0, C, "PE", 1), (0, C + w * gap, "CE", -1), (0, C - w * gap, "PE", -1)]
+        for i in pos[:4]:
+            yield "Long guts", ("move",), [(0, atm - i * gap, "CE", 1), (0, atm + i * gap, "PE", 1)]
+            yield "Short guts", ("range",), [(0, atm - i * gap, "CE", -1), (0, atm + i * gap, "PE", -1)]
+        for o in pos:                                                     # two long butterflies either side of the money
+            for w in W[:4]:
+                if w <= o:
+                    P, C = atm - o * gap, atm + o * gap
+                    yield "Batman", ("move",), [(0, P - w * gap, "PE", 1), (0, P, "PE", -2), (0, P + w * gap, "PE", 1),
+                                                (0, C - w * gap, "CE", 1), (0, C, "CE", -2), (0, C + w * gap, "CE", 1)]
+        for i in pos:
+            for j in pos:
+                if abs(i - j) > 2 * st:
+                    continue
+                P, C = atm - i * gap, atm + j * gap
+                yield "Long strangle", ("move",), [(0, C, "CE", 1), (0, P, "PE", 1)]
+                yield "Short strangle", ("range",), [(0, C, "CE", -1), (0, P, "PE", -1)]
+                for w in W:
+                    yield "Iron condor", ("range",), [(0, C, "CE", -1), (0, C + w * gap, "CE", 1), (0, P, "PE", -1), (0, P - w * gap, "PE", 1)]
+                for w in W[:4]:
+                    yield "Reverse iron condor", ("move",), [(0, C, "CE", 1), (0, C + w * gap, "CE", -1), (0, P, "PE", 1), (0, P - w * gap, "PE", -1)]
+                    yield "Long call condor", ("range",), [(0, P - w * gap, "CE", 1), (0, P, "CE", -1), (0, C, "CE", -1), (0, C + w * gap, "CE", 1)]
+                    yield "Long put condor", ("range",), [(0, P - w * gap, "PE", 1), (0, P, "PE", -1), (0, C, "PE", -1), (0, C + w * gap, "PE", 1)]
+        for i in [0] + pos:                                               # a short put financing a call spread, and its mirror
+            for j in [0] + pos:
+                if abs(i - j) > 2 * st:
+                    continue
+                P, C = atm - i * gap, atm + j * gap
+                for w in W[:4]:
+                    yield "Jade lizard", ("range", "up"), [(0, P, "PE", -1), (0, C, "CE", -1), (0, C + w * gap, "CE", 1)]
+                    yield "Reverse jade lizard", ("range", "down"), [(0, C, "CE", -1), (0, P, "PE", -1), (0, P - w * gap, "PE", 1)]
+        for fi in range(1, len(fars) + 1):
+            for o in range(-min(n, 8 * st), min(n, 8 * st) + 1, st):
+                K = atm + o * gap
+                v = side_view(o)
+                for typ, name in (("CE", "call"), ("PE", "put")):
+                    yield "Calendar", (v,), [(0, K, typ, -1), (fi, K, typ, 1)]
+                    for d in (-2 * st, -st, st, 2 * st):                 # the far leg a step or two either side
+                        yield f"Diagonal {name} spread", (v,), [(0, K, typ, -1), (fi, K + d * gap, typ, 1)]
+            for o in pos:
+                C, P = atm + o * gap, atm - o * gap
+                yield "Double calendar", ("range",), [(0, C, "CE", -1), (0, P, "PE", -1), (fi, C, "CE", 1), (fi, P, "PE", 1)]
+                for d in (st, 2 * st):
+                    yield "Double diagonal", ("range",), [(0, C, "CE", -1), (0, P, "PE", -1), (fi, C + d * gap, "CE", 1), (fi, P - d * gap, "PE", 1)]
+    for kind, views, legs in gen():
+        if all(K in has[bi] for bi, K, _, _ in legs):
+            yield kind, views, legs
+
+
+def undefined(legs):
+    """True when more calls are sold than bought, or more puts (across expiries): the loss has no floor."""
+    return any(sum(sg for _, _, t, sg in legs if t == typ) < 0 for typ in ("CE", "PE"))
 
 
 def _far_summary(b, near, gap):
@@ -347,13 +415,14 @@ def _far_summary(b, near, gap):
             "ok": ok, "of": len(ks), "why": max(why, key=why.get) if why else ("" if b.quoted and near.quoted else "no live quotes")}
 
 
-def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY", hold="expiry", now=None, clock=None, risk="stop"):
+def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY", hold="expiry", now=None, clock=None, risk="stop",
+              naked=True):
     """capital, target, loss in rupees; hold one of HOLDS; now (IST, aware) and the trading clock only matter when the
     exit is before expiry. risk: 'stop' = loss is a stop, lots fill the capital, ranked on the chance of the target
     before the stop; 'cap' = the structure's worst case stays within loss. Returns {ok, recs, short, ceiling, ...}.
     target None = unlimited: no target, ranked on the chance of a profit at the exit (with a stop: in profit at the exit
-    and never stopped), among trades whose max profit is at least the risk (the stop, else the worst case) or uncapped. loss None = unlimited: no limit and no stop, lots set by the capital (still defined risk only,
-    so the worst case stays inside the capital)."""
+    and never stopped), among trades whose max profit is at least the risk (the stop, else the worst case) or uncapped. loss None = unlimited: no limit and no stop, lots set by the capital.
+    naked: also try structures whose loss has no floor (their max loss is the worst within WORST_BAND)."""
     if not (capital > 0 and (target is None or target > 0) and (loss is None or loss > 0)):
         return {"ok": False, "msg": "capital, target and max loss must be above zero (or unlimited)"}
     if loss is not None and loss > capital:
@@ -480,23 +549,29 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
             entry = q["ask"] if sg > 0 else q["bid"]
             half = 0.0 if expiring else (q["ask"] - q["bid"]) / 2
             keep = 1 - CHARGES["stt_sell"] if (expiring and sg > 0) else 1.0
-            out = [o + sg * (x * keep - entry) - half for o, x in zip(out, v)]
+            out = [o + sg * (x * keep - entry) - abs(sg) * half for o, x in zip(out, v)]
         return out
 
     def worst(u, g):
         return -min(x for x, m in zip(u, grids[g][1]) if m) * lot
 
     rej = {"liquidity": 0, "capital": 0, "loss cap": 0, "costs": 0, "target": 0, "reward under risk": 0, "no live quotes": 0}
-    cal_rej = {}
+    cal_rej, tally = {}, {}                                           # tally: per kind, how many tried and why each was dropped
     found, short = {}, {}
     for kind, views, legs in structures(near, fars, gap):
         cal = any(bi for bi, *_ in legs)
         if not (view == "any" or (cal if view == "cal" else view in views)):
             continue
+        naked_leg = undefined(legs)
+        if naked_leg and not naked:
+            continue
         slot = (kind, max(bi for bi, *_ in legs)) if view == "cal" else kind
+        tk = tally.setdefault(kind, {"tried": 0, "why": {}})
+        tk["tried"] += 1
 
-        def no(why):
+        def no(why, _t=tk):
             rej[why] += 1
+            _t["why"][why] = _t["why"].get(why, 0) + 1
             if cal:
                 cal_rej[why] = cal_rej.get(why, 0) + 1
         if cal and not all(books[bi].quoted for bi, *_ in legs):
@@ -506,19 +581,20 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
         if not all(g for g, _, _ in L):
             no("liquidity")
             continue
-        buy = sum(books[bi].q[(K, t)]["ask"] for bi, K, t, sg in legs if sg > 0) * lot
-        sell = sum(books[bi].q[(K, t)]["bid"] for bi, K, t, sg in legs if sg < 0) * lot
+        buy = sum(sg * books[bi].q[(K, t)]["ask"] for bi, K, t, sg in legs if sg > 0) * lot
+        sell = sum(-sg * books[bi].q[(K, t)]["bid"] for bi, K, t, sg in legs if sg < 0) * lot
 
         def charges(wv, _legs=legs, _b=buy, _s=sell):
             """(per lot, fixed) charges: the entry, plus closing at mid every leg still open at wv."""
             op = [(bi, K, t, sg) for bi, K, t, sg in _legs if not (bi == 0 and wv >= 1)]
-            eb = sum(books[bi].q[(K, t)]["mid"] for bi, K, t, sg in op if sg < 0) * lot
-            es = sum(books[bi].q[(K, t)]["mid"] for bi, K, t, sg in op if sg > 0) * lot
+            eb = sum(-sg * books[bi].q[(K, t)]["mid"] for bi, K, t, sg in op if sg < 0) * lot
+            es = sum(sg * books[bi].q[(K, t)]["mid"] for bi, K, t, sg in op if sg > 0) * lot
             return est_charges(_b + eb, _s + es, 0), est_charges(0, 0, len(_legs) + len(op))
         ce, fe = charges(1.0)
         ch, fh = charges(w)
         debit = buy - sell
-        if len(legs) > 1 and not cal and any(sg < 0 for *_, sg in legs) and not 0.02 * gap * lot < abs(debit):
+        matched = all(abs(sg) == 1 for *_, sg in legs) and sum(sg for *_, sg in legs) == 0   # verticals, irons, condors
+        if len(legs) > 1 and not cal and matched and not 0.02 * gap * lot < abs(debit):
             no("target")                                              # nothing to earn (or a crossed, stale quote)
             continue
         ue = unit_pnl(legs, "e", 1.0)
@@ -533,9 +609,9 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
             per_lot, fixed = max(per_lot, wh + ch), max(fe, fh)
         by_loss = int((loss - fixed) // per_lot) if loss is not None else 10 ** 9
         # ---- margin for one lot: now, and at its worst (expiry day, when the hold reaches it)
-        sp = [{"strike": K, "option_type": t, "action": "BUY" if sg > 0 else "SELL", "qty_lots": 1, "iv": 100 * books[bi].vol(K),
+        sp = [{"strike": K, "option_type": t, "action": "BUY" if sg > 0 else "SELL", "qty_lots": abs(sg), "iv": 100 * books[bi].vol(K),
                "premium": books[bi].q[(K, t)]["mid"]} for bi, K, t, sg in legs]
-        shorts = sum(1 for *_, sg in legs if sg < 0)
+        shorts = sum(-sg for *_, sg in legs if sg < 0)                # short lots per unit
         iv0 = 100 * near.atm_iv
         if not shorts:
             now_m = peak = debit
@@ -548,8 +624,11 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
                     peak = max(now_m, debit + naked)
                 peak += ELM_EXPIRY * near.spot * lot * shorts
         by_cap = int((capital - fixed) // (peak + ch))
-        by_liq = min(c for _, _, c in L)
-        rt = ch + lot * sum((0.5 if (bi == 0 and at_exp) else 1.0) * (books[bi].q[(K, t)]["ask"] - books[bi].q[(K, t)]["bid"]) for bi, K, t, _ in legs)
+        by_liq = min(c // abs(sg) for (_, _, c), (*_, sg) in zip(L, legs))
+        rt = ch + lot * sum(abs(sg) * (0.5 if (bi == 0 and at_exp) else 1.0) * (books[bi].q[(K, t)]["ask"] - books[bi].q[(K, t)]["bid"]) for bi, K, t, sg in legs)
+        if by_liq < 1:
+            no("liquidity")
+            continue
         if risk == "cap":
             lots = min(by_loss, by_cap, by_liq)
             if lots < 1:
@@ -569,12 +648,13 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
         pnl = rupees(uh)
         body = pnl[:n]
         p_t = sum(p for p, x in zip(pr, body) if (x >= target if target is not None else x > 0))
-        open_up = not cal and not shorts                              # no short leg caps it (a put's cap, the index at 0, is no use)
+        # more calls (or puts) bought than sold: no cap on the profit (a put's cap, the index at 0, is no use)
+        open_up = not cal and any(sum(sg for _, _, t, sg in legs if t == typ) > 0 for typ in ("CE", "PE"))
         max_p = None if open_up else max(pnl)
         rec = {"kind": kind, "views": views, "legs": legs, "lots": lots, "pnl": pnl, "p_target": p_t, "max_profit": max_p,
                "max_loss": lots * per_lot + fixed, "capital": lots * (peak + ch) + fixed, "margin_now": lots * now_m,
                "grade": "good" if all(g == "good" for g, _, _ in L) else "ok", "cal": cal, "debit": lots * debit,
-               "cost": lots * rt + fh, "rupees": rupees, "exit_all": charges(0.0), "bound": bound}
+               "cost": lots * rt + fh, "rupees": rupees, "exit_all": charges(0.0), "bound": bound, "naked": naked_leg}
         if target is None and max_p is not None and max_p < (loss if risk == "stop" else rec["max_loss"]):
             no("reward under risk")                                   # no target: at least 1:1, else 99% odds of pennies win
             continue
@@ -639,7 +719,7 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
         The lattice only supplies the open part, which a coarse step barely changes (the hits it misses between steps
         are what a discrete watch gets wrong)."""
         ca, fa = r["exit_all"]
-        c0 = r["lots"] * (ca + lot * sum(books[bi].q[(K, t)]["ask"] - books[bi].q[(K, t)]["bid"] for bi, K, t, _ in r["legs"])) + fa
+        c0 = r["lots"] * (ca + lot * sum(abs(sg) * (books[bi].q[(K, t)]["ask"] - books[bi].q[(K, t)]["bid"]) for bi, K, t, sg in r["legs"])) + fa
         _h, stp, p_open, e_open, win = paths(r, loss)
         if target is None:                                            # no target: in profit at the exit without being stopped
             return win, stp, p_open - win
@@ -680,21 +760,23 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
         far_out = lambda x: x is None or abs(x - near.spot) > 4.5 * sd  # noqa: E731  (exercise STT bends deep ITM spreads, far beyond any move)
         zones = [[None if far_out(a) else a, None if far_out(b) else b] for a, b in zones if not (far_out(a) and far_out(b) and (a or 0) > near.spot)]
         ks = [K for _, K, _, _ in r["legs"]]
+        kinks = set(ks)                                               # a fly's peak or a backspread's trough sits on a strike: keep it
         a, b = min(near.spot - 3 * sd, min(ks) - gap), max(near.spot + 3 * sd, max(ks) + gap)
         legs = []
         for bi, K, t, sg in r["legs"]:
             q, bk = books[bi].q[(K, t)], books[bi]
-            legs.append({"action": "BUY" if sg > 0 else "SELL", "option_type": t, "strike": K, "expiry": bk.expiry, "far": bool(bi),
+            legs.append({"action": "BUY" if sg > 0 else "SELL", "qty": abs(sg), "option_type": t, "strike": K, "expiry": bk.expiry, "far": bool(bi),
                          "price": round(q["ask"] if sg > 0 else q["bid"], 2), "iv": round(100 * (bk.iv.get(K) or bk.vol(K)), 2),
                          "spread_pct": round(100 * (q["ask"] - q["bid"]) / q["mid"], 2) if q["two"] else None, "oi": round(q["oi"]), "vol": round(q["vol"]),
-                         "touch_lots": int(q["aq"] if sg > 0 else q["bq"]), "grade": liq(bi, K, t)[0]})
+                         "touch_lots": int((q["aq"] if sg > 0 else q["bq"]) // abs(sg)), "grade": liq(bi, K, t)[0]})
         o = {"kind": r["kind"], "views": list(r["views"]), "lots": r["lots"], "legs": legs, "calendar": r["cal"], "grade": r["grade"], "bound": r["bound"],
+             "naked": r["naked"],
              "p_target": round(100 * r["p_target"], 1), "p_touch": round(100 * max(paths(r)[0], r["p_target"]), 1) if target is not None else None,
              "p_profit": round(100 * sum(p for p, x in zip(pr, pnl[:n]) if x > 0), 1),
              "max_profit": None if r["max_profit"] is None else round(r["max_profit"]), "max_loss": round(r["max_loss"]),
              "capital": round(r["capital"]), "margin_now": round(r["margin_now"]), "debit": round(r["debit"]), "cost": round(r["cost"]),
              "ev": round(sum(p * x for p, x in zip(pr, pnl[:n]))), "zones": zones, "breakevens": [round(x, 1) for x in cross(0)],
-             "curve": [[round(S, 1), round(x)] for S, x in pts if a <= S <= b][::3]}
+             "curve": [[round(grid[i] * dsp, 1), round(pnl[i])] for j, i in enumerate(i for i in order if a <= grid[i] * dsp <= b) if j % 3 == 0 or grid[i] in kinks]}
         if risk == "stop":
             o.update(p_first=round(100 * r["p_first"], 1), p_stop=round(100 * r["p_stop"], 1), p_open=round(100 * r["p_open"], 1), stop=round(loss))
         if r["cal"]:
@@ -705,10 +787,17 @@ def recommend(near_d, fars_d, capital, target, loss, view="any", symbol="NIFTY",
 
     ranked = _tiers(found.values()) if risk == "stop" else sorted(found.values(), key=lambda r: (-r["score"], -r["ev"]))
     recs = [out(r) for r in ranked[:TOP]]
+    # every kind tried, best first: its best trade (the full card past the top few) or why each try was dropped
+    more, kinds = [out(r) for r in ranked[TOP:]], []
+    for i, r in enumerate(ranked):
+        t = tally.pop(r["kind"], None)
+        if t is not None:
+            kinds.append({"kind": r["kind"], "tried": t["tried"], "why": t["why"], "best": i, "naked": r["naked"]})
+    kinds += [{"kind": k, "tried": t["tried"], "why": t["why"], "best": None} for k, t in sorted(tally.items(), key=lambda kv: -kv[1]["tried"])]
     sh = [] if recs else [out(r) for r in sorted(short.values(), key=lambda r: -r["max_profit"])[:3]]
     return {"ok": True, "symbol": symbol, "spot": near.spot, "forward": round(near.F, 1), "expiry": near.expiry, "dte": round(near.dte, 2),
             "atm_iv": round(100 * near.atm_iv, 2), "sd": round(sdh), "sd_expiry": round(near.F * near.atm_iv * math.sqrt(near.T)), "lot": lot,
             "risk": risk, "hold": hold, "exit": label, "at_expiry": at_exp, "expiry_day": exp_day, "var_share": round(w, 4),
             "capital": capital, "target": target, "loss": loss, "view": view, "ceiling": round(100 * loss / (loss + target), 1) if target and loss else None,
-            "recs": recs, "short": sh, "far": [_far_summary(b, near, gap) for b in fars], "rejected": rej, "cal_rejected": cal_rej,
+            "recs": recs, "more": more, "kinds": kinds, "naked": naked, "band_pct": round(100 * math.log(band(1.0)[1] / near.F), 1), "short": sh, "far": [_far_summary(b, near, gap) for b in fars], "rejected": rej, "cal_rejected": cal_rej,
             "quoted": all(b.quoted for b in books)}

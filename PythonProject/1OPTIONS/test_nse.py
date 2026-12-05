@@ -6055,7 +6055,7 @@ def test_pro_archive_live_risk():
 
 
 def test_strategy_wizard():
-    """Strategy wizard: limits hold, no invented edge, calendars need liquid far legs, naked shorts never offered, page wiring."""
+    """Strategy wizard: limits hold, no invented edge, calendars need liquid far legs, every library strategy tried, naked shorts flagged, page wiring."""
     import importlib, math
     from datetime import datetime
     sys.path.insert(0, HERE)
@@ -6097,10 +6097,10 @@ def test_strategy_wizard():
                 for x in r["recs"]:
                     n += 1
                     legs = x["legs"]
-                    sold = {t: sum(l["action"] == "SELL" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
-                    held = {t: sum(l["action"] == "BUY" and l["option_type"] == t for l in legs) for t in ("CE", "PE")}
+                    sold = {t: sum(l["qty"] for l in legs if l["action"] == "SELL" and l["option_type"] == t) for t in ("CE", "PE")}
+                    held = {t: sum(l["qty"] for l in legs if l["action"] == "BUY" and l["option_type"] == t) for t in ("CE", "PE")}
                     if not (x["max_loss"] <= ls + 1 and x["capital"] <= cap + 1 and x["lots"] >= 1 and (x["max_profit"] is None or x["max_profit"] >= tg)
-                            and all(sold[t] <= held[t] for t in sold)                      # every short is covered
+                            and (x["naked"] or all(sold[t] <= held[t] for t in sold))      # every short is covered, or flagged
                             and x["p_target"] <= r["ceiling"] + 3 and x["ev"] < 0.01 * ls and all(l["grade"] for l in legs)
                             and (view != "cal" or x["calendar"]) and (view in ("any", "cal") or view in x["views"])):
                         bad.append((cap, tg, ls, hold, view, x["kind"], x["max_loss"], x["capital"], x["p_target"], x["ev"]))
@@ -6122,7 +6122,7 @@ def test_strategy_wizard():
         for hold in ("expiry", "today"):
             r = W.recommend(near, [f1, f2], cap, tg, ls, "any", hold=hold, now=fri)
             hc = W.recommend(near, [f1, f2], cap, tg, ls, "any", hold=hold, now=fri, risk="cap")
-            use.append((sum(x["capital"] for x in r["recs"]), sum(x["capital"] for x in hc["recs"])))
+            use.append((sum(x["capital"] for x in r["recs"]), sum(x["capital"] for x in hc["recs"]), cap * len(r["recs"])))
             sc = [x["p_first"] / 100 - (W.LIQ["ok_pen"] if x["grade"] == "ok" else 0) for x in r["recs"]]
             if sc:                                                    # near-ties (within 1 point) go to the lower gap risk
                 near_ = [x["max_loss"] for x, v in zip(r["recs"], sc) if v >= max(sc) - W.NEAR_TIE + 0.0015]
@@ -6137,7 +6137,7 @@ def test_strategy_wizard():
                         and x["cost"] <= W.STOP_COST * ls + 1 and x["stop"] == ls and x["max_loss"] > 0):
                     sbad.append((cap, tg, ls, hold, x["kind"], x["lots"], x["capital"], x["bound"], x["p_first"], x["p_stop"], x["p_open"], x["cost"]))
     check("wizard stop mode (default): lots fill the capital (or stop at liquidity / costs within a quarter of the stop); target-before-stop never beats stop / (stop + target); the three outcomes add up",
-          n2 > 20 and not sbad and all(a > 1.5 * b for a, b in use) and not W.recommend(near, [], 500000, 10000, 15000, risk="all")["ok"], f"{n2} {sbad[:3]} {use}")
+          n2 > 20 and not sbad and all(a > b and a > 0.6 * c for a, b, c in use) and not W.recommend(near, [], 500000, 10000, 15000, risk="all")["ok"], f"{n2} {sbad[:3]} {use}")
     check("wizard stop mode: odds within 1 point of the best are a tie, and the lower gap risk ranks first",
           not tie and moved > 0 and [x["kind"] for x in W._tiers([{"kind": "a", "score": 0.49, "max_loss": 9e4, "cost": 1}, {"kind": "b", "score": 0.485, "max_loss": 2e4, "cost": 1},
                                                                     {"kind": "c", "score": 0.47, "max_loss": 1e4, "cost": 1}])] == ["b", "a", "c"], f"{tie[:2]} moved {moved}")
@@ -6198,6 +6198,33 @@ def test_strategy_wizard():
     nq = W.recommend(chain(exps[0], 4.0, 0.13, quotes=False), [], 500000, 10000, 15000)
     check("wizard: no quotes after hours = last prices, and it says so; bad inputs are refused",
           nq["ok"] and nq["recs"] and nq["quoted"] is False and not W.recommend(near, [], 0, 1, 1)["ok"] and not W.recommend(near, [], 100, 1, 200)["ok"])
+    # every strategy in the Strategy tab's library is tried (Jason: "it didn't recommend Jade Lizard, Batman")
+    lib = re.findall(r'\n\s+"([^"\n]+)", "(?:Bullish|Bearish|Neutral)", "(?:Basic|Advanced)",', open(os.path.join(HERE, "nse_strategy_engine.py"), encoding="utf-8").read())
+    alias = {"Iron Butterfly": "Iron fly", "Call Calendar Spread": "Calendar", "Put Calendar Spread": "Calendar", "Synthetic Long Future": "Synthetic long",
+             "Synthetic Short Future": "Synthetic short", "Broken Wing Butterfly (Put)": "Broken-wing put butterfly", "Broken Wing Butterfly (Call)": "Broken-wing call butterfly",
+             "Call Ratio Spread (Front)": "Call ratio spread", "Put Ratio Spread (Front)": "Put ratio spread", "Naked Put (Cash-Secured)": "Naked put"}
+    made = {k for k, _, _ in W.structures(W.Book(near), [W.Book(f1)], 50)}
+    lost = [n for n in lib if n not in ("Box Spread", "Covered Call", "Protective Put") and alias.get(n, n).lower() not in {m.lower() for m in made}]
+    allk = W.recommend(near, [f1, f2], 1000000, 10000, 20000, "any", now=fri)
+    dk = W.recommend(near, [f1, f2], 1000000, 10000, 20000, "any", now=fri, naked=False)
+    ck = W.recommend(near, [f1, f2], 1000000, 10000, 20000, "any", now=fri, risk="cap")
+    cards = allk["recs"] + allk["more"]
+    best = sorted(k["best"] for k in allk["kinds"] if k["best"] is not None)
+    nk = [x for x in cards if x["naked"]]
+    flag = [x["kind"] for x in cards + dk["recs"] + dk["more"] + ck["recs"] + ck["more"]
+            if x["naked"] != W.undefined([(int(l["far"]), l["strike"], l["option_type"], l["qty"] * (1 if l["action"] == "BUY" else -1)) for l in x["legs"]])]
+    check("wizard: every structure in the strategy library is tried (jade lizard, Batman, butterflies, ratios, ladders, diagonals ...); each kind is listed with its best trade or why it was dropped",
+          len(lib) >= 45 and not lost and len(made) >= 46 and {k["kind"] for k in allk["kinds"]} == made and len(cards) == len(best) and best == list(range(len(cards)))
+          and all(k["tried"] > 0 and (k["best"] is not None or k["why"]) for k in allk["kinds"]) and {"Jade lizard", "Batman"} <= {x["kind"] for x in cards}, f"{lost} {len(made)}")
+    check("wizard: naked shorts are flagged and tried by default; off leaves them out; a cap mode loss cap keeps them out when their worst case is too big",
+          nk and not flag and not any(x["naked"] for x in dk["recs"] + dk["more"]) and len(dk["kinds"]) < len(allk["kinds"]) and allk["naked"] and not dk["naked"]
+          and all(x["max_loss"] <= 20001 for x in ck["recs"] + ck["more"]) and 8 <= allk["band_pct"] <= 15, f"{flag} {len(nk)}")
+    bat = next(x for x in cards if x["kind"] == "Batman")
+    fly = next(x for x in cards if x["kind"] == "Long call butterfly")
+    sgn = lambda l: 1 if l["action"] == "BUY" else -1  # noqa: E731
+    check("wizard: ratio legs carry their quantity (Batman sells 2 at each body): the debit, the payoff peak on its strike and the Builder lots follow it",
+          sorted(l["qty"] for l in bat["legs"]) == [1, 1, 1, 1, 2, 2] and abs(bat["debit"] - bat["lots"] * 65 * sum(sgn(l) * l["qty"] * l["price"] for l in bat["legs"])) < 2
+          and abs(max(c[1] for c in fly["curve"]) - fly["max_profit"]) <= 0.01 * fly["max_profit"] + 1, f"{[(l['action'], l['qty']) for l in bat['legs']]} {fly['max_profit']} {max(c[1] for c in fly['curve'])}")
     # --- server: shared cache only, one failing far expiry does not lose the rest
     calls, saved = [], S._cached_chain
 
@@ -6234,11 +6261,12 @@ def test_strategy_wizard():
     d = open(DASH, encoding="utf-8").read()
     panel = d[d.index('id="tab-strategy"'):d.index('id="tab-builder"')]
     js = ("const fmtInt=n=>String(Math.round(n)),fmtRupee=n=>'Rs'+Math.round(n),escapeHtml=s=>String(s),renderPayoffSvg=()=>'<svg></svg>';\n"
-          + "\n".join(_js_func(d, f) for f in ("_wizZone", "_wizCard", "_wizHtml", "_wizRupees"))
-          + f"\nconst A={json.dumps(c)},B={json.dumps(s1)},C={json.dumps(dict(t0, rolled=exps[0]))},D={json.dumps(nq)},E={json.dumps(W.recommend(near, [f1, f2], 500000, 10000, 10000, 'any', hold='today', now=fri))},U={json.dumps(W.recommend(near, [f1, f2], 500000, None, None, 'any', hold='today', now=fri))},V={json.dumps(W.recommend(near, [f1, f2], 500000, None, 10000, 'any', now=fri))};"
+          + "\n".join(_js_func(d, f) for f in ("_wizZone", "_wizCard", "_wizList", "_wizKinds", "_wizHtml", "_wizRupees"))
+          + f"\nconst A={json.dumps(c)},B={json.dumps(s1)},C={json.dumps(dict(t0, rolled=exps[0]))},D={json.dumps(nq)},E={json.dumps(W.recommend(near, [f1, f2], 500000, 10000, 10000, 'any', hold='today', now=fri))},U={json.dumps(W.recommend(near, [f1, f2], 500000, None, None, 'any', hold='today', now=fri))},V={json.dumps(W.recommend(near, [f1, f2], 500000, None, 10000, 'any', now=fri))},K={json.dumps(allk)},Kc={json.dumps(ck)};"
           + "\nA.recs[0].legs[0].touch_lots=0;D.recs[0].legs[0].touch_lots=0;"
           + "\nconsole.log(JSON.stringify({a:_wizHtml(A),b:_wizHtml(B),c:_wizHtml({ok:false,msg:'nope'}),r:_wizRupees({unit:'pct',capital:500000,target:2,loss:3}),s:_wizRupees({unit:'rs',capital:500000,target:2,loss:3}),"
-            "t:_wizHtml(C),d:_wizHtml(D),e:_wizHtml(E),u:_wizHtml(U),v:_wizHtml(V),w:_wizRupees({unit:'pct',capital:500000,target:2,loss:3,targetUnl:true,lossUnl:true})}))")
+            "t:_wizHtml(C),d:_wizHtml(D),e:_wizHtml(E),u:_wizHtml(U),v:_wizHtml(V),w:_wizRupees({unit:'pct',capital:500000,target:2,loss:3,targetUnl:true,lossUnl:true}),k:_wizHtml(K),kc:_wizHtml(Kc),"
+            "kn:K.more.filter(x=>x.naked).slice(0,1).map(x=>_wizCard(x,0,K)).join(''),kb:K.more.filter(x=>x.kind==='Batman').map(x=>_wizCard(x,0,K)).join('')}))")
     res = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
     try:
         h = json.loads(res.stdout.strip().splitlines()[-1])
@@ -6265,6 +6293,13 @@ def test_strategy_wizard():
           and all(k in u_ for k in ("Target <b>unlimited</b>", "max loss <b>unlimited</b>", "No loss limit", "No target", "profit at exit", "In profit with"))
           and "fair prices" not in u_ and all(k in v_ for k in ("profit at exit, never stopped", "Loss at exit, not stopped", "Max loss is your stop"))
           and not any(b in u_ + v_ for b in ("undefined", "NaN", "null")), res.stderr[-300:])
+    k_ = h.get("k", "")
+    check("wizard page: 'Naked shorts' Include / Leave out sent and kept; All strategies tried lists every kind (rank, odds, Show for the rest, why dropped); naked and 2x legs shown",
+          'id="wizNaked"' in panel and "naked: 'wizNaked'" in d and "naked: c.naked" in _js_func(d, "_wizRun") and "naked: 'on'" in _js_func(d, "_wizLoad")
+          and f"All {len(allk['kinds'])} strategies tried" in k_ and k_.count("data-wiz-show=") == len(allk["more"]) and "Jade lizard" in k_ and "Batman" in k_
+          and "dropped:" in h.get("kc", "") and "naked" in h.get("kn", "") and "no floor" in h.get("kn", "") and "within ±" in h.get("kn", "") and "2× " in h.get("kb", "")
+          and "data-wiz-show" in _js_func(d, "_wizList") + d[d.index("addEventListener('click', e => {\n    const b = e.target.closest('[data-wiz-idx]')"):][:600]
+          and "x.lots * (l.qty || 1)" in _js_func(d, "_wizToBuilder") and not any(b in k_ + h.get("kn", "") for b in ("undefined", "NaN")), res.stderr[-300:])
     js = ("const els={serverUrl:{value:''}};let fetched=[];const _bldExpFetch=(s,e)=>fetched.push(e);const document={getElementById:()=>({classList:{contains:()=>true}})};"
           "const _bldExp={c:{},busy:{}};const builderState={legs:[{expiry:'N'},{expiry:'F'}]};\n" + _js_func(d, "_bldExpiries")
           + "\nconst d1={symbol:'NIFTY',expiry:'N',dte:4,strikes:[1],expiries_data:{}};_bldExpiries(d1);const f1=fetched.length;"
