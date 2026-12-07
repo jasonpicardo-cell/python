@@ -710,7 +710,7 @@ def _on_socket_error(m: Any) -> None:
 def _ist_market_open(now: Optional[float] = None) -> bool:
     t = time.gmtime((now or time.time()) + 19800)
     m = t.tm_hour * 60 + t.tm_min
-    return t.tm_wday < 5 and 555 <= m <= 930
+    return t.tm_wday < 5 and SESSION_OPEN_MIN <= m <= SESSION_END_MIN
 
 
 def _last_of(types: tuple, syms) -> float:
@@ -1099,7 +1099,7 @@ def _tick_usable(t: Dict[str, Any]) -> bool:
         return False
     g = time.gmtime(time.time() + 5 * 3600 + 1800)        # IST, host-independent
     mins = g.tm_hour * 60 + g.tm_min
-    in_session = g.tm_wday < 5 and 555 <= mins < 930        # 09:15-15:30, Mon-Fri
+    in_session = g.tm_wday < 5 and SESSION_OPEN_MIN <= mins < SESSION_END_MIN        # 09:15 to the close, Mon-Fri
     if not in_session:
         return True
     return (time.time() - float(t.get("ts", 0) or 0)) < _TICK_FRESH_S
@@ -1302,7 +1302,7 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
             if _rl and _rl[2] == time.strftime("%Y-%m-%d"):
                 req["timestamp"] = str(int(_rl[1]))      # today's expiry has settled
         raw = _optionchain(req)
-        # ── after 15:30 on expiry day the default chain is a dead contract ──
+        # ── after the close on expiry day the default chain is a dead contract ──
         # Fyers keeps serving the settled weekly until the day changes, so
         # everything priced off it - IV (time to expiry is zero), deltas, the
         # 3-delta book, the strategy library, the next-day plan - was computed
@@ -1569,7 +1569,7 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
             return 1.0
         g = time.gmtime(ep + 5 * 3600 + 1800)
         day_start = ep - (g.tm_hour * 3600 + g.tm_min * 60 + g.tm_sec)
-        settle = day_start + 15 * 3600 + 30 * 60          # 15:30 IST
+        settle = day_start + SESSION_END_MIN * 60          # the session's close, IST
         return max((settle - time.time()) / 86400.0, 1.0 / (24 * 60))
 
     near_epoch = None
@@ -1750,7 +1750,7 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
     # options carry yesterday's last prices; neither is a market to read.
     _g = time.gmtime(time.time() + 19800)
     _mm = _g.tm_hour * 60 + _g.tm_min
-    out["session_state"] = ("closed" if _g.tm_wday >= 5 or _mm >= 930 or _mm < 540
+    out["session_state"] = ("closed" if _g.tm_wday >= 5 or _mm >= SESSION_END_MIN or _mm < 540
                             else "pre-open" if _mm < 555 else "open")
     for _pre in ("futures", "futures_far"):
         _b, _a = out.get(f"{_pre}_bid"), out.get(f"{_pre}_ask")
@@ -1957,10 +1957,10 @@ def _session_from_ticks(ysym: Optional[str]) -> Dict[str, Any]:
 
 
 def _settle_of(ep: float) -> float:
-    """15:30 IST on the expiry's own day, as an epoch."""
+    """The session's close (SESSION_END_MIN, IST) on the expiry's own day, as an epoch: expiring contracts trade to it."""
     g = time.gmtime(ep + 19800)
     day_start = ep - (g.tm_hour * 3600 + g.tm_min * 60 + g.tm_sec)
-    return day_start + 15 * 3600 + 30 * 60
+    return day_start + SESSION_END_MIN * 60
 
 
 def _monthly_dte(exp_epochs: List[float]) -> Optional[float]:
@@ -1982,11 +1982,11 @@ def _monthly_dte(exp_epochs: List[float]) -> Optional[float]:
         d = last
         while calendar.weekday(y, m, d) != 1:          # Tuesday
             d -= 1
-        lt = calendar.timegm((y, m, d, 15, 30, 0)) - 19800
+        lt = calendar.timegm((y, m, d, *divmod(SESSION_END_MIN, 60), 0)) - 19800
         same = [e for e in exp_epochs if time.gmtime(e + 19800).tm_mon == m and abs(e - lt) < 7 * 86400]
         ep = max(same) if same else lt
         gg = time.gmtime(ep + 19800)
-        settle = calendar.timegm((gg.tm_year, gg.tm_mon, gg.tm_mday, 15, 30, 0)) - 19800
+        settle = calendar.timegm((gg.tm_year, gg.tm_mon, gg.tm_mday, *divmod(SESSION_END_MIN, 60), 0)) - 19800
         return round(max((settle - time.time()) / 86400.0, 1.0 / 1440), 4)
     except Exception:
         return None

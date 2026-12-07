@@ -39,6 +39,10 @@ SRV = os.path.join(HERE, "nse_chain_server.py")
 _fails, _passes, _warns = [], [], []
 
 
+# the page's session clock (SESS, set from the server's NSE_SESSION_END_MIN) for node harnesses that slice functions out
+JS_SESS = "const SESS = { open: 555, end: 945, len: 390, cas: 915 }; const _sessHm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;\n"
+
+
 def _o_env_off():
     return os.environ.get("NSE_BOOK_TICKS") == "0"
 
@@ -639,7 +643,7 @@ def test_reset_defaults():
     # every checkbox on load, and a beforeunload save rewrote it after the
     # reset cleared it - so Pivots (and every other tick) came straight back.
     c = open(DASH, encoding="utf-8").read()
-    check("chart: pivots off by default", c.count("pivots: false, pivotType") == 2 and "pivots: true, pivotType" not in c)
+    check("chart: pivots off by default", c.count("pivots: false, pivotType") == 1 and "pivots: true, pivotType" not in c)
     check("reset: clears saved control states", "chk: {}, sel: {}, num: {}, zoom: ui.zoom" in c)
     check("context pane: VIX on by default", "vix: true, iv: false," in c)
     check("crosshair mirror is defined (it was called but never written)", "function _mirrorCrosshair(" in c)
@@ -717,7 +721,7 @@ def test_units():
             sys.modules.pop("nse_lot_sizes", None)
     import calendar as _cal
     ep = _cal.timegm((2026, 10, 13, 0, 0, 0)) - 19800          # 13 Oct, IST midnight
-    check("expiry settles at 15:30 IST", A._settle_of(ep) == _cal.timegm((2026, 10, 13, 10, 0, 0)),
+    check("expiry settles at the session's close (CAS: SESSION_END_MIN, not the old 15:30)", A._settle_of(ep) == ep + A.SESSION_END_MIN * 60 and A.SESSION_END_MIN >= 940,
           str(A._settle_of(ep)))
     dsrc = open(DASH, encoding="utf-8").read()
     check("dashboard sends only a user-picked expiry",
@@ -779,7 +783,7 @@ def test_boxes():
     open(path, "w", encoding="utf-8").write("\n".join(rows) + "\n")
     ser = M.day_series(path)
     check("move quality: pre-open and evening rows dropped",
-          M._ist_min(ser[0]["t"]) == 555 and M._ist_min(ser[-1]["t"]) == 930, f"{len(ser)} rows")
+          M._ist_min(ser[0]["t"]) == 555 and M._ist_min(ser[-1]["t"]) == M.nse_session.END_MIN >= 940, f"{len(ser)} rows")
     leg = M.current(d, "NIFTY", "2026-10-09").get("leg") or {}
     check("move quality: leg minutes run start to extreme",
           leg.get("mins") is not None and leg["mins"] == (leg["ext_t"] - leg["start_t"]) // 60, str(leg)[:120])
@@ -1071,7 +1075,7 @@ def test_entry_alert_discipline():
             if depth == 0:
                 return d[i:k + 1]
     rule = d[d.index("  const _SE_RULE = "):d.index("\n", d.index("  const _SE_RULE = "))]
-    harness = r"""
+    harness = JS_SESS + r"""
 let NOW = 1e12; const _realNow = Date.now; Date.now = () => NOW;
 const state = { symbol: 'NIFTY' }; const _isHistorical = () => false;
 const _istNowMin = () => ({ m: 600, wd: 3 }); const _seCfg = () => ({ on: true, voice: false, buy: true, sell: true });
@@ -1127,7 +1131,7 @@ def test_ctx_and_intervals():
     ssrc = open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read()
     tree = _ast.parse(ssrc)
     fns = {n.name: n for n in tree.body if isinstance(n, _ast.FunctionDef)}
-    ns = {"time": _t, "json": _j}
+    ns = {"time": _t, "json": _j, "SESSION_END_MIN": 945, "SESSION_LEN_MIN": 390}
     for name in ("_sess_bucket", "_ctx_point"):
         check(f"{name} present", name in fns)
         if name not in fns:
@@ -1246,7 +1250,7 @@ def test_pcr_smooth():
             depth += dsrc[k] == "{"; depth -= dsrc[k] == "}"
             if depth == 0:
                 return dsrc[i:k + 1]
-    code = grab("_volT") + "\n" + grab("_pcrKernel")
+    code = JS_SESS + grab("_volT") + "\n" + grab("_pcrKernel")
     harness = code + r"""
 const st = [];
 for (let K = 24000; K <= 26000; K += 50) st.push({ strike: K, ce_oi: 1000, pe_oi: K === 24800 ? 30000 : 1000 });
@@ -1752,7 +1756,7 @@ def test_scalping_tab():
         o = json.loads(_sp.run(["node", "-e", js], capture_output=True, text=True, timeout=20).stdout)
         check("chart indicators: Wilder RSI(14) matches the textbook series (70.5, 66.3 ... 58.0), is blank until 15 bars, 100 on a pure rise, 50 when flat",
               abs(o["r14"] - 70.53) < 0.3 and abs(o["r15"] - 66.32) < 0.3 and abs(o["r19"] - 57.97) < 0.4 and o["pre"] is None and o["up"] == 100 and o["flat"] == 50, str(o))
-        js2 = "const SC_ANCHOR = 13500000; let NOW = 0; const scNow = () => NOW;\n" + seg[seg.index("function scBucket"):seg.index("\n  }\n", seg.index("function scBucket")) + 5] + seg[seg.index("const SC_DAY = 86400"):seg.index("\n  }\n", seg.index("function scPeriod")) + 5] + seg[seg.index("function scMergeBars"):seg.index("\n  }\n", seg.index("function scMergeBars")) + 5] + seg[seg.index("function scFillGaps"):seg.index("\n  }\n", seg.index("function scFillGaps")) + 5] + seg[seg.index("function scVwapFill"):seg.index("\n  }\n", seg.index("function scVwapFill")) + 5] + """
+        js2 = JS_SESS + "const SC_ANCHOR = 13500000; let NOW = 0; const scNow = () => NOW;\n" + seg[seg.index("function scBucket"):seg.index("\n  }\n", seg.index("function scBucket")) + 5] + seg[seg.index("const SC_DAY = 86400"):seg.index("\n  }\n", seg.index("function scPeriod")) + 5] + seg[seg.index("function scMergeBars"):seg.index("\n  }\n", seg.index("function scMergeBars")) + 5] + seg[seg.index("function scFillGaps"):seg.index("\n  }\n", seg.index("function scFillGaps")) + 5] + seg[seg.index("function scVwapFill"):seg.index("\n  }\n", seg.index("function scVwapFill")) + 5] + """
         const bar = (t, o, c, v) => ({ t, o, h: Math.max(o, c), l: Math.min(o, c), c, v, v0: v, lv0: 0, bv: 0, sv: 0, cvd: null });
         const D = Date.UTC(2026, 9, 28) - 19800000, OPEN = D + 33300000, M = 60000;           // 28 Oct 2026, 09:15 IST
         NOW = OPEN + 13 * M + 5000;
@@ -1768,7 +1772,7 @@ def test_scalping_tab():
         check("chart candles: every session runs from 09:15 (late first trade padded back to the open, minutes with no trade filled flat), history plus live merge (the forming bar keeps its historical open, takes the live high and close, and adds only the volume seen since the history call), and VWAP restarts per session",
               o2["ts"] == list(range(0, 15)) and o2["pad"] == 100 and o2["padv"] == 0 and o2["same"] and o2["gap"] == 102 and o2["fo"] == 102 and o2["c"] == 105 and o2["h"] == 106 and o2["v"] == 360
               and o2["days"] == 2 and o2["firstDay"] == 0 and abs(o2["vw"] - 302 / 3) < 1e-6, str(o2))
-        js5 = ("const SC_ANCHOR = 13500000; let NOW = 0; const scNow = () => NOW; const scT = t => new Date(t + 19800000).toISOString().slice(11, 19);\n"
+        js5 = (JS_SESS + "const SC_ANCHOR = 13500000; let NOW = 0; const scNow = () => NOW; const scT = t => new Date(t + 19800000).toISOString().slice(11, 19);\n"
                + seg[seg.index("function scBucket"):seg.index("\n  }\n", seg.index("function scBucket")) + 5]
                + seg[seg.index("const SC_DAY = 86400"):seg.index("\n  }\n", seg.index("function scTLab")) + 5]
                + "".join(seg[seg.index("function " + f):seg.index("\n  }\n", seg.index("function " + f)) + 5] for f in ("scMergeBars", "scFillGaps", "scBars", "scBarsTf")) + """
@@ -1995,14 +1999,14 @@ console.log(JSON.stringify(out));"""
     # and the Home context / squeeze panes (pure drawings) defer through _paintVis while off screen.
     try:
         i0 = d.index("  function scMarketHours() {"); fm = d[i0:d.index("\n", i0) + 1]
-        jsm = fm + """
+        jsm = JS_SESS + fm + """
 let NOW; const _istNowMin = () => NOW;
-console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 940], [5, 941], [6, 700], [0, 700]].map(([wd, m]) => { NOW = { wd, m }; return scMarketHours(); })));"""
+console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6, 700], [0, 700]].map(([wd, m]) => { NOW = { wd, m }; return scMarketHours(); })));"""
         om = json.loads(_sp.run(["node", "-e", jsm], capture_output=True, text=True, timeout=20).stdout)
     except Exception as ex:  # noqa: BLE001
         om = str(ex)
     sp_ = d[d.index("  async function scPoll(force) {"):d.index("SC.busy = true;", d.index("  async function scPoll(force) {"))]
-    check("scalping idle poll: 500 ms on weekdays 09:00-15:40 IST, else one fetch per SC_IDLE_POLL_MS (5 s); opening the tab forces a fetch; the interval passes no argument",
+    check("scalping idle poll: 500 ms on weekdays 09:00 to the close (SESS.end) IST, else one fetch per SC_IDLE_POLL_MS (5 s); opening the tab forces a fetch; the interval passes no argument",
           om == [False, True, True, True, False, False, False] and "const SC_IDLE_POLL_MS = 5000;" in d
           and "if (force !== true && !scMarketHours() && Date.now() - (SC.lastPollAt || 0) < SC_IDLE_POLL_MS) return;" in sp_ and "SC.lastPollAt = Date.now();" in sp_
           and "scPoll(true); };" in d and "setInterval(scPoll, SC_POLL_MS);" in d, str(om))
@@ -2614,8 +2618,11 @@ def test_http_transport():
         res = conn.getresponse(); body = res.read()
         etag = res.getheader("ETag")
         disk = open(DASH, "rb").read()
-        check("page: compressed, and unchanged once unpacked",
-              res.getheader("Content-Encoding") == "gzip" and gzip.decompress(body) == disk and len(body) < len(disk) / 2)
+        import re as _re_pg
+        unz = gzip.decompress(body) if res.getheader("Content-Encoding") == "gzip" else b""
+        inj = _re_pg.match(rb"<script>window\.NSE_SESS=\{end:(\d+)\}</script>", unz[unz.find(b"<head>") + 6:]) if b"<head>" in unz else None
+        check("page: compressed, and unchanged once unpacked apart from the server's session close written into <head> (window.NSE_SESS)",
+              bool(inj) and int(inj.group(1)) >= 940 and unz.replace(inj.group(0), b"", 1) == disk and len(body) < len(disk) / 2)
         check("page: revalidated on every load, so an edited file shows at once", res.getheader("Cache-Control") == "no-cache" and bool(etag))
         conn.request("GET", "/", headers={"If-None-Match": etag})
         res = conn.getresponse(); b2 = res.read()
@@ -2801,7 +2808,7 @@ def test_turn_times():
     import ast as _ast, time as _t, os as _o, math as _m, datetime as _dt
     ssrc = open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read()
     tree = _ast.parse(ssrc)
-    fns = [n for n in tree.body if isinstance(n, _ast.FunctionDef) and n.name in ("_turn_study", "_ist_min_of")]
+    fns = [n for n in tree.body if isinstance(n, _ast.FunctionDef) and n.name in ("_turn_study", "_ist_min_of", "_in_session")]
     IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))
     arch_days = {}
     import random as _r
@@ -2815,7 +2822,7 @@ def test_turn_times():
             p = 25000 - min(k, 135) * 0.8 + max(0, k - 135) * 1.2 + _r.uniform(-2, 2)
             ser[(base + k * 60) // 60] = p
         arch_days[day] = ser
-    ns = {"time": _t, "_os": _o, "RUN_DATA_SOURCE": "nse", "_is_broker": lambda: False, "_TICK_DIR": "/nonexistent", "_turn_cache": {},
+    ns = {"time": _t, "_os": _o, "RUN_DATA_SOURCE": "nse", "_is_broker": lambda: False, "_TICK_DIR": "/nonexistent", "_turn_cache": {}, "SESSION_OPEN_MIN": 555, "SESSION_END_MIN": 945,
           "_load_archive": lambda sym, d: arch_days.get(d, {})}
     exec(compile(_ast.Module(body=fns, type_ignores=[]), "srv", "exec"), ns)
     ns["_os"] = type("O", (), {"path": type("P", (), {"isdir": staticmethod(lambda p: True), "join": staticmethod(_o.path.join)}),
@@ -2900,7 +2907,7 @@ console.log(JSON.stringify({ a, b, one: (svg.match(/emax-line/g) || []).length =
           'id="emaXFast" class="ohlc-inp" value="5"' in dsrc and 'id="emaXSlow" class="ohlc-inp" value="13"' in dsrc
           and dsrc.index('id="chk_ema200"') < dsrc.index('id="emaXFast"') < dsrc.index('id="chk_vwap"'))
     check("ema cross: defaults 5/13 in the chart config, which Reset clears",
-          dsrc.count("emaX: true, ttr: true, sqz: true, wt: true }, emaX: { fast: 5, slow: 13 } }") == 2 and "'chartCfg'," in dsrc)
+          dsrc.count("emaX: true, ttr: true, sqz: true, wt: true }, emaX: { fast: 5, slow: 13 } }") == 1 and "'chartCfg'," in dsrc)
     check("ema cross: drawn by the candle/Heikin Ashi renderer and by Renko", dsrc.count("svg += _emaCrossSvg(") == 2)
 
 
@@ -2915,7 +2922,7 @@ def test_turn_blink():
         depth += dsrc[k] == "{"; depth -= dsrc[k] == "}"
         if depth == 0:
             fn = dsrc[i:k + 1]; break
-    harness = "const _xs = (a, slots, W, padL, padR) => padL + a / slots * (W - padL - padR);\n" + fn + r"""
+    harness = JS_SESS + "const _xs = (a, slots, W, padL, padR) => padL + a / slots * (W - padL - padR);\n" + fn + r"""
 const state = { symbol: 'NIFTY' }; const _chart = { interval: 1, show: {} }; const _isRenkoView = () => false;
 const escapeHtml = x => String(x); let NOW = 600, HIST = false;
 const _istNowMin = () => ({ m: NOW, wd: 3 }); const _isHistorical = () => HIST;
@@ -2952,7 +2959,7 @@ console.log(JSON.stringify({ a: nextOf(a) === xs(a)[0], b: nextOf(b) === xs(b)[1
     check("turn blink: nothing blinks after the last line or on a past date", o["d"] is None and o["e"] is None, str(o))
     check("turn lines: lean lines drawn the same as the others (one dash, width, transparency)", o["uniform"], str(o))
     check("turn lines: a lean line takes the same colour rule (rally lean green, crash lean red)", o["leanCols"] == ["#1fd17a", "#ff3b4e"], str(o["leanCols"]))
-    x13 = round((780 - 555 + 0.5) / 385 * 1000, 1)
+    x13 = round((780 - 555 + 0.5) / 390 * 1000, 1)          # 1-minute slots over the 09:15-15:45 session (JS_SESS)
     check("turn lines: fixed 1 pm line - amber, same dash as the lean lines, at 13:00, drawn even before the turn statistics load",
           o["pm1"] == [x13, "#f5b301", "6,4"] and o["pm2"] == [x13, "#f5b301", "6,4"] and o["n2"] == 1, str({k: o[k] for k in ("pm1", "pm2", "n2")}))
     check("turn lines: no duplicate 1 pm when a measured turn line already sits at 13:00; hidden with the turn-times toggle",
@@ -2966,7 +2973,7 @@ def test_defaults_pvsra_pivots():
     check("defaults: PVSRA off unless explicitly turned on",
           "_pvSet.on = v === '1';" in d and "const _pvSet = { at: 0, spread: false, on: false };" in d
           and 'id="pvsraToggle" checked' not in d)
-    check("defaults: chart Pivots off", d.count("pivots: false, pivotType: 'camarilla'") == 2 and 'id="chk_pivots" checked' not in d)
+    check("defaults: chart Pivots off", d.count("pivots: false, pivotType: 'camarilla'") == 1 and 'id="chk_pivots" checked' not in d)
     check("defaults: Pivots off in the alert chart sources", d.count("cone: true, pivots: false, tol: 20 }") == 2)
     check("defaults: Reset clears the PVSRA, chart and alert-source keys",
           all(f"'{k}'," in d for k in ("pvsraOn", "chartCfg", "chartAlertSources", "uiStateV1")))
@@ -3816,7 +3823,7 @@ console.log(JSON.stringify({{alma: r.alma, dev: r.dev, atr: r.atr,
           and T["glow"]["width"] == 4 and T["glow"]["color"] == "trend" and T["keepPositions"] == 1 and len(js["pos"]) == 1)
     check("trend ribbon: drawn on the candle chart with a toggle (on by default)",
           'id="chk_ttr"' in d and "if (_ttrL) svg += _ttrL.under;" in d and "if (_ttrL) svg += _ttrL.over;" in d
-          and d.count("emaX: true, ttr: true, sqz: true, wt: true }") == 2)
+          and d.count("emaX: true, ttr: true, sqz: true, wt: true }") == 1)
 
 
 def test_ctx_clock():
@@ -4539,7 +4546,7 @@ console.log(JSON.stringify(R));
           and "if (!onS && !onW) return '';" in pane)
     check("dashboard: WaveTrend toggle (default on) + ⚙, registered with its key, Reset Defaults clears it; pane grows when it is on",
           'id="chk_wt"' in d and 'data-indset="wt"' in d and "_indRegister('wt'" in d and "key: 'wtCfgV1'" in d
-          and "'wtCfgV1',             //" in d and "'ttr', 'sqz', 'wt', 'pdZones'" in d and d.count("sqz: true, wt: true }") == 2
+          and "'wtCfgV1',             //" in d and "'ttr', 'sqz', 'wt', 'pdZones'" in d and d.count("sqz: true, wt: true }") == 1
           and "Math.round(k.H * (_chart.show.wt ? 0.34 : 0.25)) + 10" in d)
 
     check("dashboard: γ-SUP/γ-RES have a toggle (default on) honoured by both the candle and Renko charts",
@@ -4547,7 +4554,7 @@ console.log(JSON.stringify(R));
 
     check("dashboard: VWAP σ, γ SUP/RES, HA marks, FVG and Liquidity default OFF, Fib default ON (so Reset Defaults restores that); Basic checkbox leaves only VWAP/Squeeze/WaveTrend/Zones/Prep card/Turn times on, and is not persisted",
           "show: { vwapBand: false, gamLadder: false, haMarks: false, pdFvg: false, pdLiq: false, orbFib: true," in d
-          and d.count("show: { vwapBand: false, gamLadder: false, haMarks: false, pdFvg: false, pdLiq: false, orbFib: true,") == 2
+          and d.count("show: { vwapBand: false, gamLadder: false, haMarks: false, pdFvg: false, pdLiq: false, orbFib: true,") == 1
           and 'id="chkBasic" data-nopersist="1"' in d and "[id]:not([data-nopersist])" in d
           and "const KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
     # Mute everything defaults ON; a one-time update (_defaultsRev) rewrites this browser's saved Fib / mute / grid values once
@@ -5509,19 +5516,19 @@ def test_book_recorder_and_cleanup():
         rec.note(t0 + 4, None, "NFO:NIFTYFUT", "FUT", "NIFTY", dict(ltp=24550, bid=24549, ask=24551))
         rec.note(t0 + 5, None, "NFO:FIN", "OPT", "FINNIFTY", near, meta=cm)                      # not an index we keep
         rec.note(ist(9, 8, 59), None, "NSE:NIFTY 50", "IDX", "NIFTY", {"ltp": 1})                # before 09:00
-        rec.note(ist(9, 15, 31), None, "NSE:NIFTY 50", "IDX", "NIFTY", {"ltp": 2})               # after 15:31
+        rec.note(ist(9, *divmod(R.CLOSE_MIN, 60)), None, "NSE:NIFTY 50", "IDX", "NIFTY", {"ltp": 2})   # a minute after the close
         rec.note(ist(7, 10, 0), None, "NSE:NIFTY 50", "IDX", "NIFTY", {"ltp": 3})                # Saturday
         rec.note(t0 + 6, None, "NSE:NIFTY BANK", "IDX", "BANKNIFTY", {"ltp": 52000})
         rec.drain(force_flush=True, now=t0 + 7)
         path = os.path.join(tmp, "NIFTY_2026-11-09.csv.gz")
         rows = R.read_day(path)                                  # still open: readable up to the last sync flush
         ce = next((r for r in rows if r["inst"] == "NFO:CE_NEAR"), {})
-        check("book recorder: keeps the index, near-the-money options (within 500 points) and futures of NIFTY only (no BANKNIFTY), 09:00-15:31 on weekdays, only when something changed; readable mid-session",
-              R.UNDERS == ("NIFTY",) and [r["inst"] for r in rows] == ["NSE:NIFTY 50", "NFO:CE_NEAR", "NFO:NIFTYFUT"] and not os.path.exists(os.path.join(tmp, "BANKNIFTY_2026-11-09.csv.gz"))
+        check("book recorder: keeps the index, near-the-money options (within 500 points) and futures of NIFTY only (no BANKNIFTY), 09:00 to a minute past the close on weekdays, only when something changed; readable mid-session",
+              R.UNDERS == ("NIFTY",) and R.CLOSE_MIN == R.nse_session.END_MIN + 1 >= 941 and [r["inst"] for r in rows] == ["NSE:NIFTY 50", "NFO:CE_NEAR", "NFO:NIFTYFUT"] and not os.path.exists(os.path.join(tmp, "BANKNIFTY_2026-11-09.csv.gz"))
               and ce.get("b5") == "99.5:650:3|99.45:130:1" and ce.get("a5") == "100:325:2" and ce.get("tbq") == "90000" and ce.get("strike") == "24500"
               and ce.get("typ") == "CE" and ce.get("ex_ms") == str(int((t0 + 0.9) * 1000)) and rows[0]["ex_ms"] == str(int((t0 - 0.2) * 1000)) and ce.get("bq") == "650",
               str(rows)[:400])
-        rec.drain(now=ist(9, 15, 33))
+        rec.drain(now=ist(9, *divmod(R.CLOSE_MIN + 2, 60)))
         closed = not rec.files
         rec2 = R.Recorder(root=tmp)                              # a restart the same day appends a gzip member, no second header
         rec2.note(ist(9, 11, 0), None, "NSE:NIFTY 50", "IDX", "NIFTY", {"ltp": 24490})
@@ -6388,11 +6395,74 @@ def test_strategy_wizard():
     check("builder: EV / lot has its days to expiry (it read NaN)", "isDefinedRisk, dteNear }" in _js_func(d, "analyzeLegsCalc"))
 
 
+def test_session_clock():
+    """CAS: the close is NSE_SESSION_END_MIN (15:40 from 3 Aug 2026, 15:45 from 7 Dec 2026), never a literal. In Dec 2026 the
+    page still ended the session at 15:30 / 15:40 in some 40 places (phase label, chart axes, market-open gates, expiry
+    countdown), the recorder stopped at 15:31 and the adapters called the market shut and rolled the expiring weekly at 15:30."""
+    d = open(DASH, encoding="utf-8").read()
+    code = "\n".join(ln.split("//")[0] for ln in d.splitlines())                       # comments may still name old closes
+    stale = re.findall(r"(?<![\d.])(?:930|940|385)(?![\d.])|15 \* 60 \+ (?:30|40)|\(h === 15 && m [<>]=? 30\)", code)
+    check("session clock: the page takes its close from the server (SESS from window.NSE_SESS), with no literal 15:30 / 15:40 / 385-minute session left",
+          "const SESS = (() => { const e = +((window.NSE_SESS || {}).end) || 945;" in d and not stale, str(stale[:10]))
+    srcs = {f: open(os.path.join(HERE, f), encoding="utf-8").read() for f in
+            ("nse_adapter_zerodha.py", "nse_adapter_fyers.py", "nse_chain_server.py", "nse_tick_recorder.py", "nse_archive.py", "nse_move_quality.py", "auto_eval.py", "rank_eval.py")}
+    bad = {f: re.findall(r"(?:555 <=? \w+ <=? 930|>= 930|< 930|15, 30, 0|15 \* 60 \+ 3[01]\b|hour=15, minute=30)", t) for f, t in srcs.items()}
+    bad = {f: v for f, v in bad.items() if v}
+    import nse_session as NS
+    check("session clock: adapters, server, recorder, archive and the eval tools use the configured close (market open, session state, expiry roll, settle time)",
+          not bad and NS.END_MIN >= 940 and NS.in_session(NS.END_MIN - 1) and not NS.in_session(NS.END_MIN)
+          and b"window.NSE_SESS={end:%d}" in b"window.NSE_SESS={end:%d}" and "raw.replace(b\"<head>\", b\"<head><script>window.NSE_SESS={end:%d}</script>\" % SESSION_END_MIN, 1)" in srcs["nse_chain_server.py"], str(bad))
+
+    # chart settings: a saved chartCfg from before an overlay existed keeps that overlay's default
+    i0 = d.index("  const _CHART_DEF = () =>"); i1 = d.index("\n  }\n", d.index("function _chartCfgLoad()")) + 5
+    js = ("let STORE = {}; const localStorage = { getItem: k => STORE[k] ?? null }; const _CHART_CFG = 'chartCfg';\n" + d[i0:i1] + """
+STORE.chartCfg = JSON.stringify({ interval: 7, pollSec: 0, show: { cpr: false, vwap: true }, emaX: { fast: 8 } }); const a = _chartCfgLoad();
+STORE.chartCfg = JSON.stringify({ interval: 5, pollSec: 2, show: { walls: false } }); const b = _chartCfgLoad();
+STORE.chartCfg = '{oops'; const c = _chartCfgLoad(); delete STORE.chartCfg; const e = _chartCfgLoad();
+console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls, a.show.vwapBand, a.show.sqz, a.show.ttr, a.emaX.fast, a.emaX.slow], b: [b.interval, b.pollSec, b.show.walls, b.show.cpr], c: c.interval, e: e.show.cone }));""")
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=20)
+    try:
+        o = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:  # noqa: BLE001
+        o = {"err": r.stderr[-300:]}
+    check("chart settings: saved overlays merge over the defaults one level deep (a key the save predates keeps its default: walls / squeeze / ribbon on, VWAP bands off); a saved interval or poll the chart does not offer falls back",
+          o.get("a") == [1, 5, False, True, False, True, True, 8, 13] and o.get("b") == [5, 2, False, True] and o.get("c") == 1 and o.get("e") is True, str(o))
+
+    # NSE's lot-size CSV (since late 2026 a PDF at that address): a failure is remembered, so a chain poll does not re-download it
+    import nse_lot_sizes as LS, tempfile as _tf
+    calls = []
+    sv = (LS._fetch_raw_csv, LS._DISK, dict(LS._cache))
+    try:
+        LS._DISK = os.path.join(_tf.mkdtemp(), "lots.json")
+        LS._cache.update(data=None, fetched_at=0.0, failed_at=0.0, error=None)
+        LS._fetch_raw_csv = lambda: (calls.append(1), "%PDF-1.7\r\n%junk\r\n")[1]
+        e1 = e2 = None
+        try:
+            LS.get_lot_sizes()
+        except Exception as e:  # noqa: BLE001
+            e1 = str(e)
+        try:
+            LS.get_lot_sizes()
+        except Exception as e:  # noqa: BLE001
+            e2 = str(e)
+        n_fail = len(calls)
+        LS._fetch_raw_csv = lambda: (calls.append(1), "UNDERLYING,SYMBOL,DEC-26\r\nNIFTY 50,NIFTY,65\r\nRELIANCE,RELIANCE,500\r\n")[1]
+        good = LS.get_lot_sizes(force_refresh=True)
+        LS._cache.update(data=None, fetched_at=0.0, failed_at=0.0)
+        LS._fetch_raw_csv = lambda: (_ for _ in ()).throw(RuntimeError("down"))
+        disk = LS.get_lot_sizes()
+    finally:
+        LS._fetch_raw_csv, LS._DISK = sv[0], sv[1]
+        LS._cache.clear(); LS._cache.update(sv[2])
+    check("lot sizes: a PDF from NSE is named, the failure is remembered (one download, not one per chain poll), CRLF CSV parses, and the last good list is served from disk",
+          e1 and "PDF" in e1 and e2 and n_fail == 1 and good == {"NIFTY": 65, "RELIANCE": 500} and disk == good, f"{e1} {e2} {n_fail} {good} {disk}")
+
+
 def main():
     for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_aggressor_flow, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

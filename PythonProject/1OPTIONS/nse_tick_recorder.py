@@ -44,11 +44,13 @@ import time
 import zlib
 from datetime import datetime, timedelta, timezone
 
+import nse_session
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(HERE, "book_ticks")
 UNDERS = ("NIFTY",)               # NIFTY only: BANKNIFTY is not traded
 SPAN = 500                      # points either side of the index
-OPEN_MIN, CLOSE_MIN = 9 * 60, 15 * 60 + 31
+OPEN_MIN, CLOSE_MIN = 9 * 60, nse_session.END_MIN + 1     # to a minute past the close (CAS: 15:40, 15:45 from 7 Dec 2026)
 FLUSH_S = 5.0
 QUEUE_MAX = 200_000             # a stalled disk drops the oldest rows rather than eating memory
 LOCK_RETRY_S = 30.0             # how often a locked-out process tries the day's lock again

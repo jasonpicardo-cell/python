@@ -26,13 +26,14 @@ import math
 import os
 import re
 
+import nse_session
 import nse_tick_recorder as rec
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HS = (60, 180, 300)          # outcome horizons, seconds
 MODES = ("tot", "d5", "all")  # grid ranking (totals, strikes within reach) / same on the 5 best levels / totals on every cell on show
 DEPTH = 20                   # grid default: ATM +/- 20 strikes, 50s shown
-OPEN_S, LAST_EVENT_S, CLOSE_S = (9 * 60 + 20) * 60, (15 * 60 + 15) * 60, (15 * 60 + 30) * 60
+OPEN_S, LAST_EVENT_S, CLOSE_S = (9 * 60 + 20) * 60, (15 * 60 + 15) * 60, nse_session.END_MIN * 60
 
 
 def _html():

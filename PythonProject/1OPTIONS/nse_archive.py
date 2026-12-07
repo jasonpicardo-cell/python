@@ -28,6 +28,8 @@ import time
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
+import nse_session
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = timezone(timedelta(hours=5, minutes=30))
 KEEP_INDICES = ("Nifty 50", "Nifty Bank", "India VIX", "Nifty Financial Services", "Nifty Midcap Select")
@@ -232,7 +234,7 @@ def _source_bars(root, sym):
         t = int(t) // 60 * 60
         g = _ist(t)
         m = g.hour * 60 + g.minute
-        if not 555 <= m < 930:
+        if not nse_session.in_session(m):
             return
         cur = days.setdefault(g.date(), {})
         if t not in cur or pri >= cur[t][4]:

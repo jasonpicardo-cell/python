@@ -96,7 +96,7 @@ def market_open_now() -> bool:
 def _ist_market_open(now: Optional[float] = None) -> bool:
     t = time.gmtime((now or time.time()) + 19800)
     m = t.tm_hour * 60 + t.tm_min
-    return t.tm_wday < 5 and 555 <= m <= 930
+    return t.tm_wday < 5 and SESSION_OPEN_MIN <= m <= SESSION_END_MIN
 
 
 def _ist_today(offset_days: int = 0) -> str:
@@ -1249,7 +1249,7 @@ def _oi_save_today() -> None:
     g = time.gmtime(time.time() + 19800)
     if g.tm_wday >= 5:
         return
-    complete = _ist_min_now() >= 15 * 60 + 30
+    complete = _ist_min_now() >= SESSION_END_MIN
     path = os.path.join(_CACHE_DIR, f"oi_close_{_ist_today()}.json")
     try:
         os.makedirs(_CACHE_DIR, exist_ok=True)
@@ -1369,7 +1369,7 @@ def _tick_usable(t: Dict[str, Any]) -> bool:
         return False
     g = time.gmtime(time.time() + 19800)
     mins = g.tm_hour * 60 + g.tm_min
-    if not (g.tm_wday < 5 and 555 <= mins < 930):
+    if not (g.tm_wday < 5 and _in_session(mins)):
         return True
     return (time.time() - float(t.get("ts", 0) or 0)) < _TICK_FRESH_S
 
@@ -1579,10 +1579,10 @@ def _max_pain(strikes: List[Dict[str, Any]]) -> Optional[float]:
 
 # ── expiries ──────────────────────────────────────────────────────────
 def _settle_epoch(iso: str) -> float:
-    """15:30 IST on an expiry date (YYYY-MM-DD)."""
+    """The session's close (SESSION_END_MIN, IST) on an expiry date (YYYY-MM-DD): the expiring contracts trade to it."""
     import calendar
     y, m, d = (int(x) for x in iso[:10].split("-"))
-    return calendar.timegm((y, m, d, 15, 30, 0)) - 19800
+    return calendar.timegm((y, m, d, *divmod(SESSION_END_MIN, 60), 0)) - 19800
 
 
 def _settle_of(ep: float) -> float:
@@ -1691,7 +1691,7 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
     if not live_isos:
         raise RuntimeError(f"no live {sym} option expiries in the instrument list")
     # an explicit expiry (even today's settled one) is served if listed;
-    # the default is the first that has not settled - after 15:30 on expiry
+    # the default is the first that has not settled - after the close on expiry
     # day the dead weekly is rolled past, as on the Fyers path
     chosen = _match_expiry(expiry, all_isos) if expiry else None
     chosen = chosen or live_isos[0]
@@ -1892,7 +1892,7 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
         out["_tokens"][ikey] = {"sym": sym, "spot": True}
     _g = time.gmtime(time.time() + 19800)
     _mm = _g.tm_hour * 60 + _g.tm_min
-    out["session_state"] = ("closed" if _g.tm_wday >= 5 or _mm >= 930 or _mm < 540
+    out["session_state"] = ("closed" if _g.tm_wday >= 5 or _mm >= SESSION_END_MIN or _mm < 540
                             else "pre-open" if _mm < 555 else "open")
     for _pre in ("futures", "futures_far"):
         _b, _a = out.get(f"{_pre}_bid"), out.get(f"{_pre}_ask")
@@ -2026,7 +2026,7 @@ _bars_cache: Dict[Any, Any] = {}
 _bars_lock = threading.Lock()
 # Scalping chart timeframes, in minutes (1440 = day, 10080 = week, 43200 = month): the Kite interval the bars are built
 # from, the calendar days of history asked for, and the sessions kept (0 = all). Intraday bars are anchored at 09:15
-# (a 125-minute bar is a third of the session, a 2-hour bar 09:15-11:15 ..., a 6-hour bar 09:15-15:15 then 15:15-15:30).
+# (125-minute bars at 09:15 / 11:20 / 13:25 / 15:30, 2-hour bars 09:15-11:15 ..., 6-hour bars 09:15-15:15 then 15:15 to the close).
 BAR_PLAN = {1: ("minute", 9, 4), 2: ("minute", 9, 4), 3: ("3minute", 12, 6), 5: ("5minute", 20, 10),
             10: ("10minute", 35, 20), 15: ("15minute", 50, 30), 30: ("30minute", 80, 50), 60: ("60minute", 140, 90),
             120: ("60minute", 220, 150), 125: ("5minute", 200, 130), 360: ("15minute", 380, 250),
@@ -2042,7 +2042,7 @@ def _hist_span(tok: int, iv: str, d0: str, d1: str) -> List[Dict[str, Any]]:
     a, b, span, out = _dx.date.fromisoformat(d0), _dx.date.fromisoformat(d1), _KITE_SPAN.get(iv, 60), []
     while a <= b:
         e = min(b, a + _dx.timedelta(days=span - 1))
-        out += _hist(tok, f"{a.isoformat()} 09:00:00", f"{e.isoformat()} 15:45:00", iv)
+        out += _hist(tok, f"{a.isoformat()} 09:00:00", f"{e.isoformat()} 15:59:00", iv)
         a = e + _dx.timedelta(days=1)
     seen, uniq = set(), []
     for x in sorted(out, key=lambda x: x["t"]):
@@ -2064,7 +2064,7 @@ def _bar_rows(tok: int, iv: str, back_days: int) -> List[Dict[str, Any]]:
         with _bars_lock:
             _bars_cache[dk] = deep
     if live is None or time.time() - live[0] >= 15.0:
-        live = (time.time(), _hist(tok, f"{today} 09:00:00", f"{today} 15:45:00", iv))
+        live = (time.time(), _hist(tok, f"{today} 09:00:00", f"{today} 15:59:00", iv))
         with _bars_lock:
             _bars_cache[tk] = live
     t0 = live[1][0]["t"] if live[1] else None

@@ -27,6 +27,8 @@ import os
 import sys
 from datetime import datetime
 
+import nse_session
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import json  # noqa: E402
@@ -98,7 +100,7 @@ def minute_bars(snaps):
             bars[m] = {"t": m, "o": p, "h": p, "l": p, "c": p, "v": 0}
         else:
             b["h"], b["l"], b["c"] = max(b["h"], p), min(b["l"], p), p
-    return [bars[k] for k in sorted(bars) if A.OPEN_MIN <= A.ist_min(k) < 15 * 60 + 30]
+    return [bars[k] for k in sorted(bars) if A.OPEN_MIN <= A.ist_min(k) < nse_session.END_MIN]
 
 
 def resample(bars, tf):

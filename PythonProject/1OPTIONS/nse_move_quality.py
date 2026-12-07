@@ -40,6 +40,8 @@ import json
 import math
 import os
 import threading
+
+import nse_session
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -90,10 +92,10 @@ def _parse_lines(lines) -> List[dict]:
         except Exception:
             continue
         # The session only. A dashboard left open records before 09:15 (the
-        # pre-open, still at yesterday's close) and after 15:30 (a flat line
+        # pre-open, still at yesterday's close) and after the close (a flat line
         # into the evening, and on expiry day a different contract's OI):
         # both bent the swing legs and the evidence read from them.
-        if c and c["t"] and 555 <= _ist_min(c["t"]) <= 930:
+        if c and c["t"] and nse_session.OPEN_MIN <= _ist_min(c["t"]) <= nse_session.END_MIN:
             out.append(c)
     return out
 
@@ -465,7 +467,7 @@ def current(replay_dir: str, symbol: str, day: str, spot_now: Optional[float] = 
         return {"symbol": symbol, "date": day, "error": "no replay recording for this day yet"}
     # the live price between minute snapshots, carried on the last snapshot
     _nm = _ist_min(int(time.time()))
-    live_now = time.gmtime(time.time() + 19800).tm_wday < 5 and 555 <= _nm <= 930
+    live_now = time.gmtime(time.time() + 19800).tm_wday < 5 and nse_session.OPEN_MIN <= _nm <= nse_session.END_MIN
     if spot_now and spot_now > 0 and live_now:
         now_t = int(time.time()) // 60 * 60
         last = dict(series[-1])

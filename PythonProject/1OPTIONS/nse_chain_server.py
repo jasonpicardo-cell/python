@@ -295,7 +295,7 @@ _load_dotenv()
 SESSION_OPEN_MIN = 9 * 60 + 15         # 09:15 IST
 SESSION_END_MIN = int(_os.environ.get("NSE_SESSION_END_MIN", 15 * 60 + 40))   # env sets 945 (15:45) from 7 Dec 2026
 CAS_CASH_CUTOFF_MIN = 15 * 60 + 15     # F&O cash stocks stop continuous trade
-SESSION_LEN_MIN = SESSION_END_MIN - SESSION_OPEN_MIN                          # 385
+SESSION_LEN_MIN = SESSION_END_MIN - SESSION_OPEN_MIN                          # 390 at 15:45
 
 
 def _in_session(mins: int) -> bool:
@@ -1781,8 +1781,8 @@ def _dte_fractional(expiry_str: str) -> float:
             exp = _dtc.strptime(str(expiry_str), fmt)
         except ValueError:
             continue
-        # expiry settles at 15:30 IST
-        exp = exp.replace(hour=15, minute=30)
+        # the expiring contracts trade to the session's close (CAS: SESSION_END_MIN)
+        exp = exp.replace(hour=SESSION_END_MIN // 60, minute=SESSION_END_MIN % 60)
         # "now" in IST regardless of where the server runs
         now_ist = _dtc.utcfromtimestamp(time.time() + 5 * 3600 + 1800)
         secs = (exp - now_ist).total_seconds()
@@ -2758,11 +2758,11 @@ def _data_audit(symbol: str) -> dict:
     d, _m = _cached_chain(symbol, None, 12, client="audit", max_age=120)
     checks = []
     sock_state = None
-    # Outside 09:15-15:30 on a weekday nothing ticks, and a check that needs
+    # Outside the session on a weekday nothing ticks, and a check that needs
     # live data says so instead of failing.
     _lt = time.gmtime(time.time() + 19800)          # IST wall clock
     _m = _lt.tm_hour * 60 + _lt.tm_min
-    market_open = _lt.tm_wday < 5 and 555 <= _m <= 930
+    market_open = _lt.tm_wday < 5 and SESSION_OPEN_MIN <= _m <= SESSION_END_MIN
 
     def add(name, ok, detail, warn=False, live=False):
         if live and not market_open and not ok:
@@ -2946,7 +2946,7 @@ def _nse_diag() -> dict:
     adapters report. Memory only - no NSE request is made to build it."""
     h = _build_health_response()
     lt = time.gmtime(time.time() + 19800)
-    mkt = lt.tm_wday < 5 and 555 <= lt.tm_hour * 60 + lt.tm_min <= 930
+    mkt = lt.tm_wday < 5 and SESSION_OPEN_MIN <= lt.tm_hour * 60 + lt.tm_min <= SESSION_END_MIN
     ages = [time.time() - v.get("ts", 0) for v in _chain_cache.values() if isinstance(v, dict)]
     newest = min(ages) if ages else None
     cool = {k: v for k, v in _nse_chart_cooldown.items() if (v or 0) > time.time()} if isinstance(_nse_chart_cooldown, dict) else {}
@@ -3163,7 +3163,7 @@ def _recording_health() -> dict:
     today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
     lt = time.gmtime(time.time() + 19800)
     mins = lt.tm_hour * 60 + lt.tm_min
-    in_sess = lt.tm_wday < 5 and 555 <= mins <= 930
+    in_sess = lt.tm_wday < 5 and SESSION_OPEN_MIN <= mins <= SESSION_END_MIN
     syms = sorted({(e or {}).get("data", {}).get("symbol") for e in _chain_cache.values()
                    if (e or {}).get("data", {}).get("symbol")} | set(_poller_symbols or []))
     files = []
@@ -3224,7 +3224,7 @@ def _self_test(symbol: str) -> dict:
     sym = (symbol or "NIFTY").upper()
     lt = time.gmtime(time.time() + 19800)
     mins = lt.tm_hour * 60 + lt.tm_min
-    mkt = lt.tm_wday < 5 and 555 <= mins <= 930
+    mkt = lt.tm_wday < 5 and SESSION_OPEN_MIN <= mins <= SESSION_END_MIN
     res = []
 
     def add(name, status, detail):
@@ -3609,7 +3609,7 @@ def _ctx_point(d: dict, ts: float):
         atm_row = min(st, key=lambda r: abs(float(r.get("strike") or 0) - spot))
         atm = float(atm_row.get("strike") or 0)
         g = time.gmtime(ts + 19800)
-        mins_left = max(5, (15 * 60 + 40) - (g.tm_hour * 60 + g.tm_min))
+        mins_left = max(5, SESSION_END_MIN - (g.tm_hour * 60 + g.tm_min))        # twin of the page's _pcrKernel (SESS)
         dte = max(1 / 1440, float(d.get("dte") if d.get("dte") is not None else 1))
         ivf = float(d.get("atm_iv") or 12) / 100
         sig = lambda days: spot * ivf * (max(1 / 1440, days) / 365) ** 0.5
@@ -3632,7 +3632,7 @@ def _ctx_point(d: dict, ts: float):
                 if k > 0.1 and (r.get("ce_oi") or r.get("pe_oi")):
                     n += 1
             return round(pe / ce, 4) if n >= 3 and ce > 0 else None
-        pcr = band(mins_left / 375)
+        pcr = band(mins_left / SESSION_LEN_MIN)
         if pcr is None:
             pcr = d.get("pcr")
         pcr1d = band(1)
@@ -4057,7 +4057,7 @@ def _turn_study(symbol: str = "NIFTY", days: int = 60) -> dict:
     MB = (M1 - M0) // 15
     mlows = [0] * MB; mhighs = [0] * MB; mfollow = [[] for _ in range(MB)]
     for d, ser in by_day.items():
-        ser = [(t, p) for t, p in ser if 555 <= _ist_min_of(t) < 930]
+        ser = [(t, p) for t, p in ser if _in_session(_ist_min_of(t))]
         if len(ser) < 120:
             continue
         n_days += 1
@@ -5224,7 +5224,7 @@ def _futures_from_snapshot(snap):
     near = futs[0]
     nxt = futs[1] if len(futs) > 1 else None
     try:
-        exp = _dtf.strptime(near["expiry"], "%d-%b-%Y").replace(hour=15, minute=30)
+        exp = _dtf.strptime(near["expiry"], "%d-%b-%Y").replace(hour=SESSION_END_MIN // 60, minute=SESSION_END_MIN % 60)
         dte = max(0.0, (exp - _dtf.now()).total_seconds() / 86400.0)
     except Exception:
         dte = None
@@ -7499,6 +7499,8 @@ def _page_load(fpath):
         if _page_cache.get("sig") != sig:
             with open(fpath, "rb") as f:
                 raw = f.read()
+            # the page's session clock (SESS) follows this server's close, not a literal in the HTML
+            raw = raw.replace(b"<head>", b"<head><script>window.NSE_SESS={end:%d}</script>" % SESSION_END_MIN, 1)
             _page_cache.update(sig=sig, raw=raw, gz=_gzip.compress(raw, 6),
                                etag='"' + _hashlib.sha256(raw).hexdigest()[:24] + '"')
         return dict(_page_cache)
@@ -8865,7 +8867,7 @@ class Handler(BaseHTTPRequestHandler):
                     if added:
                         srcs.append(f"yahoo({added})")
 
-            # ── keep only REGULAR SESSION ticks (09:15:00-15:30:00 IST) ──
+            # ── keep only REGULAR SESSION ticks (09:15 to the close, SESSION_END_MIN) ──
             # NSE's intraday feed also carries the pre-open call auction
             # (09:00-09:15), whose indicative prices are not tradable and
             # distort the first candle plus every level derived from it.
