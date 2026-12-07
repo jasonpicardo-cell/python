@@ -2024,20 +2024,81 @@ def fetch_candles(symbol: str, interval_min: int = 1, days: int = 1,
 
 _bars_cache: Dict[Any, Any] = {}
 _bars_lock = threading.Lock()
+# Scalping chart timeframes, in minutes (1440 = day, 10080 = week, 43200 = month): the Kite interval the bars are built
+# from, the calendar days of history asked for, and the sessions kept (0 = all). Intraday bars are anchored at 09:15
+# (a 125-minute bar is a third of the session, a 2-hour bar 09:15-11:15 ..., a 6-hour bar 09:15-15:15 then 15:15-15:30).
+BAR_PLAN = {1: ("minute", 9, 4), 2: ("minute", 9, 4), 3: ("3minute", 12, 6), 5: ("5minute", 20, 10),
+            10: ("10minute", 35, 20), 15: ("15minute", 50, 30), 30: ("30minute", 80, 50), 60: ("60minute", 140, 90),
+            120: ("60minute", 220, 150), 125: ("5minute", 200, 130), 360: ("15minute", 380, 250),
+            1440: ("day", 1100, 0), 10080: ("day", 2100, 0), 43200: ("day", 3700, 0)}
+BAR_TFS = tuple(BAR_PLAN)
+_KITE_SPAN = {"minute": 60, "3minute": 100, "5minute": 100, "10minute": 100, "15minute": 200, "30minute": 200,
+              "60minute": 400, "day": 2000}           # Kite's longest range per history call, in days
 
 
-def fetch_bars(key: str, interval_min: int = 1, back_days: int = 9, sessions: int = 4) -> List[Dict[str, Any]]:
-    """Candles for the Scalping chart, like Kite's own chart: an option contract
-    ("NFO:NIFTY26N0325000CE") or an index name ("NIFTY"), the last few sessions at
-    1/3/5/10/15 minutes, in-session bars only, from 09:15 of the last `sessions` trading
-    days that contract has data for (so the EMA and RSI carry on from yesterday instead
-    of starting cold). One REST call per (contract, interval), cached for 15 s; the page
-    adds the live ticks to it and asks again only about once a minute."""
+def _hist_span(tok: int, iv: str, d0: str, d1: str) -> List[Dict[str, Any]]:
+    """History from d0 to d1 (YYYY-MM-DD, IST), in as few calls as Kite's per-interval range allows."""
+    import datetime as _dx
+    a, b, span, out = _dx.date.fromisoformat(d0), _dx.date.fromisoformat(d1), _KITE_SPAN.get(iv, 60), []
+    while a <= b:
+        e = min(b, a + _dx.timedelta(days=span - 1))
+        out += _hist(tok, f"{a.isoformat()} 09:00:00", f"{e.isoformat()} 15:45:00", iv)
+        a = e + _dx.timedelta(days=1)
+    seen, uniq = set(), []
+    for x in sorted(out, key=lambda x: x["t"]):
+        if x["t"] not in seen:
+            seen.add(x["t"]); uniq.append(x)
+    return uniq
+
+
+def _bar_rows(tok: int, iv: str, back_days: int) -> List[Dict[str, Any]]:
+    """Completed sessions (cached for the day: they never change) plus today's (cached 15 s)."""
+    today = _ist_today(0)
+    dk, tk = (tok, iv, back_days, today), (tok, iv, today)
+    with _bars_lock:
+        if len(_bars_cache) > 80:
+            _bars_cache.clear()
+        deep, live = _bars_cache.get(dk), _bars_cache.get(tk)
+    if deep is None:
+        deep = _hist_span(tok, iv, _ist_today(back_days), _ist_today(1)) if back_days >= 1 else []
+        with _bars_lock:
+            _bars_cache[dk] = deep
+    if live is None or time.time() - live[0] >= 15.0:
+        live = (time.time(), _hist(tok, f"{today} 09:00:00", f"{today} 15:45:00", iv))
+        with _bars_lock:
+            _bars_cache[tk] = live
+    t0 = live[1][0]["t"] if live[1] else None
+    return [b for b in deep if t0 is None or b["t"] < t0] + live[1]
+
+
+def _bucket(rows: List[Dict[str, Any]], key, stamp: bool = False) -> List[Dict[str, Any]]:
+    """Merge bars sharing key(t); stamp: the bar takes the key as its time, else its first bar's."""
+    agg: Dict[Any, Dict[str, Any]] = {}
+    for b in rows:
+        k = key(b["t"])
+        a = agg.get(k)
+        if a is None:
+            agg[k] = dict(b, t=k) if stamp else dict(b)
+        else:
+            a["h"] = max(a["h"], b["h"]); a["l"] = min(a["l"], b["l"]); a["c"] = b["c"]; a["v"] += b["v"]
+    return [agg[k] for k in sorted(agg)]
+
+
+def fetch_bars(key: str, interval_min: int = 1, back_days: int = 9, sessions: int = 4, deep: bool = False) -> List[Dict[str, Any]]:
+    """Candles for the Scalping chart, like Kite's own chart: an option contract ("NFO:NIFTY26N0325000CE") or an index
+    name ("NIFTY"), in-session bars only, intraday ones anchored at 09:15. deep=True (the chart): any BAR_PLAN timeframe
+    with that plan's history, so EMA 200 has bars to start from; otherwise (Auto Trade) 1-15 minutes over the last
+    `sessions` sessions within `back_days`. Completed sessions cost one history call (Kite's range limit permitting) per
+    contract and source interval a day; today's bars one call per 15 s. Day bars are stamped 09:15 IST of their session,
+    week and month bars with their first session's."""
     if not connect() or _kite is None:
         return []
-    iv = _KITE_IV.get(1 if int(interval_min) == 2 else int(interval_min))   # Kite has no 2-minute bar: built from 1-minute
-    if not iv or int(interval_min) not in (1, 2, 3, 5, 10, 15):
-        raise ValueError("interval must be 1, 2, 3, 5, 10 or 15 minutes")
+    tf = int(interval_min)
+    if tf not in BAR_PLAN or (not deep and tf > 15):
+        raise ValueError("interval must be one of " + ", ".join(map(str, BAR_TFS if deep else (1, 2, 3, 5, 10, 15))) + " minutes")
+    iv, bd, ss = BAR_PLAN[tf]
+    if not deep:
+        bd, ss = int(back_days), int(sessions)
     k = str(key)
     if ":" in k:
         _ensure_instruments([k.split(":")[0]])
@@ -2048,37 +2109,23 @@ def fetch_bars(key: str, interval_min: int = 1, back_days: int = 9, sessions: in
         tok = _key2tok.get(_idx_key.get(sym) or "")
     if not tok:
         return []
-    ck = (tok, int(interval_min))
-    with _bars_lock:
-        hit = _bars_cache.get(ck)
-        if hit and time.time() - hit[0] < 15.0:
-            return hit[1]
-        if len(_bars_cache) > 60:
-            _bars_cache.clear()
-    frm = f"{_ist_today(back_days)} 09:00:00"
-    to = f"{_ist_today(0)} 15:45:00"
-    rows = _hist(tok, frm, to, iv)
-    out = []
-    for b in rows:
-        g = time.gmtime(b["t"] + 19800)
-        if _in_session(g.tm_hour * 60 + g.tm_min):
-            out.append(b)
-    if int(interval_min) == 2:
-        agg: Dict[int, Dict[str, Any]] = {}
-        for b in out:   # 2-minute buckets anchored at 09:15 IST
-            lt = b["t"] + 19800
-            bt = (lt - (lt % 86400) + 33300) + ((lt % 86400) - 33300) // 120 * 120 - 19800
-            a = agg.get(bt)
-            if a is None:
-                agg[bt] = dict(b, t=bt)
-            else:
-                a["h"] = max(a["h"], b["h"]); a["l"] = min(a["l"], b["l"]); a["c"] = b["c"]; a["v"] += b["v"]
-        out = [agg[k] for k in sorted(agg)]
-    days = sorted({(b["t"] + 19800) // 86400 for b in out})[-int(sessions):]
-    out = [b for b in out if (b["t"] + 19800) // 86400 in days][-6000:]
-    with _bars_lock:
-        _bars_cache[ck] = (time.time(), out)
-    return out
+    rows = _bar_rows(tok, iv, bd)
+    D, IST, OPEN = 86400, 19800, 33300
+    if iv == "day":
+        out = [dict(b, t=(b["t"] + IST) // D * D - IST + OPEN) for b in rows]
+        if tf == 10080:                                       # weeks start on Monday
+            out = _bucket(out, lambda t: ((t + IST) // D + 3) // 7)
+        elif tf == 43200:
+            out = _bucket(out, lambda t: time.gmtime(t + IST)[:2])
+        return out[-6000:]
+    out = [b for b in rows if _in_session(((b["t"] + IST) % D) // 60)]
+    src = {"minute": 1, "3minute": 3, "5minute": 5, "10minute": 10, "15minute": 15, "30minute": 30, "60minute": 60}[iv]
+    if tf != src:                                             # tf-minute buckets anchored at 09:15 IST
+        out = _bucket(out, lambda t: (t + IST) // D * D - IST + OPEN + ((t + IST) % D - OPEN) // (tf * 60) * tf * 60, stamp=True)
+    if ss:
+        days = sorted({(b["t"] + IST) // D for b in out})[-ss:]
+        out = [b for b in out if (b["t"] + IST) // D in days]
+    return out[-6000:]
 
 
 def _future_for_day(sym: str, day: str) -> Optional[str]:

@@ -8340,8 +8340,8 @@ class Handler(BaseHTTPRequestHandler):
                 _inst = (_qs.get("inst") or [""])[0]
                 _sym = (_qs.get("sym") or [""])[0].upper()
                 eng = _trade_engine()
-                if _tf not in (1, 2, 3, 5, 10, 15):
-                    raise ValueError("tf must be 1, 2, 3, 5, 10 or 15 minutes")
+                if _tf not in _zmod().BAR_TFS:                  # 1 minute to a month (1440 day, 10080 week, 43200 month)
+                    raise ValueError("tf must be one of " + ", ".join(map(str, _zmod().BAR_TFS)) + " minutes")
                 if _inst:
                     if not eng or not eng.feed.meta(_inst):
                         raise ValueError("not a listed index option")
@@ -8350,7 +8350,7 @@ class Handler(BaseHTTPRequestHandler):
                     key = _sym
                 else:
                     raise ValueError("inst or sym required")
-                rows = _zmod().fetch_bars(key, _tf)
+                rows = _zmod().fetch_bars(key, _tf, deep=True)
                 self._send_json({"bars": [[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]] for b in rows], "tf": _tf})
             except Exception as e:  # noqa: BLE001
                 self._send_json({"bars": None, "msg": f"{type(e).__name__}: {str(e)[:160]}"}, status=200)

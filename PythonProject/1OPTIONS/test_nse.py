@@ -1721,10 +1721,10 @@ def test_scalping_tab():
     check("scalping: the positions dock is not rebuilt under a half-finished click",
           "if (SC.down && (tab === 'pos' || tab === 'pend')) return;" in seg and "body.addEventListener('mousedown', () => { SC.down = true; })" in seg)
     check("chart timeframes follow Kite (1m 2m 3m 5m 10m 15m), candles are anchored to the 09:15 open, history is fetched once per contract and interval, and an old saved 5s/15s/30s choice falls back to 1m",
-          "const SC_TFS = [[60, '1m'], [120, '2m'], [180, '3m'], [300, '5m'], [600, '10m'], [900, '15m']]" in seg and "const SC_ANCHOR = 13500000" in seg
-          and "(x.ms - SC_ANCHOR) / ms" in seg and "/api/trade/candles?" in seg and "if (!SC_TFS.some(x => x[0] === SC.pref.tf)) SC.pref.tf = 60" in seg)
+          "SC_TFS = [[60, '1m'], [120, '2m'], [180, '3m'], [300, '5m'], [600, '10m'], [900, '15m'], [1800, '30m'], [3600, '1h'], [7200, '2h'], [7500, '125m'],\n    [21600, '6h'], [SC_DAY, 'D', '1 day'], [7 * SC_DAY, 'W', '1 week'], [30 * SC_DAY, 'M', '1 month']]" in seg and "const SC_ANCHOR = 13500000" in seg
+          and "const b = scBucket(x.ms, tf);" in seg and "/api/trade/candles?" in seg and "if (!SC_TFS.some(x => x[0] === SC.pref.tf)) SC.pref.tf = 60" in seg)
     check("scalping server: /api/trade/candles is GET, guarded, limited to 1/2/3/5/10/15 minutes and to listed options or the four indices",
-          'parsed.path == "/api/trade/candles"' in s_ and "tf must be 1, 2, 3, 5, 10 or 15 minutes" in s_ and '"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"' in s_ and "not a listed index option" in s_)
+          'parsed.path == "/api/trade/candles"' in s_ and "if _tf not in _zmod().BAR_TFS:" in s_ and "fetch_bars(key, _tf, deep=True)" in s_ and '"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"' in s_ and "not a listed index option" in s_)
     check("strike grid: one element, directly below the chart box and its volume pane (HTML, so zoom cannot touch it), opaque, fed by the state poll's b= list",
           d.count('id="scGrid"') == 1 and '<div class="sc-grid sc-grid-below" id="scGrid"' in d and ".sc-grid.sc-grid-below { position: static;" in d and ".sc-grid { --g-bg: #0b0d12;" in d
           and "&b=${encodeURIComponent(bnames.join(','))}" in seg and 'parse_qs' in s_ and '(_qs.get("b") or [""])[0]' in s_ and "book_totals" in s_)
@@ -1736,7 +1736,7 @@ def test_scalping_tab():
           bool(_bmx and _dmx) and int(_bmx.group(1)) >= 2 * (2 * max(int(x) for x in _dmx.group(1).split(",")) + 1) and "[:_BOOK_MAX_NAMES]" in s_ and "][:24]\n    try:\n        st[\"book\"]" not in s_,
           str((_bmx and _bmx.group(1), _dmx and _dmx.group(1))))
     check("chart: 2m is built from Kite 1-minute bars (anchored 09:15) and EMA 50/100 are on by default",
-          "interval must be 1, 2, 3, 5, 10 or 15 minutes" in open("nse_adapter_zerodha.py", encoding="utf-8").read() and "row('e50'" in seg and "row('e100'" in seg)
+          '2: ("minute", 9, 4)' in open("nse_adapter_zerodha.py", encoding="utf-8").read() and "row('e50'" in seg and "row('e100'" in seg)
     check("chart: VWAP is a thick blue line, and the EMA colours/values sit in a strip under the chart, above RSI",
           "SC_VWAP = 'var(--c-vwap)'" in seg and "--c-vwap: #2f9bff;" in d and "--c-vwap: #1d4ed8;" in d and 'stroke="${SC_VWAP}" stroke-width="2.4"' in seg and "const emaTop = yB; yB += emaH;" in seg and "lp.style.top = (emaTop + 1)" in seg)
     check("chart indicators: EMA 5/13 and RSI 14 with a 14-bar MA are on by default, and RSI draws 80, 70 (dotted), 50, 30 (dotted) and 20",
@@ -1752,7 +1752,7 @@ def test_scalping_tab():
         o = json.loads(_sp.run(["node", "-e", js], capture_output=True, text=True, timeout=20).stdout)
         check("chart indicators: Wilder RSI(14) matches the textbook series (70.5, 66.3 ... 58.0), is blank until 15 bars, 100 on a pure rise, 50 when flat",
               abs(o["r14"] - 70.53) < 0.3 and abs(o["r15"] - 66.32) < 0.3 and abs(o["r19"] - 57.97) < 0.4 and o["pre"] is None and o["up"] == 100 and o["flat"] == 50, str(o))
-        js2 = "const SC_ANCHOR = 13500000; let NOW = 0; const scNow = () => NOW;\n" + seg[seg.index("function scMergeBars"):seg.index("\n  }\n", seg.index("function scMergeBars")) + 5] + seg[seg.index("function scFillGaps"):seg.index("\n  }\n", seg.index("function scFillGaps")) + 5] + seg[seg.index("function scVwapFill"):seg.index("\n  }\n", seg.index("function scVwapFill")) + 5] + """
+        js2 = "const SC_ANCHOR = 13500000; let NOW = 0; const scNow = () => NOW;\n" + seg[seg.index("function scBucket"):seg.index("\n  }\n", seg.index("function scBucket")) + 5] + seg[seg.index("const SC_DAY = 86400"):seg.index("\n  }\n", seg.index("function scPeriod")) + 5] + seg[seg.index("function scMergeBars"):seg.index("\n  }\n", seg.index("function scMergeBars")) + 5] + seg[seg.index("function scFillGaps"):seg.index("\n  }\n", seg.index("function scFillGaps")) + 5] + seg[seg.index("function scVwapFill"):seg.index("\n  }\n", seg.index("function scVwapFill")) + 5] + """
         const bar = (t, o, c, v) => ({ t, o, h: Math.max(o, c), l: Math.min(o, c), c, v, v0: v, lv0: 0, bv: 0, sv: 0, cvd: null });
         const D = Date.UTC(2026, 9, 28) - 19800000, OPEN = D + 33300000, M = 60000;           // 28 Oct 2026, 09:15 IST
         NOW = OPEN + 13 * M + 5000;
@@ -1768,6 +1768,32 @@ def test_scalping_tab():
         check("chart candles: every session runs from 09:15 (late first trade padded back to the open, minutes with no trade filled flat), history plus live merge (the forming bar keeps its historical open, takes the live high and close, and adds only the volume seen since the history call), and VWAP restarts per session",
               o2["ts"] == list(range(0, 15)) and o2["pad"] == 100 and o2["padv"] == 0 and o2["same"] and o2["gap"] == 102 and o2["fo"] == 102 and o2["c"] == 105 and o2["h"] == 106 and o2["v"] == 360
               and o2["days"] == 2 and o2["firstDay"] == 0 and abs(o2["vw"] - 302 / 3) < 1e-6, str(o2))
+        js5 = ("const SC_ANCHOR = 13500000; let NOW = 0; const scNow = () => NOW; const scT = t => new Date(t + 19800000).toISOString().slice(11, 19);\n"
+               + seg[seg.index("function scBucket"):seg.index("\n  }\n", seg.index("function scBucket")) + 5]
+               + seg[seg.index("const SC_DAY = 86400"):seg.index("\n  }\n", seg.index("function scTLab")) + 5]
+               + "".join(seg[seg.index("function " + f):seg.index("\n  }\n", seg.index("function " + f)) + 5] for f in ("scMergeBars", "scFillGaps", "scBars", "scBarsTf")) + """
+        const DAY = 86400000, D0 = Date.UTC(2026, 9, 28) - 19800000 + 33300000;    // Wed 28 Oct 2026, 09:15 IST
+        const bar = (t, o, c, v) => ({ t, o, h: Math.max(o, c), l: Math.min(o, c), c, v, v0: v, lv0: 0, bv: 0, sv: 0, cvd: null });
+        const tape = { d: [{ ms: D0 + 60000, p: 100, dv: 5, side: 1, cvd: 5 }, { ms: D0 + 3600000, p: 112, dv: 7, side: -1, cvd: -2 }, { ms: D0 + 7560000, p: 95, dv: 3, side: 1, cvd: 1 }] };    // 09:16, 10:15, 11:21
+        NOW = D0 + 7560000;
+        const dH = [bar(D0 - 2 * DAY, 90, 92, 10), bar(D0 - DAY, 92, 99, 20), bar(D0, 99, 101, 30)];
+        const lD = scBarsTf(tape, SC_DAY), mD = scMergeBars(dH, lD, SC_DAY);
+        const wH = [bar(D0 - 9 * DAY, 80, 85, 50), bar(D0 - 2 * DAY, 85, 99, 60)];                  // this week's bar is Monday's
+        const lW = scBarsTf(tape, 7 * SC_DAY), mW = scMergeBars(wH, lW, 7 * SC_DAY);
+        const nW = scMergeBars([bar(D0 - 9 * DAY, 80, 85, 50)], lW, 7 * SC_DAY);                     // no bar yet for this week: the live one is added
+        const intra = scBarsTf(tape, 7500).map(b => (b.t - D0) / 60000);
+        console.log(JSON.stringify({ lD: lD.map(b => [(b.t - D0) / 60000, b.h, b.l, b.c, b.v]), nD: mD.length, dH: mD[2].h, dL: mD[2].l, dC: mD[2].c,
+          nW: mW.length, wC: mW[1].c, wH: mW[1].h, wT: mW[1].t === D0 - 2 * DAY, nW2: nW.length, fill: scFillGaps(dH, SC_DAY) === dH, intra,
+          per: [scPeriod(D0 - 2 * DAY, 7 * SC_DAY) === scPeriod(D0 + 2 * DAY, 7 * SC_DAY), scPeriod(D0 - 3 * DAY, 7 * SC_DAY) === scPeriod(D0, 7 * SC_DAY), scPeriod(D0 + 2 * DAY, 30 * SC_DAY) === scPeriod(D0 + 3 * DAY, 30 * SC_DAY), scPeriod(D0 + 3 * DAY, 30 * SC_DAY) === scPeriod(D0 + 4 * DAY, 30 * SC_DAY)],
+          lab: [scTLab(D0, SC_DAY), scTLab(D0, SC_DAY, true), scTLab(D0, 30 * SC_DAY), scTLab(D0 + 3600000, 3600), scTLab(D0, 60)] }));""")
+        o5 = json.loads(_sp.run(["node", "-e", js5], capture_output=True, text=True, timeout=20).stdout or "{}")
+        check("chart D / W / M: today's ticks make one session bar at 09:15 that merges into the history's bar for the same day / week (a new week gets its own); weeks run Monday to Sunday, months by the calendar; 125m live bars at 09:15 and 11:20; dates on the axis",
+              o5.get("lD") == [[0, 112, 95, 95, 15]] and o5.get("nD") == 3 and o5.get("dH") == 112 and o5.get("dL") == 95 and o5.get("dC") == 95
+              and o5.get("nW") == 2 and o5.get("wC") == 95 and o5.get("wH") == 112 and o5.get("wT") and o5.get("nW2") == 2 and o5.get("fill") and o5.get("intra") == [0, 125]
+              and o5.get("per") == [True, False, True, False] and o5.get("lab") == ["28 Oct", "28 Oct 26", "Oct 26", "10:15", "09:15"], str(o5))
+        check("chart: the session VWAP is not drawn on D / W / M, fills find their bar by period, Auto Trade refuses a chart timeframe over 15m",
+              "if (SC.pref.vwap && !isSpot && tf < SC_DAY)" in seg and "scPeriod(f.t * 1000, tf)" in seg and "autoTf = SC.pref.tf <= 900" in seg
+              and "tf: keep || !autoTf ? undefined" in seg and "action !== 'exit' && !autoTf" in seg)
         js3 = "const fmtInt = x => x;\n" + seg[seg.index("function scFills"):seg.index("\n  }\n", seg.index("function scFills")) + 5] + """
         const S = { trades: [
           { inst: 'A', typ: 'CE', strike: 25000, side: 'long', role: 'main', qty: 65, avg: 100, exit: 110, net: 500, t: 2000, opened: 1000, why: 'partial' },
@@ -3349,7 +3375,23 @@ def test_zerodha_adapter():
             bad_iv = True
         check("zerodha: chart candles for an option and the index - sorted, in session, ONE call per contract and interval (cached), odd intervals refused",
               fb1 and fb1 == fb2 and fbi and insess and [b["t"] for b in fb1] == sorted(b["t"] for b in fb1) and bad_iv
-              and _ZFakeKite.calls["historical"] - h1 == 2 and 1 <= len({(b["t"] + 19800) // 86400 for b in fb1}) <= 4, f"{len(fb1)} {len(fbi)} {_ZFakeKite.calls['historical'] - h1}")
+              and _ZFakeKite.calls["historical"] - h1 == 4 and 1 <= len({(b["t"] + 19800) // 86400 for b in fb1}) <= 4, f"{len(fb1)} {len(fbi)} {_ZFakeKite.calls['historical'] - h1}")
+        # higher chart timeframes: deeper history, completed sessions cached for the day, 125m = thirds of the session, day bars at 09:15
+        h2 = _ZFakeKite.calls["historical"]
+        b125 = Z.fetch_bars(ce_key, 125, deep=True); h3 = _ZFakeKite.calls["historical"]
+        Z._bars_cache[(Z._key2tok[ce_key], "5minute", Z._ist_today(0))] = (0.0, Z._bars_cache[(Z._key2tok[ce_key], "5minute", Z._ist_today(0))][1])   # today's part has aged
+        b125b = Z.fetch_bars(ce_key, 125, deep=True); h4 = _ZFakeKite.calls["historical"]
+        b1d, b1w, b2h = Z.fetch_bars("NIFTY", 1440, deep=True), Z.fetch_bars("NIFTY", 10080, deep=True), Z.fetch_bars(ce_key, 120, deep=True)
+        hm = lambda b: ((b["t"] + 19800) % 86400) // 60  # noqa: E731
+        try:
+            Z.fetch_bars(ce_key, 60); deep_only = False
+        except ValueError:
+            deep_only = True
+        check("zerodha: chart timeframes up to a month - 125m bars at 09:15 / 11:20 / 13:25 over months of sessions (Kite's 100-day range split), completed days fetched once a day, day / week bars stamped 09:15; Auto Trade keeps 1-15m",
+              set(Z.BAR_TFS) >= {30, 60, 120, 125, 360, 1440, 10080, 43200} and b125 and {hm(b) for b in b125} == {555, 680, 805}
+              and len({(b["t"] + 19800) // 86400 for b in b125}) > 100 and h3 - h2 >= 2 and h4 - h3 == 1 and b125b == b125
+              and b1d and all(hm(b) == 555 for b in b1d + b1w) and b2h and {hm(b) for b in b2h} <= {555, 675, 795, 915} and deep_only,
+              f"{len(b125)} {sorted({hm(b) for b in b125})} {h3 - h2} {h4 - h3} {len(b1d)} {sorted({hm(b) for b in b2h})}")
         # constituents: REST first, socket afterwards
         cq = Z.constituent_quotes(["RELIANCE", "HDFCBANK"])
         qa = _ZFakeKite.calls["quote"]
