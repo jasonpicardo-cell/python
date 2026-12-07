@@ -37,6 +37,7 @@ from nse_pro_live import no_session
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = timezone(timedelta(hours=5, minutes=30))
 SESSION = 375                     # minutes 09:15-15:30
+AUCTION_END = 385                 # cash closing auction 15:30-15:40 (from 7 Dec 2026): its jump is clock close_w, due until 15:40
 WINDOW = 30                       # settlement average 15:00-15:30 (index expiries from 8 Dec 2026, and before 3 Aug 2026)
 MIN_SLOPE = 0.2                   # vol pts per 1%: below this the smile is symmetric at the money and beta / slope means nothing
 R = 0.065
@@ -510,12 +511,19 @@ def day_r2(v):
     return r * r, live, jump
 
 
-def study_clock(mins):
+def study_clock(mins, daily=None):
+    """The intraday variance shape (u5), plus the closing auction and the nights in session units. With the official
+    closes (daily), the auction jump is official close / last continuous price and the nights run official close to open:
+    the auction (15:15 / 15:30 to the close) is otherwise counted nowhere, since the 1-minute bars stop at 15:29."""
     days = sorted(mins)
+    off = {r[0]: r[4] for r in (daily or []) if r[4]}
     rows, gaps, jumps, lives = [], [], [], []
     prev_close, prev_day = None, None
     for d in days:
         r2, live, jump = day_r2(mins[d])
+        cl = mins[d]["c"][live]
+        if d in off and np.isfinite(cl) and cl > 0:
+            jump = math.log(off[d] / cl) * 1e4
         rows.append(r2)
         lives.append(live)
         if jump is not None:
@@ -523,7 +531,7 @@ def study_clock(mins):
         o, c = mins[d]["o"], mins[d]["c"]
         if prev_close and prev_day and np.isfinite(o[0]) and (d - prev_day).days <= 4:
             gaps.append(((d - prev_day).days, math.log(o[0] / prev_close) ** 2, d))
-        prev_close, prev_day = (c[-1] if np.isfinite(c[-1]) else np.nanmax(c[np.isfinite(c)][-1:])), d
+        prev_close, prev_day = (off[d] if d in off else c[-1] if np.isfinite(c[-1]) else np.nanmax(c[np.isfinite(c)][-1:])), d
     if len(rows) < 5:
         return None
     M = np.array(rows)
@@ -543,6 +551,7 @@ def study_clock(mins):
     u15 = np.array([u1[i:i + 15].mean() for i in range(0, SESSION, 15)])
     on = [g for n, g, _ in gaps if n == 1]
     wk = [g for n, g, _ in gaps if n >= 3]
+    close_w = float(np.mean(np.square(np.array(jumps) / 1e4)) / sess) if jumps else 0.0
     ov_w = float(np.mean(on) / sess) if on else None
     wk_w = float(np.mean(wk) / sess) if wk else None
     hm = lambda m: f"{(555 + m) // 60}:{(555 + m) % 60:02d}"
@@ -551,7 +560,8 @@ def study_clock(mins):
             "last_30_share": float(prof[-30:].sum() / sess), "lunch_share": float(prof[150:255].sum() / sess),
             "overnight_w": ov_w, "weekend_w": wk_w, "n_overnight": len(on), "n_weekend": len(wk),
             "overnight_share": float(np.mean(on) / (sess + np.mean(on))) if on else None,
-            "session_vol_ann": float(math.sqrt(sess * 252) * 100), "units_per_year": 252 + 200 * (ov_w or .25) + 52 * (wk_w or .35),
+            "close_w": close_w,
+            "session_vol_ann": float(math.sqrt(sess * 252) * 100), "units_per_year": 252 * (1 + close_w) + 200 * (ov_w or .25) + 52 * (wk_w or .35),
             "feed_freeze_from": hm(int(np.median(lives)) + 1) if np.median(lives) < SESSION - 1 else None,
             "extrapolated_from": hm(extrap) if extrap is not None else None,
             "close_jump": {"n": len(jumps), "mean_abs_bps": float(np.mean(np.abs(jumps))) if jumps else None,
@@ -571,7 +581,7 @@ def units_per_year(clock):
     """Variance units in a year on the calibrated clock: 252 sessions + ~200 weekday nights + ~52 weekends."""
     ow = (clock or {}).get("overnight_w") or 0.25
     ww = (clock or {}).get("weekend_w") or max(ow, 0.35)
-    return 252 + 200 * ow + 52 * ww
+    return 252 * (1 + float((clock or {}).get("close_w") or 0.0)) + 200 * ow + 52 * ww
 
 
 def variance_units(now, expiry, clock):
@@ -579,11 +589,13 @@ def variance_units(now, expiry, clock):
     u5 = clock.get("u5") if clock else None
     ow = (clock or {}).get("overnight_w") or 0.25
     ww = (clock or {}).get("weekend_w") or max(ow, 0.35)
+    cw = float((clock or {}).get("close_w") or 0.0)      # the closing auction, a non-expiry day's last variance (to 15:40)
     m = (now.hour * 60 + now.minute) - (9 * 60 + 15)
     exp_m = (expiry.hour * 60 + expiry.minute) - (9 * 60 + 15)
     if now.date() == expiry.date():
         return clock_frac_remaining(max(m, 0), u5) if m < SESSION else 0.0
     units = clock_frac_remaining(max(m, 0), u5, averaging=False) if 0 <= m < SESSION else (1.0 if m < 0 else 0.0)
+    units += cw if m < AUCTION_END else 0.0
     d = now.date()
     if no_session(d):
         units = 0.0
@@ -595,7 +607,7 @@ def variance_units(now, expiry, clock):
         d = nd
         if d >= expiry.date():
             break
-        units += 1.0
+        units += 1.0 + cw
     full = clock_frac_remaining(0, u5) if exp_m >= SESSION - 1 else clock_frac_remaining(0, u5) - clock_frac_remaining(max(exp_m, 0), u5)
     return units + full
 
@@ -1078,7 +1090,7 @@ def calibrate(root=HERE, sym="NIFTY", log=print):
                       "daily_days": len(daily), "daily_range": [str(daily[0][0]), str(daily[-1][0])] if daily else None,
                       "replay_days": len(replay), "replay_range": [str(min(replay)), str(max(replay))] if replay else None}
     log(f"  sources: {out['sources']}")
-    clock = run("clock", study_clock, mins) if mins else None
+    clock = run("clock", study_clock, mins, daily) if mins else None
     run("weekday", study_weekday, mins)
     run("ver", study_ver, mins, daily, clock)
     run("har", study_har, daily)

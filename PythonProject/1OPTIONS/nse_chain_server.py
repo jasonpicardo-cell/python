@@ -7500,7 +7500,8 @@ def _page_load(fpath):
             with open(fpath, "rb") as f:
                 raw = f.read()
             # the page's session clock (SESS) follows this server's close, not a literal in the HTML
-            raw = raw.replace(b"<head>", b"<head><script>window.NSE_SESS={end:%d}</script>" % SESSION_END_MIN, 1)
+            _cas = 930 if SESSION_END_MIN >= 945 else 915 if SESSION_END_MIN >= 940 else 0   # cash auction start (nse_session.cas_for)
+            raw = raw.replace(b"<head>", b"<head><script>window.NSE_SESS={end:%d,cas:%d}</script>" % (SESSION_END_MIN, _cas), 1)
             _page_cache.update(sig=sig, raw=raw, gz=_gzip.compress(raw, 6),
                                etag='"' + _hashlib.sha256(raw).hexdigest()[:24] + '"')
         return dict(_page_cache)

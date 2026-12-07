@@ -19,7 +19,9 @@ from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IST = timezone(timedelta(hours=5, minutes=30))
-SESSION, WINDOW = 375, 30
+SESSION, WINDOW = 375, 30      # continuous index trade 09:15-15:30; expiries settle on the 15:00-15:30 average
+AUCTION_END = 385               # the cash closing auction (15:30-15:40 from 7 Dec 2026) sets the official close: its jump is
+                                # clock["close_w"] sessions of variance, due on a non-expiry day until 15:40 (F&O trades to 15:45)
 YEAR_S = 365 * 86400
 # Exchange holidays that fall on weekdays: no session, so no session variance. Keep in step with the server's
 # _NSE_HOLIDAYS_BUILTIN (checked in test_nse); add the 2027 list when NSE publishes it, or set NSE_HOLIDAYS.
@@ -78,14 +80,19 @@ def no_session(d):
     return d.weekday() >= 5 or iso in HOLIDAYS or iso in {x.strip() for x in (os.environ.get("NSE_HOLIDAYS") or "").split(",")}
 
 
+def _close_w(clock):
+    return float((clock or {}).get("close_w") or 0.0)
+
+
 def units_per_year(clock):
     ow, ww = _weights(clock)
-    return 252 + 200 * ow + 52 * ww
+    return 252 * (1 + _close_w(clock)) + 200 * ow + 52 * ww
 
 
 def variance_units(now, expiry, clock):
     u5 = (clock or {}).get("u5")
     ow, ww = _weights(clock)
+    cw = _close_w(clock)
     m = (now.hour * 60 + now.minute) - 555
     exp_m = (expiry.hour * 60 + expiry.minute) - 555
     if now.date() == expiry.date():
@@ -93,6 +100,7 @@ def variance_units(now, expiry, clock):
     if now.date() > expiry.date():
         return 0.0
     units = frac_remaining(max(m, 0), u5, averaging=False) if 0 <= m < SESSION else (1.0 if m < 0 else 0.0)
+    units += cw if m < AUCTION_END else 0.0           # today's closing auction, until it has printed
     d = now.date()
     if no_session(d):
         units = 0.0
@@ -104,7 +112,7 @@ def variance_units(now, expiry, clock):
         d = nd
         if d >= expiry.date():
             break
-        units += 1.0
+        units += 1.0 + cw
     full = frac_remaining(0, u5) if exp_m >= SESSION - 1 else frac_remaining(0, u5) - frac_remaining(max(exp_m, 0), u5)
     return units + full
 

@@ -9,9 +9,9 @@ already baked into nse_strategy_engine.py), this pulls the live CSV NSE
 itself publishes, so it's always current and covers every F&O stock, not
 just the 4 indices.
 
-Source: https://archives.nseindia.com/content/fo/fo_mktlots.csv
-This is the same source nsepython uses. Notably it's on the `archives`
-subdomain, not `www.nseindia.com` — in practice this tends to sit behind
+Source: https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv (the old
+archives.nseindia.com address has served a PDF since late 2026; kept as a fallback).
+Notably it's on the archives subdomain, not `www.nseindia.com` — in practice this tends to sit behind
 much lighter (or no) bot protection than the main site, so a plain request
 often works without the curl_cffi TLS-impersonation dance the option chain
 needs. We still try with curl_cffi first for consistency/safety, falling
@@ -35,7 +35,9 @@ except ImportError:
 
 import requests
 
-LOT_SIZE_CSV_URL = "https://archives.nseindia.com/content/fo/fo_mktlots.csv"
+LOT_SIZE_CSV_URLS = ("https://nsearchives.nseindia.com/content/fo/fo_mktlots.csv",   # current (Dec 2026)
+                     "https://archives.nseindia.com/content/fo/fo_mktlots.csv")     # old: serves a PDF since late 2026
+LOT_SIZE_CSV_URL = LOT_SIZE_CSV_URLS[0]
 CACHE_TTL_SECONDS = 6 * 3600  # lot sizes change rarely — recheck a few times a day at most
 
 RETRY_AFTER_FAIL_S = 30 * 60   # a failed download is not retried for this long
@@ -75,13 +77,19 @@ def _fetch_raw_csv() -> str:
         ),
         "Accept": "text/csv,text/plain,*/*",
     }
-    if HAS_CURL_CFFI:
-        session = cffi_requests.Session(impersonate="chrome124")
-        resp = session.get(LOT_SIZE_CSV_URL, headers=headers, timeout=10)
-    else:
-        resp = requests.get(LOT_SIZE_CSV_URL, headers=headers, timeout=10)
-    resp.raise_for_status()
-    return resp.text
+    err = None
+    for url in LOT_SIZE_CSV_URLS:          # first address that serves the CSV (not a PDF / HTML page)
+        try:
+            if HAS_CURL_CFFI:
+                resp = cffi_requests.Session(impersonate="chrome124").get(url, headers=headers, timeout=10)
+            else:
+                resp = requests.get(url, headers=headers, timeout=10)
+            resp.raise_for_status()
+            _parse(resp.text, url)
+            return resp.text
+        except Exception as e:  # noqa: BLE001
+            err = e
+    raise err
 
 
 def get_lot_sizes(force_refresh: bool = False) -> dict[str, int]:
@@ -109,9 +117,9 @@ def get_lot_sizes(force_refresh: bool = False) -> dict[str, int]:
     return result
 
 
-def _parse(raw: str) -> dict[str, int]:
+def _parse(raw: str, url: str = LOT_SIZE_CSV_URL) -> dict[str, int]:
     if raw[:5] == "%PDF-" or raw.lstrip()[:1] == "<":
-        raise RuntimeError(f"NSE served {'a PDF' if raw[:5] == '%PDF-' else 'HTML'} at {LOT_SIZE_CSV_URL}, not the lot-size CSV")
+        raise RuntimeError(f"NSE served {'a PDF' if raw[:5] == '%PDF-' else 'HTML'} at {url}, not the lot-size CSV")
     result: dict[str, int] = {}
     reader = csv.reader(raw.splitlines())
     for row in reader:

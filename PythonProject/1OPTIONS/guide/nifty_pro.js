@@ -207,11 +207,11 @@ function odteTable(el) {
 }
 
 function clockTable(el) {     // same fair price, IV read on a calendar clock vs a trading clock that weights nights and weekends
-  const c = CAL && CAL.clock, ow = c && c.overnight_w != null ? c.overnight_w : .25, ww = c && c.weekend_w != null ? c.weekend_w : .3, uy = 252 + 200 * ow + 52 * ww, ex = clockRem(0, 'U');
+  const c = CAL && CAL.clock, ow = c && c.overnight_w != null ? c.overnight_w : .25, ww = c && c.weekend_w != null ? c.weekend_w : .3, cw = c && c.close_w ? c.close_w : 0, uy = 252 * (1 + cw) + 200 * ow + 52 * ww, ex = clockRem(0, 'U');
   const R = [['Wed close', [ow, 1, ow, 1, ww, 1, ow], 6], ['Thu close', [ow, 1, ww, 1, ow], 5], ['Fri close', [ww, 1, ow], 4], ['Mon close', [ow], 1]];
   el.innerHTML = '<tr><th>Snapshot (weekly expires Tue 15:30)</th><th class=r>Calendar days</th><th class=r>Variance units left</th><th class=r>True vol (trading clock)</th><th class=r>IV a calendar-clock model shows</th><th class=r>Error</th></tr>' +
-    R.map(([n, L, D]) => { const u = L.reduce((a, b) => a + b, 0) + ex, f = Math.sqrt((u / uy) / (D / 365)); return `<tr><td>${n}</td><td class=r>${D}</td><td class=r>${u.toFixed(2)}</td><td class=r>${(NF.IV * 100).toFixed(1)}%</td><td class=r>${(NF.IV * f * 100).toFixed(1)}%</td><td class="r ${sc(f - 1)}">${pf((f - 1) * 100, 0)}%</td></tr>` }).join('') +
-    `<tr><td colspan=6 class=mu style="font-size:.8rem">A session = 1 unit; a weekday night = ${ow.toFixed(2)}, a weekend = ${ww.toFixed(2)}${c ? ` (measured on your ${c.n_overnight} nights and ${c.n_weekend} weekends)` : ' (illustrative)'}; ${uy.toFixed(0)} units a year; expiry day counts ${ex.toFixed(2)} after the settlement average.</td></tr>`;
+    R.map(([n, L, D]) => { const u = L.reduce((a, b) => a + (b === 1 ? 1 + cw : b), 0) + ex, f = Math.sqrt((u / uy) / (D / 365)); return `<tr><td>${n}</td><td class=r>${D}</td><td class=r>${u.toFixed(2)}</td><td class=r>${(NF.IV * 100).toFixed(1)}%</td><td class=r>${(NF.IV * f * 100).toFixed(1)}%</td><td class="r ${sc(f - 1)}">${pf((f - 1) * 100, 0)}%</td></tr>` }).join('') +
+    `<tr><td colspan=6 class=mu style="font-size:.8rem">A session = 1 unit; a weekday night = ${ow.toFixed(2)}, a weekend = ${ww.toFixed(2)}${cw ? `, the closing auction ${cw.toFixed(3)} (non-expiry days)` : ''}${c ? ` (measured on your ${c.n_overnight} nights and ${c.n_weekend} weekends)` : ' (illustrative)'}; ${uy.toFixed(0)} units a year; expiry day counts ${ex.toFixed(2)} after the settlement average.</td></tr>`;
 }
 
 /* ---------- calculators ---------- */

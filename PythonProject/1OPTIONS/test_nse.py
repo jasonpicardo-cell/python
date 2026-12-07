@@ -40,7 +40,7 @@ _fails, _passes, _warns = [], [], []
 
 
 # the page's session clock (SESS, set from the server's NSE_SESSION_END_MIN) for node harnesses that slice functions out
-JS_SESS = "const SESS = { open: 555, end: 945, len: 390, cas: 915 }; const _sessHm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;\n"
+JS_SESS = "const SESS = { open: 555, end: 945, len: 390, cas: 930 }; const _sessHm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;\n"
 
 
 def _o_env_off():
@@ -2620,9 +2620,9 @@ def test_http_transport():
         disk = open(DASH, "rb").read()
         import re as _re_pg
         unz = gzip.decompress(body) if res.getheader("Content-Encoding") == "gzip" else b""
-        inj = _re_pg.match(rb"<script>window\.NSE_SESS=\{end:(\d+)\}</script>", unz[unz.find(b"<head>") + 6:]) if b"<head>" in unz else None
+        inj = _re_pg.match(rb"<script>window\.NSE_SESS=\{end:(\d+),cas:(\d+)\}</script>", unz[unz.find(b"<head>") + 6:]) if b"<head>" in unz else None
         check("page: compressed, and unchanged once unpacked apart from the server's session close written into <head> (window.NSE_SESS)",
-              bool(inj) and int(inj.group(1)) >= 940 and unz.replace(inj.group(0), b"", 1) == disk and len(body) < len(disk) / 2)
+              bool(inj) and int(inj.group(1)) >= 940 and int(inj.group(2)) == (930 if int(inj.group(1)) >= 945 else 915) and unz.replace(inj.group(0), b"", 1) == disk and len(body) < len(disk) / 2)
         check("page: revalidated on every load, so an edited file shows at once", res.getheader("Cache-Control") == "no-cache" and bool(etag))
         conn.request("GET", "/", headers={"If-None-Match": etag})
         res = conn.getresponse(); b2 = res.read()
@@ -6400,10 +6400,10 @@ def test_session_clock():
     page still ended the session at 15:30 / 15:40 in some 40 places (phase label, chart axes, market-open gates, expiry
     countdown), the recorder stopped at 15:31 and the adapters called the market shut and rolled the expiring weekly at 15:30."""
     d = open(DASH, encoding="utf-8").read()
-    code = "\n".join(ln.split("//")[0] for ln in d.splitlines())                       # comments may still name old closes
+    code = "\n".join(ln.split("//")[0] for ln in d.splitlines() if "const SESS = " not in ln)   # comments may still name old closes; SESS holds the auction start
     stale = re.findall(r"(?<![\d.])(?:930|940|385)(?![\d.])|15 \* 60 \+ (?:30|40)|\(h === 15 && m [<>]=? 30\)", code)
     check("session clock: the page takes its close from the server (SESS from window.NSE_SESS), with no literal 15:30 / 15:40 / 385-minute session left",
-          "const SESS = (() => { const e = +((window.NSE_SESS || {}).end) || 945;" in d and not stale, str(stale[:10]))
+          "const SESS = (() => { const N = window.NSE_SESS || {}, e = +N.end || 945," in d and not stale, str(stale[:10]))
     srcs = {f: open(os.path.join(HERE, f), encoding="utf-8").read() for f in
             ("nse_adapter_zerodha.py", "nse_adapter_fyers.py", "nse_chain_server.py", "nse_tick_recorder.py", "nse_archive.py", "nse_move_quality.py", "auto_eval.py", "rank_eval.py")}
     bad = {f: re.findall(r"(?:555 <=? \w+ <=? 930|>= 930|< 930|15, 30, 0|15 \* 60 \+ 3[01]\b|hour=15, minute=30)", t) for f, t in srcs.items()}
@@ -6411,7 +6411,7 @@ def test_session_clock():
     import nse_session as NS
     check("session clock: adapters, server, recorder, archive and the eval tools use the configured close (market open, session state, expiry roll, settle time)",
           not bad and NS.END_MIN >= 940 and NS.in_session(NS.END_MIN - 1) and not NS.in_session(NS.END_MIN)
-          and b"window.NSE_SESS={end:%d}" in b"window.NSE_SESS={end:%d}" and "raw.replace(b\"<head>\", b\"<head><script>window.NSE_SESS={end:%d}</script>\" % SESSION_END_MIN, 1)" in srcs["nse_chain_server.py"], str(bad))
+          and "raw.replace(b\"<head>\", b\"<head><script>window.NSE_SESS={end:%d,cas:%d}</script>\" % (SESSION_END_MIN, _cas), 1)" in srcs["nse_chain_server.py"], str(bad))
 
     # chart settings: a saved chartCfg from before an overlay existed keeps that overlay's default
     i0 = d.index("  const _CHART_DEF = () =>"); i1 = d.index("\n  }\n", d.index("function _chartCfgLoad()")) + 5
@@ -6456,6 +6456,63 @@ console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls
         LS._cache.clear(); LS._cache.update(sv[2])
     check("lot sizes: a PDF from NSE is named, the failure is remembered (one download, not one per chain poll), CRLF CSV parses, and the last good list is served from disk",
           e1 and "PDF" in e1 and e2 and n_fail == 1 and good == {"NIFTY": 65, "RELIANCE": 500} and disk == good, f"{e1} {e2} {n_fail} {good} {disk}")
+
+    # Dec 2026: the CSV moved to nsearchives.nseindia.com; the old address serves a PDF. The first address that serves the CSV wins.
+    import types as _tyl
+    got = []
+    def _get(url, headers=None, timeout=None):
+        got.append(url)
+        body = "%PDF-1.7\n" if "//archives." in url else "UNDERLYING,SYMBOL,DEC-26\nNIFTY 50,NIFTY,65\n"
+        return _tyl.SimpleNamespace(text=body, raise_for_status=lambda: None)
+    sv2 = (LS.HAS_CURL_CFFI, LS.requests)
+    try:
+        LS.HAS_CURL_CFFI, LS.requests = False, _tyl.SimpleNamespace(get=_get)
+        LS.LOT_SIZE_CSV_URLS = LS.LOT_SIZE_CSV_URLS[::-1]          # old (PDF) address first: falls through to the new one
+        raw = LS._fetch_raw_csv()
+    finally:
+        LS.LOT_SIZE_CSV_URLS = LS.LOT_SIZE_CSV_URLS[::-1]
+        LS.HAS_CURL_CFFI, LS.requests = sv2
+    check("lot sizes: fetched from nsearchives.nseindia.com first; an address serving a PDF falls through to the next",
+          "nsearchives.nseindia.com" in LS.LOT_SIZE_CSV_URLS[0] and LS._parse(raw) == {"NIFTY": 65} and len(got) == 2, f"{got}")
+
+    # the CAS line: the cash auction starts at 15:30 from 7 Dec 2026 (15:15 from 3 Aug), not a literal 15:15
+    import nse_session as NS
+    page = open(DASH, encoding="utf-8").read()
+    i0 = page.find("const casM = ")
+    check("CAS line: Home chart marks the cash auction at SESS.cas (15:30 with a 15:45 close, 15:15 with 15:40, none before CAS); twin of nse_session.cas_for",
+          i0 > 0 and page[i0:i0 + 40].startswith("const casM = SESS.cas - SESS.open;") and "if (SESS.cas) {" in page[i0 - 200:i0]
+          and "e >= 945 ? 930 : e >= 940 ? 915 : 0" in page and (NS.cas_for(945), NS.cas_for(940), NS.cas_for(930)) == (930, 915, None)
+          and "15 * 60 + 15" not in page[i0 - 600:i0 + 600])
+
+    # the old code copies under ctx/ (Oct/Nov) were compiled by check_all and went stale: removed, keep it so
+    check("ctx/: holds recordings only, no stale code copies", not [f for f in os.listdir(os.path.join(HERE, "ctx")) if f.endswith((".py", ".html"))]
+          if os.path.isdir(os.path.join(HERE, "ctx")) else True)
+
+    # Pro trading clock: the closing auction (official close vs the last continuous minute) is variance the 375-minute clock
+    # left out; it is due on a non-expiry day until 15:40 and never on the expiry day (settles on the 15:00-15:30 average)
+    import nse_pro_live as PL, pro_calibrate as PC, datetime as _dtc, numpy as np
+    IST_ = _dtc.timezone(_dtc.timedelta(hours=5, minutes=30))
+    ck0, ck = {"u5": None, "overnight_w": 0.25, "weekend_w": 0.35}, {"u5": None, "overnight_w": 0.25, "weekend_w": 0.35, "close_w": 0.08}
+    mon10, mon1535, mon1542 = (_dtc.datetime(2026, 12, 7, h, m_, tzinfo=IST_) for h, m_ in ((10, 0), (15, 35), (15, 42)))
+    tue = _dtc.datetime(2026, 12, 8, 15, 30, tzinfo=IST_)
+    d10 = PL.variance_units(mon10, tue, ck) - PL.variance_units(mon10, tue, ck0)
+    on_exp = PL.variance_units(_dtc.datetime(2026, 12, 8, 10, 0, tzinfo=IST_), tue, ck) - PL.variance_units(_dtc.datetime(2026, 12, 8, 10, 0, tzinfo=IST_), tue, ck0)
+    a1535, a1542 = PL.variance_units(mon1535, tue, ck), PL.variance_units(mon1542, tue, ck)
+    nxt = _dtc.datetime(2026, 12, 15, 15, 30, tzinfo=IST_)
+    mirror = all(abs(PL.variance_units(a, b, ck) - PC.variance_units(a, b, ck)) < 1e-9 for a in (mon10, mon1535, mon1542) for b in (tue, nxt))
+    mins = {_dtc.date(2026, 12, 1): {"c": np.full(PC.SESSION, 100.0), "o": np.full(PC.SESSION, 100.0)} for _ in [0]}
+    rng = np.random.default_rng(1)
+    for k in range(8):
+        c = 100 * np.exp(np.cumsum(rng.normal(0, 4e-4, PC.SESSION)))
+        mins[_dtc.date(2026, 11, 2) + _dtc.timedelta(days=k)] = {"c": c, "o": np.r_[c[0], c[:-1]]}
+    mins.pop(_dtc.date(2026, 12, 1))
+    daily = [(d_, 0, 0, 0, v["c"][-1] * math.exp(1e-3), 15.0) for d_, v in mins.items()]      # official close 10 bps over the last minute
+    cl = PC.study_clock(mins, daily)
+    check("pro clock: the closing auction is clock close_w (official close vs the last continuous minute), counted on non-expiry days until 15:40 and in units per year; never on the expiry day; live mirrors pro_calibrate",
+          abs(d10 - 0.08) < 1e-9 and abs(on_exp) < 1e-12 and abs(a1535 - a1542 - 0.08) < 1e-9 and mirror
+          and abs(PL.units_per_year(ck) - PL.units_per_year(ck0) - 252 * 0.08) < 1e-9 and abs(PC.units_per_year(ck) - PL.units_per_year(ck)) < 1e-12
+          and cl and cl["close_jump"]["n"] == 8 and abs(cl["close_jump"]["mean_abs_bps"] - 10) < 1e-6 and cl["close_w"] > 0,
+          f"{d10} {on_exp} {a1535 - a1542} {mirror} {cl and cl.get('close_w')}")
 
 
 def main():
