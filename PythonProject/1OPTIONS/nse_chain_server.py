@@ -7207,7 +7207,8 @@ def _pro_risk_legs(items, chain=None):
 
 
 def _wizard(symbol: str, expiry, capital: float, target, loss, view: str, hold: str = "expiry", risk: str = "stop", naked: bool = True) -> dict:
-    """Strategy wizard (Strategy tab): the near chain plus up to three far expiries for calendars, through the shared
+    """Strategy wizard (Strategy tab): the chosen expiry (any listed one; empty = the nearest) plus up to three later
+    expiries for calendars, through the shared
     chain cache, so a run costs at most one quote call per expiry that is not already on screen. No orders.
     A near expiry within 15 minutes of its close (or past it, before the feed rolls) gives way to the next one."""
     import nse_pro_live as PL
@@ -7216,6 +7217,8 @@ def _wizard(symbol: str, expiry, capital: float, target, loss, view: str, hold: 
     near, _m = _cached_chain(symbol, expiry or None, 4, client="wizard", max_age=15)
     if near.get("error") or not near.get("strikes"):
         return {"ok": False, "msg": near.get("error") or "no chain"}
+    if expiry and near.get("expiry") != expiry:                 # never price one expiry as another
+        return {"ok": False, "msg": f"the {expiry} chain did not load (the feed sent {near.get('expiry') or 'none'})"}
     rolled = None
     if near.get("dte") is not None and float(near["dte"]) < 15 / 1440:
         nxt = W.far_expiries(near.get("all_expiries"), near.get("expiry"))[:1]

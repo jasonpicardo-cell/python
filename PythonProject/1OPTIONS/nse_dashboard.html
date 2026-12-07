@@ -3979,6 +3979,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
           <label>Max loss is<select id="wizRisk"><option value="stop">My stop: fill the capital</option><option value="cap">A hard cap on the worst case</option></select></label>
           <label title="Structures that sell more calls or puts than they buy (jade lizard, short straddle, naked call or put, front ratios, ladders, synthetics): their loss has no floor">Naked shorts<select id="wizNaked"><option value="on">Include</option><option value="off">Leave out</option></select></label>
           <label>In<select id="wizUnit"><option value="pct">% of capital</option><option value="rs">₹</option></select></label>
+          <label title="The expiry the trade is built on (a calendar's far leg comes from the ones after it). As chain = the expiry the option chain shows.">Expiry<select id="wizExpiry"><option value="">As chain</option></select></label>
           <label>View<select id="wizView">
             <option value="any">Any</option><option value="up">Up</option><option value="down">Down</option>
             <option value="range">Range-bound</option><option value="move">Big move, either way</option><option value="cal">Calendars only</option>
@@ -16278,6 +16279,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     }
     els.expirySelect.value = data.expiry;
     state.expiry = data.expiry;
+    _safe(() => _wizExpiries(data), '_wizExpiries');
 
     _safe(() => renderStatCards(data), 'renderStatCards');
     _paint('home', () => renderPivotLevels(), 'renderPivotLevels');
@@ -36774,6 +36776,20 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const on = id => !!(document.getElementById(id) || {}).checked, set = (id, off) => { const el = document.getElementById(id); if (el) el.disabled = off; };
     set('wizTarget', on('wizTargetUnl')); set('wizLoss', on('wizLossUnl')); set('wizRisk', on('wizLossUnl'));
   }
+  // Every expiry the feed lists, with days to go; '' follows the chain. Kept across refreshes while it is still listed.
+  function _wizExpDays(e, now) {
+    const t = Date.parse(String(e).replace(/-/g, ' ') + ' 15:30 GMT+0530');
+    return isFinite(t) ? Math.max(0, Math.ceil((t - now) / 864e5)) : null;
+  }
+  function _wizExpiries(data) {
+    const sel = document.getElementById('wizExpiry');
+    if (!sel || !data) return;
+    const exps = (data.all_expiries || []).slice(), now = Date.now(), cur = sel.value;
+    const head = `<option value="">As chain${data.expiry ? ' (' + escapeHtml(String(data.expiry).replace(/-\d{4}$/, '')) + ')' : ''}</option>`;
+    const html = head + exps.map(e => { const n = _wizExpDays(e, now); return `<option value="${escapeHtml(e)}">${escapeHtml(e)}${n == null ? '' : ' · ' + n + 'd'}</option>`; }).join('');
+    if (sel.dataset.k !== html) { sel.innerHTML = html; sel.dataset.k = html; }
+    sel.value = exps.includes(cur) ? cur : '';
+  }
   function _wizZone(z) {
     return (z || []).map(([a, b]) => a == null && b == null ? 'anywhere' : a == null ? `≤ ${fmtInt(b)}` : b == null ? `≥ ${fmtInt(a)}` : `${fmtInt(a)} to ${fmtInt(b)}`).join(' or ') || '—';
   }
@@ -36864,7 +36880,9 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     _WIZ.busy = true; btn.disabled = true; btn.textContent = 'Working…';
     try {
       const q = new URLSearchParams({ symbol: state.symbol, capital: m.capital, target: m.target ?? 'unlimited', loss: m.loss ?? 'unlimited', view: c.view, hold: c.hold || 'expiry', risk: c.risk || 'stop', naked: c.naked === 'off' ? '0' : '1' });
-      if (state.expiry && state.expiryUser) q.set('expiry', state.expiry);
+      const we = (document.getElementById('wizExpiry') || {}).value;
+      if (we) q.set('expiry', we);
+      else if (state.expiry && state.expiryUser) q.set('expiry', state.expiry);
       const res = await fetch(`${els.serverUrl.value.replace(/\/+$/, '')}/api/wizard?${q}`, { signal: AbortSignal.timeout(45000) });
       _WIZ.res = res.status === 404 ? { ok: false, msg: 'This server has no wizard yet: restart nse_chain_server.py.' } : await res.json();
     } catch (e) {

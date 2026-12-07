@@ -6257,9 +6257,38 @@ def test_strategy_wizard():
           o2["ok"] and o2["rolled"] == exps[0] and o2["expiry"] == exps[1] and calls[:2] == [None, exps[1]]
           and not o3["ok"] and "hold must be" in o3["msg"] and o3["rolled"] == exps[0] and o4["ok"] and o4["target"] is None and o4["loss"] is None
           and 'num("target"), num("loss")' in open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read(), f"{calls} {o2.get('msg')}")
+    calls.clear()
+
+    def fake3(sym, exp, band, client="?", max_age=0.0):
+        calls.append(exp)
+        return {exps[1]: f1, exps[3]: f2}.get(exp, near), {}
+    try:
+        S._cached_chain = fake3
+        o5 = S._wizard("NIFTY", exps[1], 500000, 10000, 15000, "any")       # a later expiry, chosen in the wizard
+        o6 = S._wizard("NIFTY", exps[2], 500000, 10000, 15000, "any")       # the feed answers with another expiry
+    finally:
+        S._cached_chain = saved
+    check("wizard server: any listed expiry can be the trade's expiry (calendars then look past it); a chain for the wrong expiry is refused, not priced",
+          o5["ok"] and o5["expiry"] == exps[1] and calls[0] == exps[1] and exps[0] not in calls and all(f["expiry"] != exps[1] for f in o5["far"])
+          and not o6["ok"] and exps[2] in o6["msg"], f"{calls} {o5.get('msg')} {o6.get('msg')}")
     # --- page
     d = open(DASH, encoding="utf-8").read()
     panel = d[d.index('id="tab-strategy"'):d.index('id="tab-builder"')]
+    js = ("const sel={value:'',dataset:{},set innerHTML(h){this._h=h;this.opts=[...h.matchAll(/value=\"([^\"]*)\"/g)].map(m=>m[1]);},get innerHTML(){return this._h;}};"
+          "const document={getElementById:()=>sel};const escapeHtml=s=>String(s);\n" + _js_func(d, "_wizExpDays") + "\n" + _js_func(d, "_wizExpiries")
+          + "\nconst D={expiry:'08-Dec-2026',all_expiries:['08-Dec-2026','15-Dec-2026','29-Dec-2026','30-Mar-2027']};_wizExpiries(D);const o1=sel.opts.slice(),h1=sel.innerHTML;"
+            "sel.value='29-Dec-2026';_wizExpiries(D);const k=sel.value;_wizExpiries({expiry:'09-Dec-2026',all_expiries:['09-Dec-2026']});"
+            "console.log(JSON.stringify({o1,h1,k,g:sel.value,n:_wizExpDays('08-Dec-2026',Date.parse('2026-12-07T10:00:00+05:30'))}))")
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    try:
+        x_ = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        x_ = {}
+    run_ = _js_func(d, "_wizRun")
+    check("wizard page: an Expiry list with every expiry the feed lists (days to go) plus 'As chain'; the pick is sent to the server and kept while listed",
+          'id="wizExpiry"' in panel and x_.get("o1") == ["", "08-Dec-2026", "15-Dec-2026", "29-Dec-2026", "30-Mar-2027"] and "As chain (08-Dec)" in x_.get("h1", "")
+          and x_.get("k") == "29-Dec-2026" and x_.get("g") == "" and x_.get("n") == 2 and "_wizExpiries(data)" in d
+          and "q.set('expiry', we)" in run_ and run_.index("q.set('expiry', we)") < run_.index("state.expiryUser"), res.stderr[-300:] + str(x_))
     js = ("const fmtInt=n=>String(Math.round(n)),fmtRupee=n=>'Rs'+Math.round(n),escapeHtml=s=>String(s),renderPayoffSvg=()=>'<svg></svg>';\n"
           + "\n".join(_js_func(d, f) for f in ("_wizZone", "_wizCard", "_wizList", "_wizKinds", "_wizHtml", "_wizRupees"))
           + f"\nconst A={json.dumps(c)},B={json.dumps(s1)},C={json.dumps(dict(t0, rolled=exps[0]))},D={json.dumps(nq)},E={json.dumps(W.recommend(near, [f1, f2], 500000, 10000, 10000, 'any', hold='today', now=fri))},U={json.dumps(W.recommend(near, [f1, f2], 500000, None, None, 'any', hold='today', now=fri))},V={json.dumps(W.recommend(near, [f1, f2], 500000, None, 10000, 'any', now=fri))},K={json.dumps(allk)},Kc={json.dumps(ck)};"
