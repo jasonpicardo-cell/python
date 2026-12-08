@@ -2009,6 +2009,35 @@ console.log(JSON.stringify(out));"""
           and "if (T.kind === 'FUT') return out;" in d
           and "['CE', 'PE', 'SPOT'].concat(Object.keys(scFuts())," in d
           and '_zmod()._kind.get(_ZFeed._key(_inst)) == "FUT"' in s_, str(of)[:400])
+    # Scalper VWAP σ trend: breakout / breakdown, retest entry, stop below the pullback, half off at 2σ then break-even,
+    # trail on a close back inside 1σ; no setups in the first 5 minutes or on a close already past 2σ; labels by instrument.
+    try:
+        i0 = d.index("  function scVwapFill(all) {"); i1 = d.index("  // what a signal means on this chart")
+        i2 = d.index("  function scVtbLbl("); i3 = d.index("\n  }\n", i2) + 4
+        jsv = d[i0:i1] + d[i2:i3] + r"""
+const T0 = Date.UTC(2026, 11, 8, 3, 45);
+const sess = (path, mir) => path.map(([o, h, l, c], k) => mir ? { t: T0 + k * 60000, o: 200 - o, h: 200 - l, l: 200 - h, c: 200 - c, v: 1000 } : { t: T0 + k * 60000, o, h, l, c, v: 1000 });
+const P = [];
+for (const c of [100, 101, 102, 101, 100, 99, 98, 99, 100, 101, 102, 101, 100, 99]) P.push([c, c + 0.5, c - 0.5, c]);
+P.push([99.2, 102.4, 99.1, 102.3], [102.3, 102.8, 101.9, 102.6], [102.6, 102.7, 100.4, 100.9]);
+for (let k = 0; k < 5; k++) P.push([101 + k, 102.2 + k, 100.9 + k, 102 + k]);
+for (let k = 0; k < 3; k++) P.push([106, 106.5, 105.5, 106]);
+const run = b => { scVwapFill(b); const r = scVtb(b); return r.ev.map(e => e.kind + ':' + e.k + '@' + e.i); };
+const out = [run(sess(P.concat([[106, 106, 100.2, 100.6]]))), run(sess(P.concat([[106, 106, 100.2, 100.6]]), true)),
+             run(sess(P.concat([[106, 106, 102.5, 103]])))];
+out.push(run(sess(P.slice(11))).filter(x => +x.split('@')[1] < 5));            // breakout at minute 3: skipped
+const Q = P.map(x => x.slice()); Q[14] = [99.2, 104.2, 99.1, 104]; out.push(run(sess(Q)).filter(x => x.endsWith('@14')));   // already past +2σ
+out.push(['CE', 'PE', 'FUT'].flatMap(k => ['L', 'S'].map(s => scVtbLbl(k, s).tag + '/' + scVtbLbl(k, s).view)));
+console.log(JSON.stringify(out));"""
+        ov = json.loads(_sp.run(["node", "-e", jsv], capture_output=True, text=True, timeout=20).stdout)
+    except Exception as ex:  # noqa: BLE001
+        ov = str(ex)
+    check("scalping VWAP σ trend: setup -> retest entry -> half at 2σ -> BE / trail, short mirrored, 5-min skip, no stretched breakout, labels per CE / PE / future",
+          ov == [["setup:L@14", "entry:L@16", "tp:L@18", "be:L@25"], ["setup:S@14", "entry:S@16", "tp:S@18", "be:S@25"],
+                 ["setup:L@14", "entry:L@16", "tp:L@18", "trail:L@25"], [], [],
+                 ["BUY CE/bullish index", "SELL CE/bearish index", "BUY PE/bearish index", "SELL PE/bullish index", "LONG/bullish index", "SHORT/bearish index"]]
+          and "if (SC.pref.vtb && !isSpot && tf < SC_DAY && nv > 1)" in d and "ttr: true, vtb: true," in d
+          and "row('vtb', 'VWAP σ trend" in d and "['vtb', 'vwap', 'vol', 'cvd'].includes(k)" in d, str(ov)[:500])
     # Scalping tab CPU: the 500 ms poll must not re-parse an unchanged chart SVG or rewrite unchanged labels (each a style + layout pass).
     i0 = d.index("function scDrawChart() {"); i1 = d.index("\n  function ", i0 + 30); dc = d[i0:i1]
     i2 = d.index("function scRenderTicket() {"); i3 = d.index("function scRenderChrome() {"); i4 = d.index("\n  function ", i3 + 30)
