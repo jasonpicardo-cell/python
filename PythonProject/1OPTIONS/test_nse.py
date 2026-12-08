@@ -2009,6 +2009,26 @@ console.log(JSON.stringify(out));"""
           and "if (T.kind === 'FUT') return out;" in d
           and "['CE', 'PE', 'SPOT'].concat(Object.keys(scFuts())," in d
           and '_zmod()._kind.get(_ZFeed._key(_inst)) == "FUT"' in s_, str(of)[:400])
+    # Scalper chart: a whole 1-minute session fits (zoom to 800 candles, Day button / double-click), and the chart pans back
+    # (drag, Shift+scroll) by drawing as if the panned-to candle were the last; ▶| returns to live; today's bid / ask drop out.
+    try:
+        i0 = d.index("  const SC_NVIS = "); i1 = d.index("  function scDrawChart() {", i0)
+        jsz = "const SC = { pref: { nvis: 70 }, pan: 0 }; let saved = 0; const scPrefSave = () => { saved++; };\n" + d[i0:i1] + """
+const out = [];
+SC.geom = { dayN: 376, dayPan: 0 }; scFitDay(); out.push([SC.pref.nvis, SC.pan]);
+SC.geom = { dayN: 375, dayPan: 410 }; SC.pan = 600; scFitDay(); out.push([SC.pref.nvis, SC.pan]);
+SC.geom = { dayN: 2000, dayPan: 0 }; scFitDay(); out.push([SC.pref.nvis, SC.pan, saved]);
+console.log(JSON.stringify(out));"""
+        oz = json.loads(_sp.run(["node", "-e", jsz], capture_output=True, text=True, timeout=20).stdout)
+    except Exception as ex:  # noqa: BLE001
+        oz = str(ex)
+    check("scalping chart: whole-day 1-minute view (zoom to 800, Day fits the session on screen) and pan back / ▶| live",
+          oz == [[378, 0], [377, 410], [800, 0, 3]] and "const SC_NVIS = [20, 800];" in d
+          and "const all = SC.pan ? full.slice(0, full.length - SC.pan) : full;" in d
+          and "const q = T.inst && !SC.pan ? (SC.quotes[T.inst] || {}) : {};" in d
+          and 'data-z="day"' in d and 'id="scLive"' in d and "if (z === 'live') SC.pan = 0;" in d
+          and "svg.addEventListener('dblclick'" in d and "SC.panDrag = { x: e.clientX" in d
+          and "Math.min(240" not in d, str(oz))
     # Scalping tab CPU: the 500 ms poll must not re-parse an unchanged chart SVG or rewrite unchanged labels (each a style + layout pass).
     i0 = d.index("function scDrawChart() {"); i1 = d.index("\n  function ", i0 + 30); dc = d[i0:i1]
     i2 = d.index("function scRenderTicket() {"); i3 = d.index("function scRenderChrome() {"); i4 = d.index("\n  function ", i3 + 30)

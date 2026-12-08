@@ -2328,7 +2328,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-chartwrap { height: 620px; position: relative; background: var(--sc-chart); border: 1px solid var(--border-soft); border-radius: 4px; }
   .sc-opts { position: relative; align-items: center; }
   .sc-zoom { display: flex; gap: 0; } .sc-zoom button { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); padding: 1px 8px; font-size: 13px; line-height: 16px; cursor: pointer; font-family: inherit; }
-  .sc-zoom button:first-child { border-radius: 4px 0 0 4px; } .sc-zoom button:last-child { border-radius: 0 4px 4px 0; border-left: 0; } .sc-zoom button:hover { background: var(--border); }
+  .sc-zoom button:first-child { border-radius: 4px 0 0 4px; } .sc-zoom button:last-child { border-radius: 0 4px 4px 0; border-left: 0; } .sc-zoom button:hover { background: var(--border); } .sc-zoom button + button { border-left: 0; }
   .sc-indbtn { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
   .sc-indbtn:hover, .sc-indbtn.on { border-color: var(--accent); }
   .sc-indbtn .cnt { background: var(--accent); color: #05070a; border-radius: 8px; padding: 0 6px; margin-left: 6px; font-size: 10px; }
@@ -3622,7 +3622,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
               <div class="sc-ctl">
                 <div class="sc-tabs2" id="scChTabs"></div>
                 <div class="sc-seg sc-seg-s" id="scTfs"></div>
-                <div class="sc-zoom" id="scZoom"><button data-z="in" title="Zoom in (scroll up over the chart)">+</button><button data-z="out" title="Zoom out (scroll down over the chart)">−</button></div>
+                <div class="sc-zoom" id="scZoom"><button data-z="in" title="Zoom in (scroll up over the chart)">+</button><button data-z="out" title="Zoom out (scroll down over the chart)">−</button><button data-z="day" title="Fit the whole session on screen (double-click the chart does the same)">Day</button><button data-z="live" id="scLive" style="display:none" title="Back to the latest candle (drag the chart or Shift+scroll to look back)">▶|</button></div>
                 <div class="sc-opts" id="scOpts"><button class="sc-indbtn" id="scInd" title="Add EMA 5/13, RSI, VWAP, volume or order flow to this chart">ƒx Indicators</button><div class="sc-indmenu" id="scIndMenu" style="display:none"></div></div>
               </div>
               <div id="scReadout" class="sc-readout sc-n"></div>
@@ -42974,6 +42974,10 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     return `<span class="sc-lg" title="Volatility now and its 15-min change (amber = rising, blue = falling). Falling vol led the index higher ~60% of the time at 5 min in bias_eval.py on the first four sessions; context, not in the composite until about 20 sessions confirm it."><i style="background:${SC_DIR.vb}"></i>${txt}</span>`;
   }
   function scQueueDraw() { if (!SC.raf) SC.raf = requestAnimationFrame(() => { SC.raf = 0; try { scDrawChart(); } catch (e) { console.log('[scalp] chart', e); } }); }
+  // zoom limits in candles: 800 holds two whole 1-minute sessions (375 bars each, more with the closing auction)
+  const SC_NVIS = [20, 800];
+  // the whole session of the right-hand candle on screen, live edge or wherever the chart was dragged to
+  function scFitDay() { const g = SC.geom; if (!g || !g.dayN) return; SC.pref.nvis = Math.max(SC_NVIS[0], Math.min(SC_NVIS[1], g.dayN + 2)); SC.pan = g.dayPan; scPrefSave(); }
   function scDrawChart() {
     const svg = $sc('scChart'); if (!svg) return;
     const T = scChartTarget();
@@ -42988,15 +42992,19 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     scEnsureHist(T, tf);
     const H0 = SC.hist[scHistKey(T, tf)], haveH = !!(H0 && H0.bars && H0.bars.length), haveL = !!(tape && tape.d.length >= 2);
     if (!haveH && !haveL) return note(H0 && H0.loading ? 'Loading candles…' : SC.st && SC.st.feed && !SC.st.feed.streaming ? 'The Zerodha stream is not connected.' : 'Collecting ticks…');
-    const isSpot = T.kind === 'SPOT', all = scMergeBars(haveH ? H0.bars : [], haveL ? scBarsTf(tape, tf) : [], tf);
+    const isSpot = T.kind === 'SPOT', full = scMergeBars(haveH ? H0.bars : [], haveL ? scBarsTf(tape, tf) : [], tf);
+    // looking back: the chart is drawn as if the panned-to candle were the last, so indicators and the window need no other change
+    SC.pan = Math.max(0, Math.min(full.length - 8, Math.round(SC.pan || 0)));
+    const all = SC.pan ? full.slice(0, full.length - SC.pan) : full;
     scVwapFill(all); const ind = scIndicators(all);
     const cap = Math.max(8, SC.pref.nvis), vis = all.slice(-cap), nv = vis.length, off = cap - nv;
+    { const lv = $sc('scLive'); if (lv) lv.style.display = SC.pan ? '' : 'none'; }
     const R = 74, L = 6, TOP = 8, BOT = 18, gap = 6;
     const volH = (!isSpot && SC.pref.vol) ? 44 : 0, cvdH = (!isSpot && SC.pref.cvd) ? 56 : 0;
     const sqzH = (SC.pref.sqz || SC.pref.wt) ? (SC.pref.sqz && SC.pref.wt ? 150 : 110) : 0, dirH = SC.pref.dir ? SC_DIR_H : 0, rsiH = SC.pref.rsi ? 112 : 0, emaH = (SC.pref.ema || SC.pref.e50 || SC.pref.e100 || SC.pref.e200) ? Math.max(18, SC.legPH || 0) : 0;   // emaH: strip of EMA colours and values under the chart, above RSI
     const pH = Math.max(150, H - TOP - BOT - emaH - (sqzH ? sqzH + gap : 0) - (dirH ? dirH + gap : 0) - (rsiH ? rsiH + gap : 0) - (volH ? volH + gap : 0) - (cvdH ? cvdH + gap : 0));
     const x0 = L, x1 = W - R, step = (x1 - x0) / (cap + 4), bx = i => x0 + step * (off + i + 0.5), bw = Math.max(1, Math.min(14, step * 0.72));
-    const q = T.inst ? (SC.quotes[T.inst] || {}) : {};
+    const q = T.inst && !SC.pan ? (SC.quotes[T.inst] || {}) : {};          // today's bid / ask would stretch the scale of an older stretch
     let lo = Infinity, hi = -Infinity;
     for (const b of vis) { if (b.l < lo) lo = b.l; if (b.h > hi) hi = b.h; }
     const span = Math.max(hi - lo, (hi + lo) / 2 * 0.0008, 0.3);
@@ -43009,7 +43017,12 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       const pad = Math.max((fhi - flo) * 0.07, 0.05); flo -= pad; fhi += pad;
     }
     const y = v => TOP + pH * (1 - (v - flo) / (fhi - flo));
-    SC.geom = { lo: flo, hi: fhi, TOP, pH, x0, x1, W, H, step, nv, vis, T };
+    // the session of the right-hand candle, whole: its candle count and the pan that ends the chart on its last candle
+    const dayK = b => Math.floor((b.t + 19800000) / 86400000), lastD = dayK(all[all.length - 1]);
+    let dA = all.length - 1, dB = all.length - 1;
+    while (dA > 0 && dayK(full[dA - 1]) === lastD) dA--;
+    while (dB < full.length - 1 && dayK(full[dB + 1]) === lastD) dB++;
+    SC.geom = { lo: flo, hi: fhi, TOP, pH, x0, x1, W, H, step, nv, vis, T, dayN: dB - dA + 1, dayPan: full.length - 1 - dB };
     const tk = scTicks(flo, fhi, 5), dec = tk.step < 0.1 ? 3 : tk.step < 1 ? 2 : tk.step < 10 ? 1 : 0, dec2 = isSpot ? 1 : 2;
     let s = `<defs><clipPath id="scClipP"><rect x="${x0}" y="${TOP}" width="${x1 - x0}" height="${pH}"/></clipPath></defs>`;
     for (const v of tk.out) s += `<line x1="${x0}" x2="${x1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--c-grid)"/><text x="${x1 + 6}" y="${(y(v) + 3).toFixed(1)}" fill="var(--c-axis)" font-size="10">${v.toFixed(dec)}</text>`;
@@ -44094,8 +44107,8 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       const td = e.target.closest('td[data-s]'); if (!td) return;
       SC.pref['sel' + td.dataset.s] = 'k' + td.dataset.k; SC.pref.chart = td.dataset.s; scPrefSave(); scClearPending(); scRenderAll();
     });
-    $sc('scChTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SC.pref.chart = b.dataset.c; scPrefSave(); scRenderAll(); });
-    $sc('scTfs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; save('tf', +b.dataset.tf); scRenderAll(); });
+    $sc('scChTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SC.pan = 0; SC.pref.chart = b.dataset.c; scPrefSave(); scRenderAll(); });
+    $sc('scTfs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SC.pan = 0; save('tf', +b.dataset.tf); scRenderAll(); });
     $sc('scInd').addEventListener('click', e => { e.stopPropagation(); SC.indOpen = !SC.indOpen; scRenderChrome(); });
     $sc('scIndMenu').addEventListener('click', e => { e.stopPropagation(); if (e.target.dataset.ind === 'reset') { Object.assign(SC.pref, { ema: true, e50: true, e100: true, e200: true, emaF: 5, emaS: 13, rsi: true, rsiN: 14, rsiM: 14, wt: true, sqz: true, ttr: true }); scPrefSave(); scRenderChrome(); scQueueDraw(); } });
     document.addEventListener('click', e => { if (SC.indOpen && !e.target.closest('#scOpts')) { SC.indOpen = false; scRenderChrome(); } });
@@ -44113,7 +44126,13 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       scPrefSave(); if (e.target.blur) e.target.blur(); scRenderAll();
     });
     $sc('scGrid').addEventListener('click', e => { const g = scGridPick(e.target.closest('td')); if (!g) return; SC.pref.selCE = SC.pref.selPE = 'k' + g.k; SC.pref.chart = g.side; scPrefSave(); scClearPending(); scRenderAll(); });
-    $sc('scZoom').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; save('nvis', Math.max(20, Math.min(240, Math.round(SC.pref.nvis * (b.dataset.z === 'in' ? 0.8 : 1.25))))); scQueueDraw(); });
+    $sc('scZoom').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; const z = b.dataset.z;
+      if (z === 'live') SC.pan = 0;
+      else if (z === 'day') scFitDay();
+      else save('nvis', Math.max(SC_NVIS[0], Math.min(SC_NVIS[1], Math.round(SC.pref.nvis * (z === 'in' ? 0.8 : 1.25)))));
+      scQueueDraw();
+    });
     for (const id of ['scLegP', 'scLegR', 'scLegD']) $sc(id).addEventListener('click', e => { const x = e.target.dataset.x; if (!x) return; save(x, false); scRenderChrome(); scQueueDraw(); });
     $sc('scBuyCE').addEventListener('click', () => scGo('CE')); $sc('scBuyPE').addEventListener('click', () => scGo('PE'));
     $sc('scArm').addEventListener('click', scArmToggle); $sc('scKill').addEventListener('click', scKillToggle); $sc('scFlat').addEventListener('click', scFlatClick);
@@ -44162,7 +44181,13 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     // chart: drag a bracket line, hover for the crosshair, wheel to zoom
     const svg = $sc('scChart');
     svg.addEventListener('pointerdown', e => {
-      const g = e.target.closest('[data-h]'); if (!g || !SC.geom) return;
+      const g = e.target.closest('[data-h]');
+      if (!g && SC.geom && e.button === 0) {                          // drag the chart sideways to look back
+        SC.panDrag = { x: e.clientX, pan: SC.pan || 0, step: SC.geom.step };
+        try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+        return;
+      }
+      if (!g || !SC.geom) return;
       const ln = SC.lines.find(l => l.id === g.dataset.h); if (!ln) return;
       SC.drag = { id: ln.id, price: ln.price, scale: { lo: SC.geom.lo, hi: SC.geom.hi } };
       try { svg.setPointerCapture(e.pointerId); } catch (_) {}
@@ -44170,13 +44195,21 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     });
     svg.addEventListener('pointermove', e => {
       const r = svg.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      if (SC.panDrag) { const D = SC.panDrag, p = Math.max(0, D.pan + Math.round((e.clientX - D.x) / D.step)); if (p !== SC.pan) { SC.pan = p; scQueueDraw(); } return; }
       if (SC.drag && SC.geom) { const g = SC.geom; SC.drag.price = scClampLine(SC.drag.id, g.lo + (g.hi - g.lo) * (1 - (my - g.TOP) / g.pH)); scQueueDraw(); return; }
       SC.hover = { x: mx, y: my }; scQueueDraw();
     });
-    svg.addEventListener('pointerup', () => { if (SC.drag) scDragCommit(); });
-    svg.addEventListener('pointercancel', () => { SC.drag = null; scQueueDraw(); });
+    svg.addEventListener('pointerup', () => { SC.panDrag = null; if (SC.drag) scDragCommit(); });
+    svg.addEventListener('pointercancel', () => { SC.panDrag = null; SC.drag = null; scQueueDraw(); });
+    svg.addEventListener('dblclick', e => { if (e.target.closest('[data-h]')) return; scFitDay(); scQueueDraw(); });
     svg.addEventListener('pointerleave', () => { if (!SC.drag) { SC.hover = null; scQueueDraw(); } });
-    svg.addEventListener('wheel', e => { e.preventDefault(); save('nvis', Math.max(20, Math.min(240, Math.round(SC.pref.nvis * (e.deltaY < 0 ? 0.85 : 1.18))))); scQueueDraw(); }, { passive: false });
+    svg.addEventListener('wheel', e => {                              // scroll: zoom; Shift+scroll or a sideways trackpad swipe: look back / forward
+      e.preventDefault();
+      const dx = e.shiftKey ? (e.deltaX || e.deltaY) : (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0);
+      if (dx) { SC.pan = Math.max(0, (SC.pan || 0) + Math.sign(dx) * Math.max(1, Math.round(SC.pref.nvis / 20))); }
+      else save('nvis', Math.max(SC_NVIS[0], Math.min(SC_NVIS[1], Math.round(SC.pref.nvis * (e.deltaY < 0 ? 0.85 : 1.18)))));
+      scQueueDraw();
+    }, { passive: false });
     window.addEventListener('resize', () => { if (panel.classList.contains('active')) scQueueDraw(); });
     // hotkeys: capture phase, so the page's global letter shortcuts (N/B/F/M/R/A/H/C) cannot also fire here
     document.addEventListener('keydown', e => {
