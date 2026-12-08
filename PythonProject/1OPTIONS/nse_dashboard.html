@@ -42263,7 +42263,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // ======================================================================
   const SC = {
     st: null, quotes: {}, spot: 0, busy: false, legs: { CE: null, PE: null }, tape: {},
-    pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, dir: true, sqz: true, wt: true, ttr: true, vtb: true, vwap: true, cvd: true, vol: true, riskAuto: false, riskRs: 2000, lots: 1, link: false, confirm: true,
+    pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, dir: true, sqz: true, wt: true, ttr: true, vwap: true, cvd: true, vol: true, riskAuto: false, riskRs: 2000, lots: 1, link: false, confirm: true,
             selCE: 'o0', selPE: 'o0', chart: 'CE', dock: 'pos', side: 'B', struct: 'single', sOff: 2, hedge: true, wing: 3,
             ladN: 5, ladH50: true, trig: false, tkind: 'px', top: 'le', tlevel: '', tag: '', focus: false },
     pending: null, pendTimer: 0, sel: null, down: false, fails: 0, lastErr: '', mod: null, journal: null, seq: 0,
@@ -42583,79 +42583,12 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
   // session VWAP from the candles themselves (typical price x volume), restarting each day
   function scVwapFill(all) {
-    let day = null, pv = 0, vv = 0, p2 = 0;
+    let day = null, pv = 0, vv = 0;
     for (const b of all) {
       const d = Math.floor((b.t + 19800000) / 86400000);
-      if (d !== day) { day = d; pv = 0; vv = 0; p2 = 0; b.dayStart = true; }
-      const tp = (b.h + b.l + b.c) / 3, v = b.v || 0;
-      pv += tp * v; vv += v; p2 += tp * tp * v; b.vw = vv > 0 ? pv / vv : null; b.day = d;
-      b.vsd = vv > 0 ? Math.sqrt(Math.max(0, p2 / vv - b.vw * b.vw)) : null;      // volume-weighted σ of the typical price about VWAP: the ±1σ / ±2σ bands
+      if (d !== day) { day = d; pv = 0; vv = 0; b.dayStart = true; }
+      pv += (b.h + b.l + b.c) / 3 * (b.v || 0); vv += b.v || 0; b.vw = vv > 0 ? pv / vv : null; b.day = d;
     }
-  }
-  // ── VWAP σ trend (breakout / breakdown) ──
-  // Long: a solid candle closes above VWAP (or above +1σ after `comp` bars closing inside ±1σ) with VWAP sloping up over `slope`
-  // bars and the close short of +2σ; the setup is armed for `expire` bars. Entry on the first pullback that tags the broken line
-  // (within `tol`σ) and closes back above it, short of +2σ. Stop just below the pullback candle's low (`buf`σ). Half off at +2σ,
-  // the stop to break-even, the rest trails until a close back inside +1σ. Short is the mirror. No setups in the first `skip`
-  // minutes from 09:15; a close through VWAP or VWAP turning against the side cancels the setup; open trades end with the session.
-  // Pure: the bars carry vw / vsd from scVwapFill; closed bars only. It reads the charted contract's own price and volume.
-  const SC_VTB = { skip: 5, slope: 5, body: 0.5, comp: 5, tol: 0.25, buf: 0.1, expire: 15 };
-  function scVtb(bars, C) {
-    C = Object.assign({}, SC_VTB, C || {});
-    const ev = [], dayOf = b => Math.floor((b.t + 19800000) / 86400000);
-    let day = null, arm = null, pos = null, inBand = 0;
-    for (let i = 0; i < bars.length; i++) {
-      const b = bars[i], d = dayOf(b);
-      if (d !== day) { if (pos) ev.push({ i: i - 1, k: pos.k, kind: 'eod', price: bars[i - 1].c }); day = d; arm = null; pos = null; inBand = 0; }
-      const vw = b.vw, sd = b.vsd;
-      if (vw == null || !(sd > 0)) { inBand = 0; continue; }
-      const u1 = vw + sd, u2 = vw + 2 * sd, l1 = vw - sd, l2 = vw - 2 * sd, p = i > 0 && dayOf(bars[i - 1]) === d ? bars[i - 1] : null;
-      const j = bars[i - C.slope], slope = j && dayOf(j) === d && j.vw != null ? Math.sign(vw - j.vw) : 0;
-      const band = b.c >= l1 && b.c <= u1;
-      if (pos) {                                                       // manage the open trade
-        const L = pos.k === 'L';
-        if (L ? b.l <= pos.stop : b.h >= pos.stop) { ev.push({ i, k: pos.k, kind: pos.half ? 'be' : 'stop', price: pos.stop }); pos = null; }
-        else {
-          if (!pos.half && (L ? b.h >= u2 : b.l <= l2)) { pos.half = true; ev.push({ i, k: pos.k, kind: 'tp', price: L ? u2 : l2 }); pos.stop = pos.entry; }
-          else if (pos.half && (L ? b.c < u1 : b.c > l1)) { ev.push({ i, k: pos.k, kind: 'trail', price: b.c }); pos = null; }
-        }
-        if (pos) pos.tgt = L ? u2 : l2;
-        inBand = band ? inBand + 1 : 0; continue;
-      }
-      const m = ((b.t + 19800000) % 86400000) / 60000 - 555;          // minutes from 09:15
-      if (arm) {                                                       // armed: wait for the retest
-        const L = arm.k === 'L', lv = arm.lvl === 'vw' ? vw : (L ? u1 : l1), tol = C.tol * sd;
-        if (++arm.n > C.expire || (L ? b.c < vw : b.c > vw) || slope === (L ? -1 : 1)) arm = null;
-        else if (L ? (b.l <= lv + tol && b.c > lv && b.c < u2) : (b.h >= lv - tol && b.c < lv && b.c > l2)) {
-          pos = { k: arm.k, entry: b.c, stop: L ? b.l - C.buf * sd : b.h + C.buf * sd, tgt: L ? u2 : l2, i, lvl: arm.lvl, half: false };
-          ev.push({ i, k: arm.k, kind: 'entry', price: b.c, stop: pos.stop, tgt: pos.tgt, lvl: arm.lvl }); arm = null;
-          inBand = band ? inBand + 1 : 0; continue;
-        }
-      }
-      if (p && m >= C.skip && p.vw != null && p.vsd > 0) {             // a fresh setup (replaces an armed one)
-        const rng = b.h - b.l, up = b.c > b.o && b.c - b.o >= C.body * rng, dn = b.c < b.o && b.o - b.c >= C.body * rng;
-        let set = null;
-        if (up && slope > 0 && b.c < u2) {
-          if (p.c <= p.vw && b.c > vw) set = { k: 'L', lvl: 'vw' };
-          else if (p.c <= p.vw + p.vsd && b.c > u1 && inBand >= C.comp) set = { k: 'L', lvl: 'b1' };
-        } else if (dn && slope < 0 && b.c > l2) {
-          if (p.c >= p.vw && b.c < vw) set = { k: 'S', lvl: 'vw' };
-          else if (p.c >= p.vw - p.vsd && b.c < l1 && inBand >= C.comp) set = { k: 'S', lvl: 'b1' };
-        }
-        if (set) { arm = Object.assign(set, { i, n: 0 }); ev.push({ i, k: set.k, kind: 'setup', price: b.c, lvl: set.lvl }); }
-      }
-      inBand = band ? inBand + 1 : 0;
-    }
-    return { ev, pos, arm };
-  }
-  // what a signal means on this chart: the contract's own long / short, and what that says about the index
-  function scVtbLbl(kind, k) {
-    const L = k === 'L';
-    if (kind === 'CE' || kind === 'PE') {
-      const bull = (kind === 'CE') === L;
-      return { tag: `${L ? 'BUY' : 'SELL'} ${kind}`, act: L ? `buy the ${kind === 'CE' ? 'call' : 'put'}` : `sell (write) the ${kind === 'CE' ? 'call' : 'put'}, or exit a long one`, view: bull ? 'bullish index' : 'bearish index' };
-    }
-    return { tag: L ? 'LONG' : 'SHORT', act: L ? 'buy the future' : 'sell the future', view: L ? 'bullish index' : 'bearish index' };
   }
   function scBars(t, tf) {
     const ms = tf * 1000, out = []; let cur = null;
@@ -42861,7 +42794,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
   function scRenderIndMenu(spot) {
     const P = SC.pref, menu = $sc('scIndMenu'), btn = $sc('scInd'); if (!menu) return;
-    const n = ['ema', 'e50', 'e100', 'e200', 'ttr', 'sqz', 'wt', 'dir', 'rsi', 'vtb', 'vwap', 'vol', 'cvd'].filter(k => P[k] && !(spot && ['vtb', 'vwap', 'vol', 'cvd'].includes(k))).length;
+    const n = ['ema', 'e50', 'e100', 'e200', 'ttr', 'sqz', 'wt', 'dir', 'rsi', 'vwap', 'vol', 'cvd'].filter(k => P[k] && !(spot && ['vwap', 'vol', 'cvd'].includes(k))).length;
     scSet(btn, `ƒx Indicators${n ? `<span class="cnt">${n}</span>` : ''}`);
     btn.classList.toggle('on', !!SC.indOpen); menu.style.display = SC.indOpen ? '' : 'none';
     if (!SC.indOpen) return;
@@ -42880,8 +42813,6 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         `<span class="sw" style="background:${SC_DIR.bs}"></span>book <span class="sw" style="background:${SC_DIR.w}"></span>walls <span class="sw" style="background:${SC_DIR.oth}"></span>other`) +
       row('rsi', 'RSI with moving average', 'Momentum from 0 to 100 in its own pane. 80 and 20 are the overbought and oversold lines, 50 is the middle, and the dotted lines are 70 and 30. The yellow line is the average of the RSI.',
         `<span class="sw" style="background:${SC_RSI}"></span>RSI ${num('rsiN', P.rsiN)} <span class="sw" style="background:${SC_RMA}"></span>MA ${num('rsiM', P.rsiM)}`) +
-      row('vtb', 'VWAP σ trend (breakout / breakdown)', 'Session VWAP with ±1σ and ±2σ bands on this contract\'s own price and volume. Long: a solid candle closes above VWAP (or above +1σ after coiling inside ±1σ) with VWAP sloping up; entry on the first pullback that tags that line and holds; stop just below the pullback candle\'s low; half off at +2σ, stop to break-even, the rest trails until a close back inside +1σ. Short is the mirror. Skips the first ' + SC_VTB.skip + ' minutes and breakouts already at ±2σ. Futures: LONG / SHORT. Call / put chart: BUY / SELL that contract (a long put is a bearish index call). Intraday timeframes only; ' + (spot ? 'not on the spot chart (the index has no volume).' : 'not backtested: a read, not a call.'),
-        `<span class="sw" style="background:${SC_UP}"></span>long <span class="sw" style="background:${SC_DN}"></span>short <span class="sw" style="background:${SC_VWAP}"></span>σ bands`, spot) +
       row('vwap', 'VWAP', 'Volume-weighted average price of this contract since the page started collecting.' + (spot ? ' Not available on the spot chart.' : ''), '', spot) +
       row('vol', 'Volume', 'Bars of traded volume, split into buyers and sellers.' + (spot ? ' Not available on the spot chart.' : ''), '', spot) +
       row('cvd', 'Order flow (cumulative delta)', 'Running total of buyer volume minus seller volume.' + (spot ? ' Not available on the spot chart.' : ''), '', spot));
@@ -43043,46 +42974,6 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     return `<span class="sc-lg" title="Volatility now and its 15-min change (amber = rising, blue = falling). Falling vol led the index higher ~60% of the time at 5 min in bias_eval.py on the first four sessions; context, not in the composite until about 20 sessions confirm it."><i style="background:${SC_DIR.vb}"></i>${txt}</span>`;
   }
   function scQueueDraw() { if (!SC.raf) SC.raf = requestAnimationFrame(() => { SC.raf = 0; try { scDrawChart(); } catch (e) { console.log('[scalp] chart', e); } }); }
-  // VWAP σ trend on the chart: bands, setups, entries with their stop / 2σ target, exits, and a status line
-  function scVtbSvg(all, vis, nv, T, tf, bx, y, flo, fhi, x0, x1, TOP, pH, dec) {
-    const live = scPeriod(scNow(), tf) === scPeriod(all[all.length - 1].t, tf);           // the forming bar takes no part
-    const R = scVtb(live ? all.slice(0, -1) : all), off = all.length - nv, inV = v => v != null && v >= flo && v <= fhi;
-    let s = '<g clip-path="url(#scClipP)">';
-    const band = (f, dash, op) => {
-      let d = '', pen = false;
-      vis.forEach((b, i) => { const v = b.vw != null && b.vsd > 0 ? f(b) : null; if (!inV(v)) { pen = false; return; } d += `${pen ? 'L' : 'M'}${bx(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
-      return d ? `<path d="${d}" fill="none" stroke="${SC_VWAP}" stroke-width="1" stroke-dasharray="${dash}" opacity="${op}" pointer-events="none"/>` : '';
-    };
-    s += band(b => b.vw + b.vsd, '5,3', .7) + band(b => b.vw - b.vsd, '5,3', .7) + band(b => b.vw + 2 * b.vsd, '1,3', .9) + band(b => b.vw - 2 * b.vsd, '1,3', .9);
-    if (!SC.pref.vwap) s += band(b => b.vw, '', .9);
-    const lb = vis[nv - 1];
-    if (lb && lb.vw != null && lb.vsd > 0) for (const [v, t] of [[lb.vw + 2 * lb.vsd, '+2σ'], [lb.vw + lb.vsd, '+1σ'], [lb.vw - lb.vsd, '−1σ'], [lb.vw - 2 * lb.vsd, '−2σ']])
-      if (inV(v)) s += `<text x="${x1 - 4}" y="${(y(v) - 3).toFixed(1)}" text-anchor="end" fill="${SC_VWAP}" font-size="9" opacity=".85">${t}</text>`;
-    const nm = { setup: 'setup', tp: 'half off at 2σ, stop to break-even', stop: 'stopped', be: 'stopped at break-even', trail: 'trail exit: closed back inside 1σ', eod: 'session end' };
-    for (const e of R.ev) {
-      const i = e.i - off; if (i < 0 || i >= nv) continue;
-      const b = vis[i], cx = bx(i), L = e.k === 'L', col = L ? SC_UP : SC_DN, lb2 = scVtbLbl(T.kind, e.k), when = scTLab(b.t, tf, true);
-      if (e.kind === 'entry') {
-        const w = lb2.tag.length * 6 + 8, yy = L ? Math.min(TOP + pH - 8, y(b.l) + 14) : Math.max(TOP + 8, y(b.h) - 14);
-        s += `<g><rect x="${(cx - w / 2).toFixed(1)}" y="${(yy - 7).toFixed(1)}" width="${w}" height="14" rx="3" fill="${col}"/><text x="${cx.toFixed(1)}" y="${(yy + 3).toFixed(1)}" text-anchor="middle" fill="var(--c-ink)" font-size="9.5" font-weight="700">${lb2.tag}</text>` +
-             `<title>${when}  VWAP σ ${lb2.tag}: ${lb2.act} (${lb2.view}). Retest of ${e.lvl === 'vw' ? 'VWAP' : L ? '+1σ' : '−1σ'} held. Entry ${e.price.toFixed(dec)}, stop ${e.stop.toFixed(dec)}, half off at ${L ? '+' : '−'}2σ (${e.tgt.toFixed(dec)} now).</title></g>`;
-      } else if (e.kind === 'setup') {
-        s += `<circle cx="${cx.toFixed(1)}" cy="${y(b.c).toFixed(1)}" r="3.5" fill="none" stroke="${col}" stroke-width="1.4"><title>${when}  VWAP σ setup (${lb2.tag}): solid close ${L ? 'above' : 'below'} ${e.lvl === 'vw' ? 'VWAP' : L ? '+1σ' : '−1σ'}, VWAP sloping ${L ? 'up' : 'down'}. Waiting for the retest.</title></circle>`;
-      } else {
-        const g = { tp: '½', stop: '✕', be: 'BE', trail: '⇥', eod: '■' }[e.kind], ec = e.kind === 'tp' ? col : e.kind === 'stop' ? 'var(--c-dim)' : col;
-        s += `<text x="${cx.toFixed(1)}" y="${(y(e.price) + (L ? -6 : 12)).toFixed(1)}" text-anchor="middle" fill="${ec}" font-size="10" font-weight="700">${g}<title>${when}  VWAP σ ${lb2.tag}: ${nm[e.kind]} at ${e.price.toFixed(dec)}</title></text>`;
-      }
-    }
-    let st = 'flat';
-    if (R.pos) {
-      const P = R.pos, L = P.k === 'L', i0 = Math.max(0, P.i - off), xa = bx(i0), lb2 = scVtbLbl(T.kind, P.k);
-      for (const [v, col, t] of [[P.stop, SC_DN, P.half ? 'BE stop' : 'stop'], [P.tgt, SC_UP, P.half ? 'trail: close inside 1σ' : '½ at 2σ']])
-        if (inV(v)) s += `<line x1="${xa.toFixed(1)}" x2="${x1}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${col}" stroke-dasharray="6,3" opacity=".8"/><text x="${(xa + 4).toFixed(1)}" y="${(y(v) + (v === P.stop ? (L ? 11 : -4) : (L ? -4 : 11))).toFixed(1)}" fill="${col}" font-size="9">${t} ${v.toFixed(dec)}</text>`;
-      st = `in ${lb2.tag} from ${P.entry.toFixed(dec)}${P.half ? ' · half off' : ''} · ${lb2.view}`;
-    } else if (R.arm) { const lb2 = scVtbLbl(T.kind, R.arm.k); st = `${lb2.tag} setup: waiting for the retest of ${R.arm.lvl === 'vw' ? 'VWAP' : R.arm.k === 'L' ? '+1σ' : '−1σ'}`; }
-    s += `<text x="${x0 + 4}" y="${TOP + 11}" fill="${R.pos ? (R.pos.k === 'L' ? SC_UP : SC_DN) : 'var(--c-faint)'}" font-size="10" font-weight="${R.pos ? 700 : 400}">VWAP σ · ${st}</text>`;
-    return s + '</g>';
-  }
   function scDrawChart() {
     const svg = $sc('scChart'); if (!svg) return;
     const T = scChartTarget();
@@ -43168,7 +43059,6 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       if (d) s += `<path d="${d}" fill="none" stroke="${SC_VWAP}" stroke-width="2.4"/>`;
       const lb = vis[nv - 1].vw; if (lb != null && lb >= flo && lb <= fhi) s += `<text x="${x1 - 4}" y="${(y(lb) - 4).toFixed(1)}" text-anchor="end" fill="${SC_VWAP}" font-size="9.5">VWAP ${lb.toFixed(2)}</text>`;
     }
-    if (SC.pref.vtb && !isSpot && tf < SC_DAY && nv > 1) { try { s += scVtbSvg(all, vis, nv, T, tf, bx, y, flo, fhi, x0, x1, TOP, pH, dec2); } catch (e) { console.log('[scalp] vtb', e); } }
     if (ttrL) s += `<g clip-path="url(#scClipP)" pointer-events="none">${ttrL.over}</g>`;
     if (q.bid) s += `<line x1="${x0}" x2="${x1}" y1="${y(q.bid).toFixed(1)}" y2="${y(q.bid).toFixed(1)}" stroke="${SC_UP}" opacity=".5" stroke-dasharray="1,3"/>`;
     if (q.ask) s += `<line x1="${x0}" x2="${x1}" y1="${y(q.ask).toFixed(1)}" y2="${y(q.ask).toFixed(1)}" stroke="${SC_DN}" opacity=".5" stroke-dasharray="1,3"/>`;
