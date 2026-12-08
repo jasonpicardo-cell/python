@@ -1859,6 +1859,8 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
         "futures_prev_close": fut.get("futures_prev_close"),
         "futures_volume": fut.get("futures_volume"),
         "futures_far_price": fut.get("futures_far_price"),
+        "futures_symbol": fut.get("futures_symbol"),             # the Scalper chart's this- / next-month futures tabs
+        "futures_far_symbol": fut.get("futures_far_symbol"),
         **{f"futures{suf}_{k2}": _fq(fut.get(fsk), k1)
            for suf, fsk in (("", "futures_symbol"), ("_far", "futures_far_symbol"))
            for k1, k2 in (("bid", "bid"), ("ask", "ask"), ("bid_qty", "bid_qty"), ("ask_qty", "ask_qty"))},

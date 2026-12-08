@@ -42630,9 +42630,21 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
 
   // ── chart ──
   function scHeld() { return SC.st && SC.st.positions || []; }
+  // the index futures the chart can show: this month (FUT1) and next (FUT2), from the chain's futures keys (both already streamed)
+  function scFuts() {
+    const d = state.lastData || {}, out = {};
+    if (d.futures_symbol) out.FUT1 = d.futures_symbol;
+    if (d.futures_far_symbol) out.FUT2 = d.futures_far_symbol;
+    return out;
+  }
+  function scFutLbl(inst, k) {
+    const m = /\d{2}([A-Z]{3})FUT$/.exec(String(inst || ''));
+    return m ? `Fut ${m[1][0]}${m[1].slice(1).toLowerCase()}` : (k === 'FUT2' ? 'Fut next' : 'Fut');
+  }
   function scChartTarget() {
     const c = SC.pref.chart;
     if (c === 'SPOT') return { name: state.symbol || 'NIFTY', kind: 'SPOT', inst: null };
+    if (c === 'FUT1' || c === 'FUT2') { const inst = scFuts()[c]; return inst ? { name: inst, kind: 'FUT', inst, label: scFutLbl(inst, c) } : null; }   // not known yet: wait, keep the choice
     if (c === 'CE' || c === 'PE') { const L = SC.legs[c]; return L ? { name: L.inst, kind: c, inst: L.inst, L } : null; }
     const p = scHeld().find(x => x.inst === c);
     if (p) return { name: p.inst, kind: p.typ, inst: p.inst, pos: p };
@@ -42664,6 +42676,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       }
       return out;
     }
+    if (T.kind === 'FUT') return out;                                     // not traded here: no plan or bracket lines
     const pos = P.find(p => p.inst === T.inst);
     if (pos) {
       const e = pos.exits, avg = pos.avg, qty = pos.qty, sg = scPosSg(pos), risk = e.sl ? sg * (avg - e.sl) : (pos.eff_sl ? sg * (avg - pos.eff_sl) : 0);
@@ -42970,7 +42983,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const W = Math.max(320, svg.clientWidth || 800), H = Math.max(280, svg.clientHeight || 480);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const note = t => { SC.svgS = null; svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" fill="var(--c-dim)" font-size="12" style="font-family:'IBM Plex Sans',sans-serif">${t}</text>`; SC.geom = null; };
-    if (!T) return note('Pick a strike on the ladder to chart it.');
+    if (!T) return note(/^FUT/.test(SC.pref.chart) ? 'Waiting for the futures quote…' : 'Pick a strike on the ladder to chart it.');
     const tape = SC.tape[T.name], tf = SC.pref.tf;
     scEnsureHist(T, tf);
     const H0 = SC.hist[scHistKey(T, tf)], haveH = !!(H0 && H0.bars && H0.bars.length), haveL = !!(tape && tape.d.length >= 2);
@@ -43407,6 +43420,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
   function scRenderChrome() {
     const tabs = [['CE', SC.legs.CE ? `Call ${fmtInt(SC.legs.CE.strike)}` : 'Call'], ['PE', SC.legs.PE ? `Put ${fmtInt(SC.legs.PE.strike)}` : 'Put'], ['SPOT', 'Spot']];
+    for (const [k, inst] of Object.entries(scFuts())) tabs.push([k, scFutLbl(inst, k)]);
     for (const p of scHeld()) if (!(SC.legs.CE && SC.legs.CE.inst === p.inst) && !(SC.legs.PE && SC.legs.PE.inst === p.inst)) tabs.push([p.inst, `${p.side === 'short' ? 'S ' : p.role === 'hedge' ? 'W ' : ''}${fmtInt(p.strike)} ${p.typ}<span class="hd">●</span>`]);
     scSet($sc('scChTabs'), tabs.map(([k, l]) => `<button data-c="${k}" class="${SC.pref.chart === k ? 'on' : ''}">${l}</button>`).join(''));
     scSet($sc('scTfs'), SC_TFS.map(([v, l, tt]) => `<button data-tf="${v}"${tt ? ` title="${tt}"` : ''} class="${SC.pref.tf === v ? 'on' : ''}">${l}</button>`).join(''));
@@ -43418,7 +43432,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // ── right: book, order flow, tape ──
   function scRenderRight() {
     const T = scChartTarget(), q = T && T.inst ? SC.quotes[T.inst] : null, tape = T ? SC.tape[T.name] : null;
-    scTxt($sc('scDepTitle'), T ? (T.kind === 'SPOT' ? `${T.name} index` : `Book · ${fmtInt((T.L || T.pos || {}).strike)} ${T.kind}`) : 'Book');
+    scTxt($sc('scDepTitle'), T ? (T.kind === 'SPOT' ? `${T.name} index` : T.kind === 'FUT' ? `Book · ${T.label}` : `Book · ${fmtInt((T.L || T.pos || {}).strike)} ${T.kind}`) : 'Book');
     if (!q) {
       scSet($sc('scDepth'), `<div class="sc-dim" style="padding:6px 2px">${T && T.kind === 'SPOT' ? 'The index has no order book. Pick the call or put tab.' : 'No quote yet.'}</div>`);
     } else {
@@ -43838,6 +43852,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // ── polling ──
   function scNames() {
     const n = [], add = i => { if (i && !n.includes(i)) n.push(i); };
+    if (/^FUT/.test(SC.pref.chart)) add(scFuts()[SC.pref.chart]);        // the charted future: its quote, depth and tape
     for (const t of ['CE', 'PE']) add(SC.legs[t] && SC.legs[t].inst);
     if (SC.sLegs) { add(SC.sLegs.CE.inst); add(SC.sLegs.PE.inst); }
     for (const t of ['CE', 'PE']) add(SC.wing && SC.wing[t] && SC.wing[t].inst);
@@ -44187,7 +44202,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       else if (k === ',') { if (P.length) SC.sel = P[(at - 1 + P.length) % P.length].inst; scRenderDock(); }
       else if (k === '.') { if (P.length) SC.sel = P[(at + 1) % P.length].inst; scRenderDock(); }
       else if (k === 't' || k === 'T') { save('tf', scCycle(SC_TFS.map(x => x[0]), SC.pref.tf, 1)); scRenderAll(); }
-      else if (k === 'v' || k === 'V') { const ks = ['CE', 'PE', 'SPOT'].concat(P.map(p => p.inst).filter(i => !(SC.legs.CE && SC.legs.CE.inst === i) && !(SC.legs.PE && SC.legs.PE.inst === i))); save('chart', scCycle(ks, SC.pref.chart, 1)); scRenderAll(); }
+      else if (k === 'v' || k === 'V') { const ks = ['CE', 'PE', 'SPOT'].concat(Object.keys(scFuts()), P.map(p => p.inst).filter(i => !(SC.legs.CE && SC.legs.CE.inst === i) && !(SC.legs.PE && SC.legs.PE.inst === i))); save('chart', scCycle(ks, SC.pref.chart, 1)); scRenderAll(); }
       else if (k === '[' || k === ']') {
         const L = SC.legs.CE, d = state.lastData; if (L && d) { const off = Math.round((L.strike - d.atm) / (d.strike_gap || 50)) + (k === ']' ? 1 : -1); SC.pref.selCE = SC.pref.selPE = 'o' + Math.max(-4, Math.min(5, off)); scPrefSave(); scRenderAll(); }
       } else used = false;

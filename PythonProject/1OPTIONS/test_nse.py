@@ -1987,6 +1987,28 @@ console.log(JSON.stringify(out));"""
               and ".sc-grid tr:has(td.k[data-k]) td { cursor: pointer; }" in d, str(og))
     except Exception as ex:  # noqa: BLE001
         check("scalping grid: CE / PE cell click opens that side's chart", False, str(ex))
+    # Scalper chart: this- and next-month index futures as chart tabs (FUT1 / FUT2), from the chain's futures keys; a choice
+    # made before the chain arrives is kept, not reset to the call; their quote / tape is polled; the candles route takes futures.
+    try:
+        i0 = d.index("  // the index futures the chart can show"); i1 = d.index("  // Lines the chart draws", i0)
+        jsf = "const SC = { pref: {}, legs: {} }; const state = {};\n" + d[i0:i1] + """
+const out = [];
+state.symbol = 'NIFTY'; state.lastData = {};
+SC.pref.chart = 'FUT1'; out.push(scChartTarget(), SC.pref.chart);
+state.lastData = { futures_symbol: 'NFO:NIFTY26DECFUT', futures_far_symbol: 'NFO:NIFTY27JANFUT' };
+out.push(scChartTarget()); SC.pref.chart = 'FUT2'; out.push(scChartTarget(), scFutLbl('NFO:X', 'FUT2'));
+console.log(JSON.stringify(out));"""
+        of = json.loads(_sp.run(["node", "-e", jsf], capture_output=True, text=True, timeout=20).stdout)
+    except Exception as ex:  # noqa: BLE001
+        of = str(ex)
+    check("scalping chart: current and next-month futures tabs (FUT1 / FUT2), quote + tape polled, candles route accepts futures",
+          of == [None, "FUT1", {"name": "NFO:NIFTY26DECFUT", "kind": "FUT", "inst": "NFO:NIFTY26DECFUT", "label": "Fut Dec"},
+                 {"name": "NFO:NIFTY27JANFUT", "kind": "FUT", "inst": "NFO:NIFTY27JANFUT", "label": "Fut Jan"}, "Fut next"]
+          and "for (const [k, inst] of Object.entries(scFuts())) tabs.push([k, scFutLbl(inst, k)]);" in d
+          and "if (/^FUT/.test(SC.pref.chart)) add(scFuts()[SC.pref.chart]);" in d
+          and "if (T.kind === 'FUT') return out;" in d
+          and "['CE', 'PE', 'SPOT'].concat(Object.keys(scFuts())," in d
+          and '_zmod()._kind.get(_ZFeed._key(_inst)) == "FUT"' in s_, str(of)[:400])
     # Scalping tab CPU: the 500 ms poll must not re-parse an unchanged chart SVG or rewrite unchanged labels (each a style + layout pass).
     i0 = d.index("function scDrawChart() {"); i1 = d.index("\n  function ", i0 + 30); dc = d[i0:i1]
     i2 = d.index("function scRenderTicket() {"); i3 = d.index("function scRenderChrome() {"); i4 = d.index("\n  function ", i3 + 30)
@@ -3305,7 +3327,12 @@ def test_zerodha_adapter():
               str(len(d["strikes"])))
         # the fake premiums are fixed while time to expiry shrinks with the
         # real clock (16.5% the evening before expiry), so only sanity-bound it
-        check("zerodha: implied vol solved from prices", d["iv_source"] == "solved" and 5 < d["atm_iv"] < 40, f"{d['iv_source']} {d['atm_iv']}")
+        check("zerodha: chain carries the near and next-month futures keys (Scalper chart's futures tabs)",
+              "futures_symbol" in d and "futures_far_symbol" in d and (d["futures_symbol"] is None or str(d["futures_symbol"]).endswith("FUT")),
+              str((d.get("futures_symbol"), d.get("futures_far_symbol"))))
+        check("self-check: an option chain without IV in the expiry's last hour is a warning, not a FAIL",
+              "last_hour = 0 < float(d.get(\"expiry_epoch\") or 0) - time.time() < 3600" in open(SRV, encoding="utf-8").read())
+        check("zerodha: implied vol solved from prices", d["iv_source"] == "solved" and 5 < d["atm_iv"] < (40 if d["dte"] >= 0.5 else 400), f"{d['iv_source']} {d['atm_iv']} dte {d['dte']}")   # on expiry day the fixed fake premiums imply a huge IV
         check("zerodha: spot, VIX and previous close from the index", d["underlying_value"] == 25012.0 and d["india_vix"] == 12.85
               and d["spot_prev_close"], f"{d['underlying_value']} {d['india_vix']}")
         check("zerodha: near and next-month futures with OI in contracts",

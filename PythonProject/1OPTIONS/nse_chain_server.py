@@ -3262,9 +3262,14 @@ def _self_test(symbol: str) -> dict:
         d = best["data"] or {}
         st = d.get("strikes") or []
         ivf = sum(1 for r in st if (r.get("ce_iv") or 0) > 0) / max(1, len(st))
-        ok = len(st) >= 20 and (d.get("underlying_value") or 0) > 0 and ivf >= 0.5
-        add("option chain", "pass" if ok else "fail",
-            f"{len(st)} strikes · spot {d.get('underlying_value')} · IV on {ivf:.0%} · {time.time() - best['ts']:.0f}s old · source {d.get('_source')}")
+        # in an expiry's last hour the options trade at intrinsic and IV cannot be solved: not a fault
+        last_hour = 0 < float(d.get("expiry_epoch") or 0) - time.time() < 3600
+        base_ok = len(st) >= 20 and (d.get("underlying_value") or 0) > 0
+        ok = base_ok and (ivf >= 0.5 or last_hour)
+        add("option chain", ("warn" if ivf < 0.5 else "pass") if ok else "fail",
+            f"{len(st)} strikes · spot {d.get('underlying_value')} · IV on {ivf:.0%}"
+            + (" (expiry's last hour: options at intrinsic)" if base_ok and ivf < 0.5 and last_hour else "")
+            + f" · {time.time() - best['ts']:.0f}s old · source {d.get('_source')}")
     # 4. depth
     if A and d:
         dep = (d.get("depth") or {}).get("strikes") or {}
@@ -8346,8 +8351,8 @@ class Handler(BaseHTTPRequestHandler):
                 if _tf not in _zmod().BAR_TFS:                  # 1 minute to a month (1440 day, 10080 week, 43200 month)
                     raise ValueError("tf must be one of " + ", ".join(map(str, _zmod().BAR_TFS)) + " minutes")
                 if _inst:
-                    if not eng or not eng.feed.meta(_inst):
-                        raise ValueError("not a listed index option")
+                    if not eng or not (eng.feed.meta(_inst) or _zmod()._kind.get(_ZFeed._key(_inst)) == "FUT"):
+                        raise ValueError("not a listed index option or future")
                     key = _inst
                 elif _sym in ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"):
                     key = _sym
