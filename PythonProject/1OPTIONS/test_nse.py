@@ -1925,7 +1925,7 @@ def test_scalping_tab():
         check("strike grids keep their ranks across a tab switch, a hidden window and a reload: contracts not seen for 45 s are rebuilt from the server's hour of book totals, matching a grid that never left the screen (z within 0.1), with the book shift warm at once; one fetch per gap, server clock offset removed, a server restart does not wipe the page's norm, and a failure is retried a minute later",
               og.get("on") == "CE1" and og.get("cold") == "" and og.get("reload") == "CE1" and og.get("back") == "CE1" and og.get("warm") is True and og.get("quiet") == 0
               and abs(og["zReload"] - og["zOn"]) < 0.1 and abs(og["zBack"] - og["zOn"]) < 0.1 and og.get("calls") == 1 and og.get("again") == 1 and og.get("restart") is True and og.get("fail") is True
-              and "homeGridRender(); _bfFill();" in d and "scDirPoll(); _bfFill();" in d, str(og))
+              and "homeGridRender(); _bfFill();" in d and "scNote(); _bfFill();" in d, str(og))
         # rank_eval.py's twin (bf_max) gives the same ranks on the same sequence, with limits read from _BFR
         import importlib, sys as _sys
         _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -2341,57 +2341,9 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
     except Exception as ex:  # noqa: BLE001
         import traceback as _tb3
         check("direction pane: python side runs", False, _tb3.format_exc()[-1500:])
-    try:
-        dseg = d[d.index("  const SC_DIR_H = 170;"):d.index("\n  }\n", d.index("function scDirVolLegend(p)")) + 5]
-        jsd = "const _BF = { dir: 0.25 }; const SC_UP = 'U', SC_DN = 'D'; let state = { symbol: 'NIFTY' }; const SC = { pref: { dir: true } };\n" + dseg + """
-        const V = [0, 60, 120, 180, 240, 300, 1200].map(m => ({ t: (1e6 + m * 60) * 1000 })), P = [];
-        for (let k = 0; k <= 1300; k += 10) P.push({ ts: 1e6 + k * 6 + 5, dir: k < 600 ? 0.4 : -0.1, bs: 1, w: 0.2, oth: -0.5, pcr: k / 1000, noi: k, cvd: -k, gex: k < 600 ? 1 : -1,
-          vix: 15 + k / 1000, iv: 14 + k / 500, strd: 300 * Math.exp(k / 10000), exp: k < 1000 ? 'A' : 'B' });
-        const at = scDirAt(V, 60, P);
-        const back = scDirBack(P, P[100].ts), noBack = scDirBack(P, P[3].ts), dl = scDirDelta(P, P[100], 'noi');
-        const D = { sym: 'NIFTY', day: '2026-11-11', pts: [{ ts: 5 }], prev: null };
-        scDirMerge(D, { day: '2026-11-11', points: [{ ts: 4 }, { ts: 6 }, { ts: 7 }], prev: [{ ts: 1 }] }); const m1 = D.pts.map(p => p.ts).join(','), pv = D.prev.length;
-        scDirMerge(D, { day: '2026-11-12', points: [{ ts: 9 }] }); const m2 = D.pts.map(p => p.ts).join(',') + '|' + D.prev;
-        SC.dir = { sym: 'NIFTY', pts: P, prev: [] };
-        const bx = i => 10 + i * 8, pane = scDirPane(V, bx, 8, 6, 600, 100, 128, 60, -1), empty = (SC.dir = { pts: [], prev: [] }, scDirPane(V, bx, 8, 6, 600, 100, 128, 60, -1));
-        const lg = [scDirLegend({ dir: 0.4, bs: 1, w: 0.2, oth: -0.5 }), scDirLegend({ dir: -0.1, bs: null, w: null, oth: null }), scDirLegend(null)];
-        state.symbol = 'FINNIFTY'; const lgF = scDirLegend({ dir: -0.3, bs: -1, w: -0.2, oth: null });
-        state.symbol = 'NIFTY';
-        const vv = [scDirVol(P, P[90], 'vix'), scDirVol(P, P[90], 'iv'), scDirVol(P, P[90], 'strd'), scDirVol(P, P[100], 'vix'), scDirVol(P, P[100], 'iv'), scDirVol(P, P[100], 'strd'), scDirVol(P, P[3], 'vix')];
-        const lgV = scDirLegend(Object.assign({}, P[90], { _v: { vix: 0.2, iv: -0.5, strd: null } })), lgV0 = scDirVolLegend({ dir: 0.1 });
-        console.log(JSON.stringify({ at: at.map(p => p ? p.ts : null), back: back && back.ts, noBack, dl, m1, pv, m2, pane: pane.svg, last: pane.p && pane.p.ts, pv_: pane.p && pane.p._v, empty: empty.svg, lg, lgF, vv, lgV, lgV0 }));"""
-        rr = subprocess.run(["node", "-e", jsd], capture_output=True, text=True, timeout=20)
-        od = json.loads(rr.stdout or "null") or {"err": rr.stderr[-800:]}
-        strip3 = lambda h: re.sub(r' title="[^"]*"', "", h)
-        check("direction pane (node): each bar takes the last point before it closes and none older than 2 min before it opens (gaps stay empty); 15-min deltas need a point 15-25 min back; merge appends only newer points and starts over on a new day",
-              od.get("at") == [1e6 + 5, 1e6 + 3605, 1e6 + 7205, None, None, None, None] and od.get("back") == 1e6 + 5105
-              and od.get("noBack") is None and od.get("dl") == 150 and od.get("m1") == "5,6,7" and od.get("pv") == 1 and od.get("m2") == "9|null", str({k: od.get(k) for k in ("at", "back", "noBack", "dl", "m1", "pv", "m2", "err")}))
-        pane = od.get("pane", "")
-        check("direction pane (node): composite bars solid from ±_BF.dir and faint inside it, the three parts as lines (book blue, walls amber, other index violet), four context strips (PCR, OI, futures CVD 15-min change; gamma regime) with explanations, a value tag; a note when there is no history",
-              'opacity="0.9"' in pane and 'opacity="0.4"' in pane and 'stroke-width=".9" opacity=".5"' in pane and 'stroke="var(--c-bs)"' in pane and 'stroke="var(--sc-amber)"' in pane and 'stroke="var(--c-oth)"' in pane and all(x in pane for x in (">PCR 15m<", ">OI 15m<", ">Fut CVD 15m<", ">γ regime<"))
-              and "Tested below 50%" in pane and 'fill="var(--c-gp)"' in pane and "No direction history for these bars yet" in od.get("empty", "") and "<rect" in pane, pane[:300] + " | " + od.get("err", ""))
-        lg = [strip3(x) for x in od.get("lg", [])]
-        check("direction pane (node): legend shows the composite with its lean (▲ / ▼ from ±0.25, else 'no lean'), book / walls / the other index (NIFTY↔BANKNIFTY, none for other indices), and a ✕ that removes the pane",
-              len(lg) == 3 and "Direction <b>+0.40</b></span><span class=\"sig up\">▲ bullish lean</span>" in lg[0] and "BANKNIFTY <b>−0.50</b>" in lg[0] and 'data-x="dir"' in lg[0]
-              and '<span class="sig wu">no lean</span>' in lg[1] and "book <b>–</b>" in lg[1] and "waiting for history" in lg[2]
-              and "▼ bearish lean" in od["lgF"] and "BANKNIFTY" not in od["lgF"] and "about 56% right at 5 minutes" in od["lg"][0], str(lg)[:600])
-        dc = d[d.index("function scDrawChart()"):d.index("const scClampLine")]
-        check("direction pane: wired into the Scalper chart above the RSI (its own height added to the chart), a pref 'dir' on by default (new key), an Indicators row, a legend row with ✕, polled every 10 s from scPoll (no broker call: /api/dir-history reads server memory)",
-              dc.index("scDirPane(vis, bx, step") < dc.index("rsiTop = yB;") and "(SC.pref.dir ? SC_DIR_H + 6 : 0)" in dc and "(dirH ? dirH + gap : 0)" in dc
-              and "rsiM: 14, dir: true, sqz: true" in d and "row('dir', 'Direction (book, walls, other index)'" in d and "'wt', 'dir', 'rsi'" in d
-              and 'id="scLegD"' in d and "['scLegP', 'scLegR', 'scLegD']" in d and "scRenderAll(); scNote(); scDirPoll();" in d and "now - D.at < 10000" in d
-              and "/api/dir-history?symbol=" in d)
-        vv = od.get("vv") or []
-        cl = lambda a, b: a is not None and abs(a - b) < 1e-9
-        lgv = strip3(od.get("lgV", ""))
-        check("direction pane (node): VIX / ATM IV / straddle strips show the 15-min change (VIX points, IV vol points, straddle %), amber when vol is bid and blue when offered; IV and straddle blank across an expiry roll, VIX not; the legend shows the levels with their change and the backtest in its tooltip",
-              len(vv) == 7 and cl(vv[0], 0.15) and cl(vv[1], 0.3) and cl(vv[2], 1.5) and cl(vv[3], 0.15) and vv[4] is None and vv[5] is None and vv[6] is None
-              and all(x in pane for x in (">VIX 15m<", ">ATM IV 15m<", ">Straddle 15m<")) and 'fill="var(--sc-amber)"' in pane and "~61% of the time" in pane
-              and (od.get("pv_") or {}).get("vix") is not None
-              and "VIX 15.90 <b style=\"color:var(--sc-amber)\">+0.20</b> · IV 15.8 <b style=\"color:var(--c-vo)\">−0.5</b> · straddle 328" in lgv and "~60% of the time at 5 min" in od.get("lgV", "") and od.get("lgV0") == "",
-              str(vv) + " | " + lgv[-400:])
-    except Exception as ex:  # noqa: BLE001
-        check("direction pane: node side runs", False, repr(ex))
+    check("direction pane removed from the Scalper (Indicators row, pref, pane, legend, poll); the server still records /api/dir-history",
+          "scDir" not in d and "SC_DIR" not in d and 'id="scLegD"' not in d and "Direction (book, walls, other index)" not in d
+          and "rsiM: 14, sqz: true" in d and "'wt', 'rsi', 'vwap'" in d and "scRenderAll(); scNote(); _bfFill();" in d)
     check("scalping: the page explains itself when opened from a file or when the data source is not Zerodha",
           "location.protocol === 'file:'" in seg and "_source !== 'zerodha'" in seg)
     # ── the chart right-click mute item ──
