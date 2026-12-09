@@ -2341,6 +2341,27 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
     except Exception as ex:  # noqa: BLE001
         import traceback as _tb3
         check("direction pane: python side runs", False, _tb3.format_exc()[-1500:])
+    # candle tooltip: Time + OHLC beside the pointer on the Home and Scalper charts (one helper)
+    try:
+        h0 = d.index("  window._ohlcTipHtml = "); h1 = d.index("  // ── build stamp")
+        jt = "const window = {};\n" + d[h0:h1].replace("window._ohlcTip = ", "const _unused = ") + """
+const a = window._ohlcTipHtml('10:42 am', 24512.3, 24530, 24505.55, 24520, 2), b = window._ohlcTipHtml('3 Dec 26', 101, 102, 99, 100.5, 1), e = window._ohlcTipHtml('x', 5, 5, 5, 5, 2);
+console.log(JSON.stringify({ a, b, e }));"""
+        rt = subprocess.run(["node", "-e", jt], capture_output=True, text=True, timeout=20)
+        ot = json.loads(rt.stdout or "null") or {"err": rt.stderr[-400:]}
+    except Exception as ex:  # noqa: BLE001
+        ot = {"err": repr(ex)}
+    check("candle tooltip: Time then O / H / L / C (Indian grouping, the chart's decimals), close green above the open, red below, plain when level",
+          '<div class="ot-t">10:42 am</div>' in ot.get("a", "") and "<span>O</span><b>24,512.30</b><span>H</span><b>24,530.00</b>" in ot.get("a", "")
+          and "<span>L</span><b>24,505.55</b>" in ot.get("a", "") and 'color:var(--pos,#26a69a)">24,520.00</b>' in ot.get("a", "")
+          and 'color:var(--neg,#ef5350)">100.5</b>' in ot.get("b", "") and 'color:inherit">5.00</b>' in ot.get("e", ""), str(ot)[:500])
+    _sd = d[d.index("function scDrawChart()"):d.index("const scClampLine")]
+    check("candle tooltip: scDrawChart declares tipOn before any use (a use above its let threw a ReferenceError and the Scalper chart stuck on Loading candles)",
+          _sd.index("let rb = lastB, tipOn = false;") < min(_sd.index("tipOn = true"), _sd.index("if (!tipOn)")) and _sd.count("tipOn") == 3)
+    check("candle tooltip: shown at the pointer on the Home chart (hidden on leave, drag and off-plot) and the Scalper chart (hidden when not hovering a bar, on leave and while dragging); lives on <html>, outside the zoomed body",
+          "_ohlcTip(_ohlcTipHtml(new Date(c2.t * 1000)" in d and d.count("_ohlcTip(null)") >= 6
+          and "_ohlcTip(_ohlcTipHtml(scTLab(rb.t, tf, true)" in d and "SC.hover = { x: mx, y: my, cx: e.clientX, cy: e.clientY }" in d
+          and d.count("if (!tipOn) _ohlcTip(null);") == 1 and "document.documentElement.appendChild(el)" in d and ".ohlc-tip { position: fixed;" in d)
     check("direction pane removed from the Scalper (Indicators row, pref, pane, legend, poll); the server still records /api/dir-history",
           "scDir" not in d and "SC_DIR" not in d and 'id="scLegD"' not in d and "Direction (book, walls, other index)" not in d
           and "rsiM: 14, sqz: true" in d and "'wt', 'rsi', 'vwap'" in d and "scRenderAll(); scNote(); _bfFill();" in d)

@@ -2323,6 +2323,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-tabs2 button .hd { color: var(--sc-amber); margin-left: 3px; }
   .sc-opts { display: flex; gap: 10px; margin-left: auto; }
   .sc-opts label { font-size: 10.5px; color: var(--muted); display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  /* floating candle tooltip (Home and Scalper charts, _ohlcTip): lives on <html>, outside the zoomed <body>, so it sits at the pointer */
+  .ohlc-tip { position: fixed; z-index: 10000; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px;
+    padding: 4px 8px; font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; }
+  .ohlc-tip .ot-t { font-weight: 700; margin-bottom: 2px; }
+  .ohlc-tip .ot-g { display: grid; grid-template-columns: auto auto auto auto; column-gap: 6px; }
+  .ohlc-tip .ot-g span { color: var(--muted); }
+  .ohlc-tip .ot-g b { font-weight: 600; text-align: right; }
   .sc-readout { min-height: 16px; font-size: 11px; color: var(--muted); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sc-readout b { color: var(--text); font-weight: 500; }
   .sc-chartwrap { height: 620px; position: relative; background: var(--sc-chart); border: 1px solid var(--border-soft); border-radius: 4px; }
@@ -5353,6 +5360,27 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       return s2;
     };
   })();
+  // ── candle tooltip: Time and OHLC of the bar under the pointer, beside the pointer (Home and Scalper charts) ──
+  // On <html>, not <body>: the page zoom (dashZoom) scales <body>, which would move a fixed box away from the pointer.
+  // _ohlcTipHtml(time, o, h, l, c, dec) builds the box; _ohlcTip(html, clientX, clientY) shows it, _ohlcTip(null) hides it.
+  window._ohlcTipHtml = (time, o, h, l, c, dec) => {
+    const f = v => Number(v).toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    const cc = c > o ? 'var(--pos,#26a69a)' : c < o ? 'var(--neg,#ef5350)' : 'inherit';
+    return `<div class="ot-t">${time}</div><div class="ot-g"><span>O</span><b>${f(o)}</b><span>H</span><b>${f(h)}</b>` +
+      `<span>L</span><b>${f(l)}</b><span>C</span><b style="color:${cc}">${f(c)}</b></div>`;
+  };
+  window._ohlcTip = (html, cx, cy) => {
+    let el = document.getElementById('ohlcTip');
+    if (!html) { if (el) el.style.display = 'none'; return; }
+    if (!el) { el = document.createElement('div'); el.id = 'ohlcTip'; el.className = 'ohlc-tip'; document.documentElement.appendChild(el); }
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.style.display = '';
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let l = cx + 14, t = cy + 16;
+    if (l + w > innerWidth - 4) l = cx - w - 14;      // flip to the left of the pointer near the right edge
+    if (t + h > innerHeight - 4) t = cy - h - 12;     // and above it near the bottom
+    el.style.left = Math.max(4, l) + 'px'; el.style.top = Math.max(4, t) + 'px';
+  };
   // ── build stamp ───────────────────────────────────────────────────
   // Printed on load so "did my copy actually take?" is answerable in one
   // glance. A 1.8 MB file is exactly the kind a browser caches hard, and
@@ -34547,12 +34575,12 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       svgEl.addEventListener('touchend', _dragEnd);
 
       svgEl.addEventListener('mousemove', ev => {
-        if (_chart.drag) { g.style.display = 'none'; hv.textContent = ''; const t0 = document.getElementById('lvlTip'); if (t0) t0.style.display = 'none'; return; }   // no crosshair while panning
+        if (_chart.drag) { _ohlcTip(null); g.style.display = 'none'; hv.textContent = ''; const t0 = document.getElementById('lvlTip'); if (t0) t0.style.display = 'none'; return; }   // no crosshair while panning
         const r = svgEl.getBoundingClientRect();
         const px = (ev.clientX - r.left) / r.width * W;
         const py = (ev.clientY - r.top) / r.height * H;
         if (px < padL || px > W - padR || py < padT || py > H - padB) {
-          g.style.display = 'none'; hv.textContent = '';
+          g.style.display = 'none'; hv.textContent = ''; _ohlcTip(null);
           try { _mirrorCrosshair(0, false); } catch (_) {}
           return;
         }
@@ -34600,11 +34628,12 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
             tip.style.display = '';
           } else tip.style.display = 'none';
         }
+        _ohlcTip(_ohlcTipHtml(new Date(c2.t * 1000).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }), c2.o, c2.h, c2.l, c2.c, 2), ev.clientX, ev.clientY);
         const up2 = c2.c >= c2.o;
         hv.innerHTML = `<b>${new Date(c2.t * 1000).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</b> &nbsp; O <b>${fmtInt(Math.round(c2.o))}</b> H <b>${fmtInt(Math.round(c2.h))}</b> L <b>${fmtInt(Math.round(c2.l))}</b> C <b style="color:${up2 ? 'var(--pos,#26a69a)' : 'var(--neg,#ef5350)'};">${fmtInt(Math.round(c2.c))}</b> &nbsp; <span style="color:var(--muted);">cursor ${fmtInt(Math.round(val))}</span>`;
       });
       svgEl.addEventListener('mouseleave', () => {
-        try { _mirrorCrosshair(0, false); } catch (_) {} g.style.display = 'none'; hv.textContent = ''; const t1 = document.getElementById('lvlTip'); if (t1) t1.style.display = 'none'; });
+        _ohlcTip(null); try { _mirrorCrosshair(0, false); } catch (_) {} g.style.display = 'none'; hv.textContent = ''; const t1 = document.getElementById('lvlTip'); if (t1) t1.style.display = 'none'; });
       // wheel = vertical zoom anchored at the cursor price (like TradingView's
       // price axis). Shift+wheel or wheel over the right axis zooms faster.
       svgEl.addEventListener('wheel', ev => {
@@ -43067,17 +43096,19 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const every = Math.max(1, Math.ceil(96 / step));
     vis.forEach((b, i) => { if (i % every === 0) s += `<text x="${bx(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--c-time)" font-size="9.5">${scTLab(b.t, tf)}</text>`; });
     // crosshair + readout
-    let rb = lastB;
+    let rb = lastB, tipOn = false;
     const hv = SC.hover;
     if (hv && !SC.drag && hv.x >= x0 && hv.x <= x1) {
       const i = Math.max(0, Math.min(nv - 1, Math.floor((hv.x - x0) / step) - off));
       rb = vis[i]; const cx = bx(i);
+      if (rb && hv.cx != null) { tipOn = true; _ohlcTip(_ohlcTipHtml(scTLab(rb.t, tf, true), rb.o, rb.h, rb.l, rb.c, isSpot ? 1 : 2), hv.cx, hv.cy); }
       s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/>`;
       if (hv.y >= TOP && hv.y <= TOP + pH) {
         const pv = flo + (fhi - flo) * (1 - (hv.y - TOP) / pH);
         s += `<line x1="${x0}" x2="${x1}" y1="${hv.y.toFixed(1)}" y2="${hv.y.toFixed(1)}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/><rect x="${x1 + 1}" y="${(hv.y - 7).toFixed(1)}" width="${R - 3}" height="14" fill="#2b3040"/><text x="${x1 + 5}" y="${(hv.y + 3).toFixed(1)}" fill="#e8ebf2" font-size="10">${pv.toFixed(dec2)}</text>`;
       }
     }
+    if (!tipOn) _ohlcTip(null);
     if (SC.svgS !== s) { svg.innerHTML = s; SC.svgS = s; }   // the 500 ms poll redraws: an identical chart is not re-parsed and repainted (most of the tab's CPU)
     const P = SC.pref, f1 = v => v == null ? '–' : v.toFixed(dec2), lastI = ind.n - 1;
     let lgP = '', lgR = '';
@@ -44074,14 +44105,15 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     });
     svg.addEventListener('pointermove', e => {
       const r = svg.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      if (SC.panDrag || SC.drag) _ohlcTip(null);
       if (SC.panDrag) { const D = SC.panDrag, p = Math.max(0, D.pan + Math.round((e.clientX - D.x) / D.step)); if (p !== SC.pan) { SC.pan = p; scQueueDraw(); } return; }
       if (SC.drag && SC.geom) { const g = SC.geom; SC.drag.price = scClampLine(SC.drag.id, g.lo + (g.hi - g.lo) * (1 - (my - g.TOP) / g.pH)); scQueueDraw(); return; }
-      SC.hover = { x: mx, y: my }; scQueueDraw();
+      SC.hover = { x: mx, y: my, cx: e.clientX, cy: e.clientY }; scQueueDraw();
     });
     svg.addEventListener('pointerup', () => { SC.panDrag = null; if (SC.drag) scDragCommit(); });
     svg.addEventListener('pointercancel', () => { SC.panDrag = null; SC.drag = null; scQueueDraw(); });
     svg.addEventListener('dblclick', e => { if (e.target.closest('[data-h]')) return; scFitDay(); scQueueDraw(); });
-    svg.addEventListener('pointerleave', () => { if (!SC.drag) { SC.hover = null; scQueueDraw(); } });
+    svg.addEventListener('pointerleave', () => { _ohlcTip(null); if (!SC.drag) { SC.hover = null; scQueueDraw(); } });
     svg.addEventListener('wheel', e => {                              // scroll: zoom; Shift+scroll or a sideways trackpad swipe: look back / forward
       e.preventDefault();
       const dx = e.shiftKey ? (e.deltaX || e.deltaY) : (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0);
