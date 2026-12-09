@@ -860,7 +860,10 @@ def test_theme():
     # the Scalper chart follows the theme: its JS names palette variables only, and every one has a dark and a bright value
     sj = dsrc[dsrc.index("  const SC_UP = "):dsrc.index("  // ---------- boot ----------", dsrc.index("  const SC_UP = "))]
     lit = set(x.lower() for x in _re.findall(r"""(?:fill|stroke)[=:]\\?["']?(#[0-9a-fA-F]{3,6})\b""", sj)) | set(x.lower() for x in _re.findall(r"const SC_[A-Z0-9]+ = '(#[0-9a-fA-F]{6})'", sj))
-    check("Scalper chart: no hard-coded colours in the drawing code, except the crosshair's price tag (light text on a dark chip in both themes)", lit <= {"#2b3040", "#e8ebf2"}, str(lit))
+    check("Scalper chart: no hard-coded colours in the drawing code (the crosshair price tag too: --c-xbg / --c-xtx)", not lit, str(lit))
+    check("Scalper crosshair price tag: bold white on a black chip in both themes (dark #000, bright #111827), theme variables, not literals",
+          'fill="var(--c-xbg)" stroke="var(--c-mid)" stroke-width=".5"/><text x="${x1 + 5}" y="${(hv.y + 3).toFixed(1)}" fill="var(--c-xtx)" font-size="10" font-weight="700">' in dsrc
+          and "#tab-scalp { --c-pane: #0a0c11; --c-xbg: #000000; --c-xtx: #ffffff;" in dsrc and "--c-pane: #f8fafc; --c-xbg: #111827; --c-xtx: #ffffff;" in dsrc)
     dk = _re.search(r"\n  #tab-scalp \{ (--c-pane:.*?)\}", dsrc, _re.S); lt = _re.search(r"body\.light-mode #tab-scalp \{ --sc-chart: #ffffff; (.*?)\}", dsrc, _re.S)
     pal = lambda m: dict(_re.findall(r"(--c-[a-z0-9]+): ([^;]+);", m.group(1))) if m else {}
     D, B = pal(dk), pal(lt)
@@ -869,7 +872,7 @@ def test_theme():
     def _con(h, bg=1.0):
         v = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]; v = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in v]
         return (bg + .05) / (.2126 * v[0] + .7152 * v[1] + .0722 * v[2] + .05)
-    weak = {k: round(_con(B[k]), 1) for k in B if k not in ("--c-pane", "--c-menu", "--c-chip", "--c-veil", "--c-ink", "--c-grid", "--c-sep") and _con(B[k]) < 3}
+    weak = {k: round(_con(B[k]), 1) for k in B if k not in ("--c-pane", "--c-menu", "--c-chip", "--c-veil", "--c-ink", "--c-grid", "--c-sep", "--c-xbg", "--c-xtx") and _con(B[k]) < 3}
     check("Scalper chart, bright theme: every line and label colour has at least 3:1 contrast on white (no white, yellow or lime line left)", bool(B) and not weak, str(weak))
     check("bright theme: white SVG lines, the live price line and tag, and the black floating boxes are remapped on every chart",
           'body.light-mode svg [stroke="#fff" i], body.light-mode svg [stroke="#ffffff" i], body.light-mode svg [stroke="#e8e8e8" i] { stroke:#111827; }' in dsrc
@@ -2345,8 +2348,10 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
     try:
         h0 = d.index("  window._ohlcTipHtml = "); h1 = d.index("  // ── build stamp")
         jt = "const window = {};\n" + d[h0:h1].replace("window._ohlcTip = ", "const _unused = ") + """
+const N = Date.UTC(2026, 11, 9, 6, 0), day = [window._ohlcTipDay(Date.UTC(2026, 11, 9, 4, 0), N), window._ohlcTipDay(Date.UTC(2026, 11, 3, 4, 0), N), window._ohlcTipDay(Date.UTC(2026, 11, 8, 19, 0), N), window._ohlcTipDay(Date.UTC(2026, 11, 10, 4, 0), N)];
+const p = window._ohlcTipHtml('10:42 am', 1, 2, 0.5, 1.5, 2, 24518.456), pn = window._ohlcTipHtml('t', 1, 2, 0.5, 1.5, 2, NaN);
 const a = window._ohlcTipHtml('10:42 am', 24512.3, 24530, 24505.55, 24520, 2), b = window._ohlcTipHtml('3 Dec 26', 101, 102, 99, 100.5, 1), e = window._ohlcTipHtml('x', 5, 5, 5, 5, 2);
-console.log(JSON.stringify({ a, b, e }));"""
+console.log(JSON.stringify({ a, b, e, day, p, pn }));"""
         rt = subprocess.run(["node", "-e", jt], capture_output=True, text=True, timeout=20)
         ot = json.loads(rt.stdout or "null") or {"err": rt.stderr[-400:]}
     except Exception as ex:  # noqa: BLE001
@@ -2354,13 +2359,21 @@ console.log(JSON.stringify({ a, b, e }));"""
     check("candle tooltip: Time then O / H / L / C (Indian grouping, the chart's decimals), close green above the open, red below, plain when level",
           '<div class="ot-t">10:42 am</div>' in ot.get("a", "") and "<span>O</span><b>24,512.30</b><span>H</span><b>24,530.00</b>" in ot.get("a", "")
           and "<span>L</span><b>24,505.55</b>" in ot.get("a", "") and 'color:var(--pos,#26a69a)">24,520.00</b>' in ot.get("a", "")
-          and 'color:var(--neg,#ef5350)">100.5</b>' in ot.get("b", "") and 'color:inherit">5.00</b>' in ot.get("e", ""), str(ot)[:500])
+          and 'color:var(--neg,#ef5350)">100.5</b>' in ot.get("b", "") and 'color:inherit">5.00</b>' in ot.get("e", "")
+          and ot.get("day") == ["", "Thu 3 Dec 26", "", "Thu 10 Dec 26"]
+          and '<div class="ot-t">10:42 am</div><div class="ot-p"><span>Price</span> <b>24,518.46</b></div><div class="ot-g">' in ot.get("p", "")
+          and "ot-p" not in ot.get("a", "") and "ot-p" not in ot.get("pn", ""), str(ot)[:700])
+    check("candle tooltip: the price at the pointer on both charts (Home: the crosshair's value; Scalper: the price tag's, only over the price pane), the Scalper's after the tag is drawn",
+          "c2.o, c2.h, c2.l, c2.c, 2, val), ev.clientX, ev.clientY);" in d and "rb.o, rb.h, rb.l, rb.c, dec2, tipPx), hv.cx, hv.cy);" in d
+          and d.index("        tipPx = pv;") < d.index("rb.o, rb.h, rb.l, rb.c, dec2, tipPx)"))
+    check("candle tooltip: the date leads the time on a bar from another day (Home: any past or later session; Scalper: intraday timeframes, daily ones already show it)",
+          "_ohlcTipHtml([_ohlcTipDay(c2.t * 1000), " in d and "(tf < SC_DAY && _ohlcTipDay(rb.t) ? _ohlcTipDay(rb.t) + ' · ' : '')" in d)
     _sd = d[d.index("function scDrawChart()"):d.index("const scClampLine")]
     check("candle tooltip: scDrawChart declares tipOn before any use (a use above its let threw a ReferenceError and the Scalper chart stuck on Loading candles)",
-          _sd.index("let rb = lastB, tipOn = false;") < min(_sd.index("tipOn = true"), _sd.index("if (!tipOn)")) and _sd.count("tipOn") == 3)
+          _sd.index("let rb = lastB, tipOn = false, tipPx = null;") < min(_sd.index("tipOn = true"), _sd.index("if (!tipOn)")) and _sd.count("tipOn") == 3)
     check("candle tooltip: shown at the pointer on the Home chart (hidden on leave, drag and off-plot) and the Scalper chart (hidden when not hovering a bar, on leave and while dragging); lives on <html>, outside the zoomed body",
-          "_ohlcTip(_ohlcTipHtml(new Date(c2.t * 1000)" in d and d.count("_ohlcTip(null)") >= 6
-          and "_ohlcTip(_ohlcTipHtml(scTLab(rb.t, tf, true)" in d and "SC.hover = { x: mx, y: my, cx: e.clientX, cy: e.clientY }" in d
+          "_ohlcTip(_ohlcTipHtml([_ohlcTipDay(c2.t * 1000)" in d and d.count("_ohlcTip(null)") >= 6
+          and "_ohlcTip(_ohlcTipHtml((tf < SC_DAY && _ohlcTipDay(rb.t)" in d and "SC.hover = { x: mx, y: my, cx: e.clientX, cy: e.clientY }" in d
           and d.count("if (!tipOn) _ohlcTip(null);") == 1 and "document.documentElement.appendChild(el)" in d and ".ohlc-tip { position: fixed;" in d)
     check("direction pane removed from the Scalper (Indicators row, pref, pane, legend, poll); the server still records /api/dir-history",
           "scDir" not in d and "SC_DIR" not in d and 'id="scLegD"' not in d and "Direction (book, walls, other index)" not in d

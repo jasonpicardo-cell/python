@@ -2209,9 +2209,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   /* chart pane and Indicators menu: one palette per theme. The chart's JS only ever names these variables (SC_UP, SC_RSI, …), so a
      theme switch recolours the drawn SVG at once, without a redraw. Near-white lines in the dark theme (RSI, entry, squeeze-on) are
      near-black in the bright one; yellow, cyan and lime get a darker shade that reads on white. */
-  #tab-scalp { --c-pane: #0a0c11; --c-menu: #0f1218; --c-chip: #0b0d12; --c-veil: rgba(11,13,18,.72); --c-ink: #05070a; --c-grid: #12151c; --c-sep: #262b36; --c-mid: #8b93a7; --c-dim: #7a8398; --c-lab: #9aa3b5; --c-axis: #6b7388; --c-time: #5b6377; --c-faint: #4d5568; --c-entry: #cfd6e6; --c-white: #e8e8e8; --c-flat: #6b7388;
+  #tab-scalp { --c-pane: #0a0c11; --c-xbg: #000000; --c-xtx: #ffffff; --c-menu: #0f1218; --c-chip: #0b0d12; --c-veil: rgba(11,13,18,.72); --c-ink: #05070a; --c-grid: #12151c; --c-sep: #262b36; --c-mid: #8b93a7; --c-dim: #7a8398; --c-lab: #9aa3b5; --c-axis: #6b7388; --c-time: #5b6377; --c-faint: #4d5568; --c-entry: #cfd6e6; --c-white: #e8e8e8; --c-flat: #6b7388;
     --c-vwap: #2f9bff; --c-vio: #b794f6; --c-ef: #40c4ff; --c-es: #ffab40; --c-e50: #b388ff; --c-e100: #69f0ae; --c-e200: #eb3b5a; --c-rsi: #d6dcea; --c-rma: #ffd54f; --c-ob: #ef5350; --c-os: #26a69a; }
-  body.light-mode #tab-scalp { --sc-chart: #ffffff; --c-pane: #f8fafc; --c-menu: #ffffff; --c-chip: #ffffff; --c-veil: rgba(255,255,255,.82); --c-ink: #ffffff; --c-grid: #e9ecf0; --c-sep: #cbd1d9; --c-mid: #64748b; --c-dim: #4b5563; --c-lab: #374151; --c-axis: #4b5563; --c-time: #4b5563; --c-faint: #6b7280; --c-entry: #1f2937; --c-white: #111827; --c-flat: #64748b;
+  body.light-mode #tab-scalp { --sc-chart: #ffffff; --c-pane: #f8fafc; --c-xbg: #111827; --c-xtx: #ffffff; --c-menu: #ffffff; --c-chip: #ffffff; --c-veil: rgba(255,255,255,.82); --c-ink: #ffffff; --c-grid: #e9ecf0; --c-sep: #cbd1d9; --c-mid: #64748b; --c-dim: #4b5563; --c-lab: #374151; --c-axis: #4b5563; --c-time: #4b5563; --c-faint: #6b7280; --c-entry: #1f2937; --c-white: #111827; --c-flat: #64748b;
     --c-vwap: #1d4ed8; --c-vio: #7c3aed; --c-ef: #0284c7; --c-es: #ea580c; --c-e50: #7c3aed; --c-e100: #0d9488; --c-e200: #be123c; --c-rsi: #1f2937; --c-rma: #b45309; --c-ob: #dc2626; --c-os: #0f766e; }
   .sc-chartwrap, .sc-indmenu { color: var(--text); }
   body.light-mode .sc-chartwrap { border-color: var(--border); } body.light-mode .sc-indmenu { box-shadow: 0 10px 30px rgba(15,23,42,.18); }
@@ -2327,6 +2327,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .ohlc-tip { position: fixed; z-index: 10000; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 4px;
     padding: 4px 8px; font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0,0,0,.35); white-space: nowrap; }
   .ohlc-tip .ot-t { font-weight: 700; margin-bottom: 2px; }
+  .ohlc-tip .ot-p { margin-bottom: 2px; } .ohlc-tip .ot-p span { color: var(--muted); } .ohlc-tip .ot-p b { font-weight: 700; }
   .ohlc-tip .ot-g { display: grid; grid-template-columns: auto auto auto auto; column-gap: 6px; }
   .ohlc-tip .ot-g span { color: var(--muted); }
   .ohlc-tip .ot-g b { font-weight: 600; text-align: right; }
@@ -5362,12 +5363,19 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   })();
   // ── candle tooltip: Time and OHLC of the bar under the pointer, beside the pointer (Home and Scalper charts) ──
   // On <html>, not <body>: the page zoom (dashZoom) scales <body>, which would move a fixed box away from the pointer.
-  // _ohlcTipHtml(time, o, h, l, c, dec) builds the box; _ohlcTip(html, clientX, clientY) shows it, _ohlcTip(null) hides it.
-  window._ohlcTipHtml = (time, o, h, l, c, dec) => {
+  // _ohlcTipHtml(time, o, h, l, c, dec, price) builds the box (price = the price at the pointer, a row of its own when given); _ohlcTip(html, clientX, clientY) shows it, _ohlcTip(null) hides it.
+  window._ohlcTipHtml = (time, o, h, l, c, dec, px) => {
     const f = v => Number(v).toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec });
     const cc = c > o ? 'var(--pos,#26a69a)' : c < o ? 'var(--neg,#ef5350)' : 'inherit';
-    return `<div class="ot-t">${time}</div><div class="ot-g"><span>O</span><b>${f(o)}</b><span>H</span><b>${f(h)}</b>` +
+    return `<div class="ot-t">${time}</div>` +
+      (px != null && isFinite(px) ? `<div class="ot-p"><span>Price</span> <b>${f(px)}</b></div>` : '') + `<div class="ot-g"><span>O</span><b>${f(o)}</b><span>H</span><b>${f(h)}</b>` +
       `<span>L</span><b>${f(l)}</b><span>C</span><b style="color:${cc}">${f(c)}</b></div>`;
+  };
+  // the bar's IST date ("Wed 3 Dec 26") when it is not today, else '': a past (or later) session must not read as today
+  window._ohlcTipDay = (tMs, nowMs) => {
+    const ist = ms => new Date(ms + 19800000), g = ist(tMs), n = ist(nowMs == null ? Date.now() : nowMs);
+    if (g.getUTCFullYear() === n.getUTCFullYear() && g.getUTCMonth() === n.getUTCMonth() && g.getUTCDate() === n.getUTCDate()) return '';
+    return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][g.getUTCDay()]} ${g.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][g.getUTCMonth()]} ${String(g.getUTCFullYear()).slice(2)}`;
   };
   window._ohlcTip = (html, cx, cy) => {
     let el = document.getElementById('ohlcTip');
@@ -34628,7 +34636,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
             tip.style.display = '';
           } else tip.style.display = 'none';
         }
-        _ohlcTip(_ohlcTipHtml(new Date(c2.t * 1000).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }), c2.o, c2.h, c2.l, c2.c, 2), ev.clientX, ev.clientY);
+        _ohlcTip(_ohlcTipHtml([_ohlcTipDay(c2.t * 1000), new Date(c2.t * 1000).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })].filter(Boolean).join(' · '), c2.o, c2.h, c2.l, c2.c, 2, val), ev.clientX, ev.clientY);
         const up2 = c2.c >= c2.o;
         hv.innerHTML = `<b>${new Date(c2.t * 1000).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}</b> &nbsp; O <b>${fmtInt(Math.round(c2.o))}</b> H <b>${fmtInt(Math.round(c2.h))}</b> L <b>${fmtInt(Math.round(c2.l))}</b> C <b style="color:${up2 ? 'var(--pos,#26a69a)' : 'var(--neg,#ef5350)'};">${fmtInt(Math.round(c2.c))}</b> &nbsp; <span style="color:var(--muted);">cursor ${fmtInt(Math.round(val))}</span>`;
       });
@@ -43096,17 +43104,21 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const every = Math.max(1, Math.ceil(96 / step));
     vis.forEach((b, i) => { if (i % every === 0) s += `<text x="${bx(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--c-time)" font-size="9.5">${scTLab(b.t, tf)}</text>`; });
     // crosshair + readout
-    let rb = lastB, tipOn = false;
+    let rb = lastB, tipOn = false, tipPx = null;
     const hv = SC.hover;
     if (hv && !SC.drag && hv.x >= x0 && hv.x <= x1) {
       const i = Math.max(0, Math.min(nv - 1, Math.floor((hv.x - x0) / step) - off));
       rb = vis[i]; const cx = bx(i);
-      if (rb && hv.cx != null) { tipOn = true; _ohlcTip(_ohlcTipHtml(scTLab(rb.t, tf, true), rb.o, rb.h, rb.l, rb.c, isSpot ? 1 : 2), hv.cx, hv.cy); }
       s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/>`;
       if (hv.y >= TOP && hv.y <= TOP + pH) {
         const pv = flo + (fhi - flo) * (1 - (hv.y - TOP) / pH);
-        s += `<line x1="${x0}" x2="${x1}" y1="${hv.y.toFixed(1)}" y2="${hv.y.toFixed(1)}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/><rect x="${x1 + 1}" y="${(hv.y - 7).toFixed(1)}" width="${R - 3}" height="14" fill="#2b3040"/><text x="${x1 + 5}" y="${(hv.y + 3).toFixed(1)}" fill="#e8ebf2" font-size="10">${pv.toFixed(dec2)}</text>`;
+        s += `<line x1="${x0}" x2="${x1}" y1="${hv.y.toFixed(1)}" y2="${hv.y.toFixed(1)}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/><rect x="${x1 + 1}" y="${(hv.y - 7).toFixed(1)}" width="${R - 3}" height="14" rx="2" fill="var(--c-xbg)" stroke="var(--c-mid)" stroke-width=".5"/><text x="${x1 + 5}" y="${(hv.y + 3).toFixed(1)}" fill="var(--c-xtx)" font-size="10" font-weight="700">${pv.toFixed(dec2)}</text>`;   // crosshair price tag: bold white on a black chip in both themes (--c-xbg / --c-xtx)
+        tipPx = pv;
       }
+    }
+    if (hv && !SC.drag && hv.x >= x0 && hv.x <= x1 && rb && hv.cx != null) {
+      tipOn = true;
+      _ohlcTip(_ohlcTipHtml((tf < SC_DAY && _ohlcTipDay(rb.t) ? _ohlcTipDay(rb.t) + ' · ' : '') + scTLab(rb.t, tf, true), rb.o, rb.h, rb.l, rb.c, dec2, tipPx), hv.cx, hv.cy);
     }
     if (!tipOn) _ohlcTip(null);
     if (SC.svgS !== s) { svg.innerHTML = s; SC.svgS = s; }   // the 500 ms poll redraws: an identical chart is not re-parsed and repainted (most of the tab's CPU)
