@@ -643,7 +643,7 @@ def test_reset_defaults():
     # every checkbox on load, and a beforeunload save rewrote it after the
     # reset cleared it - so Pivots (and every other tick) came straight back.
     c = open(DASH, encoding="utf-8").read()
-    check("chart: pivots off by default", c.count("pivots: false, pivotType") == 1 and "pivots: true, pivotType" not in c)
+    check("chart: pivots off by default (not in the Basic default set)", c.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }), emaX: { fast: 5, slow: 13 } })") == 1 and "'pivots'" not in c[c.index("const _CHART_BASIC_KEEP"):c.index("const _CHART_BASIC_ALL")])
     check("reset: clears saved control states", "chk: {}, sel: {}, num: {}, zoom: ui.zoom" in c)
     check("context pane: VIX on by default", "vix: true, iv: false," in c)
     check("crosshair mirror is defined (it was called but never written)", "function _mirrorCrosshair(" in c)
@@ -2949,7 +2949,7 @@ console.log(JSON.stringify({ a, b, one: (svg.match(/emax-line/g) || []).length =
           'id="emaXFast" class="ohlc-inp" value="5"' in dsrc and 'id="emaXSlow" class="ohlc-inp" value="13"' in dsrc
           and dsrc.index('id="chk_ema200"') < dsrc.index('id="emaXFast"') < dsrc.index('id="chk_vwap"'))
     check("ema cross: defaults 5/13 in the chart config, which Reset clears",
-          dsrc.count("emaX: true, ttr: true, sqz: true, wt: true }, emaX: { fast: 5, slow: 13 } }") == 1 and "'chartCfg'," in dsrc)
+          dsrc.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }), emaX: { fast: 5, slow: 13 } })") == 1 and "'chartCfg'," in dsrc)
     check("ema cross: drawn by the candle/Heikin Ashi renderer and by Renko", dsrc.count("svg += _emaCrossSvg(") == 2)
 
 
@@ -3015,7 +3015,7 @@ def test_defaults_pvsra_pivots():
     check("defaults: PVSRA off unless explicitly turned on",
           "_pvSet.on = v === '1';" in d and "const _pvSet = { at: 0, spread: false, on: false };" in d
           and 'id="pvsraToggle" checked' not in d)
-    check("defaults: chart Pivots off", d.count("pivots: false, pivotType: 'camarilla'") == 1 and 'id="chk_pivots" checked' not in d)
+    check("defaults: chart Pivots off (Basic default)", d.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }), emaX: { fast: 5, slow: 13 } })") == 1 and "'pivots', " not in d[d.index("const _CHART_BASIC_KEEP"):d.index("const _CHART_BASIC_ALL")] and 'id="chk_pivots" checked' not in d)
     check("defaults: Pivots off in the alert chart sources", d.count("cone: true, pivots: false, tol: 20 }") == 2)
     check("defaults: Reset clears the PVSRA, chart and alert-source keys",
           all(f"'{k}'," in d for k in ("pvsraOn", "chartCfg", "chartAlertSources", "uiStateV1")))
@@ -3870,7 +3870,7 @@ console.log(JSON.stringify({{alma: r.alma, dev: r.dev, atr: r.atr,
           and T["glow"]["width"] == 4 and T["glow"]["color"] == "trend" and T["keepPositions"] == 1 and len(js["pos"]) == 1)
     check("trend ribbon: drawn on the candle chart with a toggle (on by default)",
           'id="chk_ttr"' in d and "if (_ttrL) svg += _ttrL.under;" in d and "if (_ttrL) svg += _ttrL.over;" in d
-          and d.count("emaX: true, ttr: true, sqz: true, wt: true }") == 1)
+          and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
 
 
 def test_ctx_clock():
@@ -4489,7 +4489,7 @@ console.log(JSON.stringify(R));
           'id="sqzPaneBody"' in d and 'id="chk_sqz"' in d and 'data-indset="sqz"' in d and "_indRegister('sqz'" in d
           and "key: 'sqzCfgV1'" in d and "'sqzCfgV1',            //" in d and "['sqzXM', 'sqz']" in d
           and "#sqzPaneBody g.xzc" in d and "${_xClip('xclipQ', W, padL, padR, H)}<g class=\"xzc\">" in d
-          and "'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones'" in d and "ttr: true, sqz: true, wt: true }" in d)
+          and "'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
     check("dashboard: divergences on closed bars, drawn in the pane and on the price (candles and Renko)",
           "const closedN = _chart.liveBar ? cs.length - 1 : cs.length;" in d
           and d.count("_sqzPriceDivSvg(cs, ") == 3 and "if (!_chart.show.sqz || !SQZ.div.onPrice" in d)
@@ -4593,22 +4593,28 @@ console.log(JSON.stringify(R));
           and "if (!onS && !onW) return '';" in pane)
     check("dashboard: WaveTrend toggle (default on) + ⚙, registered with its key, Reset Defaults clears it; pane grows when it is on",
           'id="chk_wt"' in d and 'data-indset="wt"' in d and "_indRegister('wt'" in d and "key: 'wtCfgV1'" in d
-          and "'wtCfgV1',             //" in d and "'ttr', 'sqz', 'wt', 'pdZones'" in d and d.count("sqz: true, wt: true }") == 1
+          and "'wtCfgV1',             //" in d and "'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d
           and "Math.round(k.H * (_chart.show.wt ? 0.34 : 0.25)) + 10" in d)
 
     check("dashboard: γ-SUP/γ-RES have a toggle (default on) honoured by both the candle and Renko charts",
           'id="chk_gamLadder"' in d and "'pdPrep', 'gamLadder']" in d and d.count("show.gamLadder") == 2 and "k === 'gamLadder' && _chart.show[k] === undefined" in d)
 
-    check("dashboard: VWAP σ, γ SUP/RES, HA marks, FVG and Liquidity default OFF, Fib default ON (so Reset Defaults restores that); Basic checkbox leaves only VWAP/Squeeze/WaveTrend/Zones/Prep card/Turn times on, and is not persisted",
-          "show: { vwapBand: false, gamLadder: false, haMarks: false, pdFvg: false, pdLiq: false, orbFib: true," in d
-          and d.count("show: { vwapBand: false, gamLadder: false, haMarks: false, pdFvg: false, pdLiq: false, orbFib: true,") == 1
-          and 'id="chkBasic" data-nopersist="1"' in d and "[id]:not([data-nopersist])" in d
-          and "const KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
+    check("dashboard: the Home chart defaults to Basic (so Reset Defaults restores it): the shipped show set is Basic's, and the Basic checkbox, the default and the rev 4 update share one list; Basic leaves only VWAP/Squeeze/WaveTrend/Zones/Prep card/Turn times/ribbon/EMA100/EMA200/Fib on, and is not persisted",
+          "show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' })" in d
+          and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d
+          and "const KEEP = _CHART_BASIC_KEEP, ALL = _CHART_BASIC_ALL;" in d
+          and d.index("const _CHART_BASIC_ALL = [") < d.index("(function _defaultsRev() {")
+          and 'id="chkBasic" data-nopersist="1"' in d and "[id]:not([data-nopersist])" in d)
     # Mute everything defaults ON; a one-time update (_defaultsRev) rewrites this browser's saved Fib / mute / grid values once
     try:
         i0 = d.index("  (function _defaultsRev() {"); mig = d[i0:d.index("\n  })();\n", i0) + 8]
+        b0 = d.index("  const _CHART_BASIC_KEEP = "); basic = d[b0:i0]
+        BK = json.loads(re.search(r"_CHART_BASIC_KEEP = (\[.*?\]);", d).group(1).replace("'", '"'))
+        BA = json.loads(re.search(r"_CHART_BASIC_ALL = (\[.*?\]);", d).group(1).replace("'", '"'))
+        BS = {k: k in BK for k in BA}
         jsd = """const mk = init => { const m = new Map(Object.entries(init)); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), dump: () => Object.fromEntries(m) }; };
 const out = {};
+""" + basic + """
 let localStorage = mk({ nse_theme: 'dark', chartCfg: JSON.stringify({ interval: 3, show: { orbFib: false, cpr: false } }), homeGridPrefV1: JSON.stringify({ c: true, n: 4, h50: true }),
   scalpPrefsV2: JSON.stringify({ lots: 3, gridN: 3, hide50: true }), masterMute: '0', uiStateV1: JSON.stringify({ chk: { chk_orbFib: false, masterMute: false, hgH50: true, chk_cpr: false }, sel: { hgN: '4' }, num: {} }) });
 """ + mig + """
@@ -4630,14 +4636,16 @@ console.log(JSON.stringify(out));"""
         rd = subprocess.run(["node", "-e", jsd], capture_output=True, text=True, timeout=20)
         od = json.loads(rd.stdout or "null") or {"err": rd.stderr[-600:]}
         A = od.get("a") or {}
-        check("defaults update (once per browser per rev): rev 1 Fib on, Mute everything on, both strike grids Hide 50 off; rev 2 both grids Depth 20 and the Home grid collapsed; in the saved prefs and in uiStateV1; other saved settings untouched; rev 3 the bright theme (a saved dark choice dropped once, a later one kept); a browser already on rev 1 or 2 gets only the newer revs (its mute / Fib / Hide 50 / Depth choices stay); runs once, so later choices stick; listed for Reset Defaults",
-              A.get("c") == {"interval": 3, "show": {"orbFib": True, "cpr": False}} and A.get("h") == {"c": True, "n": 20, "h50": False}
-              and A.get("p") == {"lots": 3, "gridN": 20, "hide50": False} and A.get("m") == "1" and A.get("r") == "3" and A.get("t") == ""
-              and A.get("u") == {"chk": {"chk_orbFib": True, "masterMute": True, "hgH50": False, "chk_cpr": False}, "sel": {"hgN": "20"}, "num": {}}
-              and od.get("b") == {"m": "0", "h": {"n": 3}, "t": "dark"} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "3"}
-              and od.get("e") == {"defaultsRevV1": "3", "masterMute": "0", "homeGridPrefV1": '{"c":false,"n":7}'}
-              and od.get("d") == {"m": "0", "c": {"show": {"orbFib": False}}, "h": {"c": True, "n": 20, "h50": True}, "p": {"lots": 2, "gridN": 20, "hide50": True},
-                                  "u": {"chk": {"hgH50": True}, "sel": {"hgN": "20"}}, "r": "3"}
+        BU = {"chk_" + k: v for k, v in BS.items()}
+        check("defaults update (once per browser per rev): rev 1 Fib on, Mute everything on, both strike grids Hide 50 off; rev 2 both grids Depth 20 and the Home grid collapsed; in the saved prefs and in uiStateV1; other saved settings untouched; rev 3 the bright theme (a saved dark choice dropped once, a later one kept); rev 4 the Home chart on Basic (saved overlays and replayed ticks, other ticks kept); a browser already on rev 1, 2 or 3 gets only the newer revs (its mute / Fib / Hide 50 / Depth / theme choices stay); runs once, so later choices stick; listed for Reset Defaults",
+              A.get("c") == {"interval": 3, "show": BS} and A.get("h") == {"c": True, "n": 20, "h50": False}
+              and A.get("p") == {"lots": 3, "gridN": 20, "hide50": False} and A.get("m") == "1" and A.get("r") == "4" and A.get("t") == ""
+              and A.get("u") == {"chk": {"masterMute": True, "hgH50": False, **BU}, "sel": {"hgN": "20"}, "num": {}}
+              and od.get("b") == {"m": "0", "h": {"n": 3}, "t": "dark"} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "4"}
+              and od.get("e") == {"defaultsRevV1": "4", "masterMute": "0", "homeGridPrefV1": '{"c":false,"n":7}'}
+              and od.get("d") == {"m": "0", "c": {"show": BS}, "h": {"c": True, "n": 20, "h50": True}, "p": {"lots": 2, "gridN": 20, "hide50": True},
+                                  "u": {"chk": {"hgH50": True, **BU}, "sel": {"hgN": "20"}}, "r": "4"}
+              and BS["vwap"] and BS["orbFib"] and not BS["cpr"] and not BS["walls"] and len(BK) == 10
               and d.index("(function _defaultsRev() {") < d.index("const _CHART_CFG = 'chartCfg';") and "'defaultsRevV1'," in d, str(od))
     except Exception as ex:  # noqa: BLE001
         check("defaults update runs in node", False, str(ex))
@@ -6462,18 +6470,20 @@ def test_session_clock():
 
     # chart settings: a saved chartCfg from before an overlay existed keeps that overlay's default
     i0 = d.index("  const _CHART_DEF = () =>"); i1 = d.index("\n  }\n", d.index("function _chartCfgLoad()")) + 5
-    js = ("let STORE = {}; const localStorage = { getItem: k => STORE[k] ?? null }; const _CHART_CFG = 'chartCfg';\n" + d[i0:i1] + """
+    b0 = d.index("  const _CHART_BASIC_KEEP = "); b1 = d.index("  (function _defaultsRev() {")
+    js = ("let STORE = {}; const localStorage = { getItem: k => STORE[k] ?? null }; const _CHART_CFG = 'chartCfg';\n" + d[b0:b1] + d[i0:i1] + """
 STORE.chartCfg = JSON.stringify({ interval: 7, pollSec: 0, show: { cpr: false, vwap: true }, emaX: { fast: 8 } }); const a = _chartCfgLoad();
 STORE.chartCfg = JSON.stringify({ interval: 5, pollSec: 2, show: { walls: false } }); const b = _chartCfgLoad();
 STORE.chartCfg = '{oops'; const c = _chartCfgLoad(); delete STORE.chartCfg; const e = _chartCfgLoad();
-console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls, a.show.vwapBand, a.show.sqz, a.show.ttr, a.emaX.fast, a.emaX.slow], b: [b.interval, b.pollSec, b.show.walls, b.show.cpr], c: c.interval, e: e.show.cone }));""")
+console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls, a.show.vwapBand, a.show.sqz, a.show.ttr, a.emaX.fast, a.emaX.slow], b: [b.interval, b.pollSec, b.show.walls, b.show.cpr], c: c.interval, e: [e.show.cone, e.show.vwap, e.show.ema200, e.show.bb, e.show.pivotType] }));""")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=20)
     try:
         o = json.loads(r.stdout.strip().splitlines()[-1])
     except Exception:  # noqa: BLE001
         o = {"err": r.stderr[-300:]}
-    check("chart settings: saved overlays merge over the defaults one level deep (a key the save predates keeps its default: walls / squeeze / ribbon on, VWAP bands off); a saved interval or poll the chart does not offer falls back",
-          o.get("a") == [1, 5, False, True, False, True, True, 8, 13] and o.get("b") == [5, 2, False, True] and o.get("c") == 1 and o.get("e") is True, str(o))
+    check("chart settings: saved overlays merge over the defaults one level deep (a key the save predates keeps its default: squeeze / ribbon on, walls / VWAP bands off); a saved interval or poll the chart does not offer falls back; no save = Basic (VWAP, EMA200 on; cone, BB off)",
+          o.get("a") == [1, 5, False, False, False, True, True, 8, 13] and o.get("b") == [5, 2, False, False] and o.get("c") == 1
+          and o.get("e") == [False, True, True, False, "camarilla"], str(o))
 
     # NSE's lot-size CSV (since late 2026 a PDF at that address): a failure is remembered, so a chain poll does not re-download it
     import nse_lot_sizes as LS, tempfile as _tf

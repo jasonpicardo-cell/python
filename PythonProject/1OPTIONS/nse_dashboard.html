@@ -2669,7 +2669,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
           <div class="level-panel" id="chartPanel" style="grid-column:1 / -1;">
             <div class="level-panel-head" style="flex-wrap:wrap;gap:8px;">
               <span class="skew-chart-title">📈 Live Chart &amp; Levels<i class="hi" data-h="price-chart">i</i></span>
-              <label title="Basic view: only VWAP, Squeeze, WaveTrend, Zones, Prep card, Turn times, Trend ribbon, EMA100, EMA200 and Fib are on; every other overlay is off. Untick to restore the previous set." style="font-size:10px;display:inline-flex;gap:3px;align-items:center;"><input type="checkbox" id="chkBasic" data-nopersist="1"> Basic</label>
+              <label title="Basic view: only VWAP, Squeeze, WaveTrend, Zones, Prep card, Turn times, Trend ribbon, EMA100, EMA200 and Fib are on; every other overlay is off. The default (and what Reset Defaults restores). Untick to restore the previous set, or every overlay when there is none." style="font-size:10px;display:inline-flex;gap:3px;align-items:center;"><input type="checkbox" id="chkBasic" data-nopersist="1"> Basic</label>
               <span style="display:flex;gap:4px;align-items:center;">
                 <span style="font-size:9px;color:var(--muted,#789);">Zoom</span>
                 <button class="btn" id="chartZoomOutBtn" style="font-size:11px;padding:0 7px;line-height:16px;" title="Zoom out (or press -)">&minus;</button>
@@ -5303,10 +5303,16 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // anything reads them. Reset Defaults lands on the same values.
   // Rev 2 (2026-12-01): both strike grids Depth ±20; the Home grid (it floats over the price chart) starts collapsed.
   // Rev 3 (2026-12-03): the bright theme is the default; a saved dark choice is dropped once, the ☀️/🌙 button still saves either.
+  // Rev 4 (2026-12-09): the Home chart starts on "Basic" (only _CHART_BASIC_KEEP of the overlays on), as if Basic were ticked.
+  // Home chart "Basic" set: the overlays Basic leaves on (_CHART_BASIC_KEEP) out of every toggled overlay (_CHART_BASIC_ALL).
+  // Also the shipped default (_CHART_DEF), so Reset Defaults lands on Basic.
+  const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];
+  const _CHART_BASIC_ALL = ['cpr', 'walls', 'maxpain', 'cone', 'm920', 'pivots', 'gflip', 'orbFib', 'bb', 'ema5', 'ema10', 'ema15', 'ema20', 'ema50', 'ema100', 'ema200', 'vwap', 'vwapBand', 'pdhl', 'vprof', 'haMarks', 'deskBox', 'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones', 'pdOte', 'pdFvg', 'pdOb', 'pdLiq', 'pdFilter', 'pdPrep', 'gamLadder'];
+  const _chartBasicShow = () => Object.fromEntries(_CHART_BASIC_ALL.map(k => [k, _CHART_BASIC_KEEP.includes(k)]));
   (function _defaultsRev() {
     try {
       const rev = +localStorage.getItem('defaultsRevV1') || 0;
-      if (rev >= 3) return;
+      if (rev >= 4) return;
       const j = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
       const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
       const h = j('homeGridPrefV1'), p = j('scalpPrefsV2'), u = j('uiStateV1');
@@ -5322,8 +5328,14 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         if (p) { p.gridN = 20; put('scalpPrefsV2', p); }
         if (u) { u.sel = Object.assign(u.sel || {}, { hgN: '20' }); put('uiStateV1', u); }
       }
-      localStorage.removeItem('nse_theme');
-      localStorage.setItem('defaultsRevV1', '3');
+      if (rev < 3) localStorage.removeItem('nse_theme');
+      if (rev < 4) {
+        // what ticking Basic does: Basic's overlays on, every other one off, in the saved chart and in the replayed ticks
+        const c = j('chartCfg'); if (c) { c.show = Object.assign(c.show || {}, _chartBasicShow()); put('chartCfg', c); }
+        const u4 = j('uiStateV1');
+        if (u4) { u4.chk = u4.chk || {}; for (const [k, v] of Object.entries(_chartBasicShow())) u4.chk['chk_' + k] = v; put('uiStateV1', u4); }
+      }
+      localStorage.setItem('defaultsRevV1', '4');
     } catch (_) {}
   })();
 
@@ -18290,7 +18302,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // Saved settings over the defaults, one level deep: a whole-object merge let a saved `show` from before an overlay
   // existed drop that overlay's default (undefined read as off where the default is on, and as on where a check is
   // `!== false`). A saved interval or poll the chart no longer offers falls back to the default.
-  const _CHART_DEF = () => ({ interval: 1, pollSec: 5, show: { vwapBand: false, gamLadder: false, haMarks: false, pdFvg: false, pdLiq: false, orbFib: true, cpr: true, walls: true, maxpain: true, cone: true, m920: true, pivots: false, pivotType: 'camarilla', gflip: true, bb: true, ema5: false, ema10: true, ema15: false, ema20: false, ema50: true, ema100: true, ema200: true, vwap: true, emaX: true, ttr: true, sqz: true, wt: true }, emaX: { fast: 5, slow: 13 } });
+  // The default overlays are the "Basic" set (_CHART_BASIC_KEEP on, the rest off), so Reset Defaults lands on Basic.
+  const _CHART_DEF = () => ({ interval: 1, pollSec: 5, show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }), emaX: { fast: 5, slow: 13 } });
   function _chartCfgLoad() {
     const def = _CHART_DEF();
     let c = null;
@@ -35344,12 +35357,12 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       el.addEventListener('change', () => { _chart.show[k] = el.checked; _chartCfgSave(); renderPriceChart(); _basicSync(); });
     }
     // "Basic": ticked = ONLY VWAP, Squeeze, WaveTrend, Zones, Prep card and
-    // Turn times are on; every other overlay is off. It is derived from the
+    // Turn times (plus Trend ribbon, EMA100, EMA200, Fib) are on; every other overlay is off. It is the
+    // default (_CHART_DEF, and Reset Defaults). It is derived from the
     // overlay states (no saved state of its own). Unticking restores what was
     // on before ticking, or everything when there is nothing to restore.
     {
-      const KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];
-      const ALL = ['cpr', 'walls', 'maxpain', 'cone', 'm920', 'pivots', 'gflip', 'orbFib', 'bb', 'ema5', 'ema10', 'ema15', 'ema20', 'ema50', 'ema100', 'ema200', 'vwap', 'vwapBand', 'pdhl', 'vprof', 'haMarks', 'deskBox', 'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones', 'pdOte', 'pdFvg', 'pdOb', 'pdLiq', 'pdFilter', 'pdPrep', 'gamLadder'];
+      const KEEP = _CHART_BASIC_KEEP, ALL = _CHART_BASIC_ALL;   // also the shipped default (_CHART_DEF)
       let prev = null;
       window._basicSync = () => {
         const b = document.getElementById('chkBasic');
@@ -44311,7 +44324,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'vol-surface':       '<strong>Volatility Surface</strong>Each line is one expiry\'s implied volatility across strikes, so you see skew and term structure together instead of one number. <b>Skew</b> is the shape across strikes: downside IV above upside is the normal put-fear shape (protection is bid); an inverted skew, with calls bid, shows up in melt-ups and squeezes; unusually flat means neither tail is being paid for. <b>Term structure</b> is the gap between expiries — backwardation (near IV above far) signals near-term event premium and favours calendars and diagonals, while contango is the normal shape and makes near-dated premium comparatively cheap. Requires more than one expiry loaded to show the term dimension.',
     'astro-lab':         '<strong>Historical Astro Lab</strong>Load a daily NIFTY OHLC CSV (NSE publishes decades of it free) and every calendar claim on this dashboard gets scored on thousands of sessions instead of the handful your replay archive holds: full-moon versus new-moon returns, Bhadra-session ranges, Trayodashi trend rates, forward returns after Jupiter and Saturn ingresses, and Mars-retrograde volatility. Method is printed with the results: close-to-close returns, trend day defined as |close-open| at least 60%% of range, ephemeris evaluated at each session noon, sidereal ingresses on Lahiri. The honest lens is printed too: five tests invite roughly one fluke edge by chance alone, so a single lit-up row means little while a flat result across a decade means a lot. This panel exists because it is the one thing paid astrology platforms never ship - at real sample sizes the claims usually flatten, and that is precisely the information worth having before you let any of it near a position.',
     'diag-tab':          '<strong>Diagnostics</strong>Shows only the source named in DATA_SOURCE (nse, fyers or zerodha): its login and token, the live stream (last ticks, subscriptions, reconnects, watchdog actions), API calls made today against that broker\'s limits, the caches that keep those calls down, and the recent stream events. Everything is read from the server\'s memory, so opening this tab costs no broker call. The data audit below runs the same checks as FEED CHECK for the index selected at the top. Green = fine, amber = worth a look, red = something is broken.',
-    'reset-defaults':    '<strong>Reset Defaults</strong>Restores every alert and chart setting on THIS browser to the current recommended values, switches back to the bright theme, then reloads. It exists because settings are saved per browser in localStorage, which is normally what you want - a code update should not overwrite values you tuned - but it also means shipped default changes never reach a browser that has already run the dashboard, so you keep seeing old values after an update. <b>Your data is deliberately not touched:</b> trade journal, stock watchlist, suggestion scorecard, paper trades, the astro-lab history, the fresh-flow log, your Scalper notes and entry log all survive. So do your Scalper stop and target distances and the desk limits, because those decide what happens to real orders. Only the settings keys are cleared, including the Scalper chart and order-ticket preferences (lots return to 1) and the Home strike grid. Any other dashboard tab open in this browser reloads too. Other computers are unaffected, so you can reset one machine and leave a second on its own tuning. The confirmation dialog lists exactly what will be reset and what will be kept before anything happens. Defaults it restores include: EMA crossover lines ON with fast 5 / slow 13; PVSRA candle colouring OFF; Pivots OFF on the chart and in the alert chart sources; context-pane clock watermark at 30; PD zones, FVG, liquidity and the prep card ON with the previous-day range, OTE / order blocks / signal filter OFF. Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed (▸ Strikes opens it). The daily prep log (bias history and checklists) is kept.',
+    'reset-defaults':    '<strong>Reset Defaults</strong>Restores every alert and chart setting on THIS browser to the current recommended values, switches back to the bright theme, then reloads. It exists because settings are saved per browser in localStorage, which is normally what you want - a code update should not overwrite values you tuned - but it also means shipped default changes never reach a browser that has already run the dashboard, so you keep seeing old values after an update. <b>Your data is deliberately not touched:</b> trade journal, stock watchlist, suggestion scorecard, paper trades, the astro-lab history, the fresh-flow log, your Scalper notes and entry log all survive. So do your Scalper stop and target distances and the desk limits, because those decide what happens to real orders. Only the settings keys are cleared, including the Scalper chart and order-ticket preferences (lots return to 1) and the Home strike grid. Any other dashboard tab open in this browser reloads too. Other computers are unaffected, so you can reset one machine and leave a second on its own tuning. The confirmation dialog lists exactly what will be reset and what will be kept before anything happens. Defaults it restores include: the Home chart on <b>Basic</b> (only VWAP, Squeeze, WaveTrend, Zones, Prep card, Turn times, Trend ribbon, EMA100, EMA200 and Fib on; every other overlay off; EMA crossover periods fast 5 / slow 13 when you turn it on), with the previous-day range; PVSRA candle colouring OFF; Pivots OFF in the alert chart sources; context-pane clock watermark at 30. Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed (▸ Strikes opens it). The daily prep log (bias history and checklists) is kept.',
     'enable-all':        '<strong>Enable ALL alert types</strong>One switch that turns on every alert TYPE - chart level sources, fresh-flow categories, and the rest - regardless of the individual boxes. It is ON by default, which is the right starting point: hear everything, then narrow down once you know what is noise for you. <b>Your individual selections are never overwritten</b>, only bypassed, so unticking this restores exactly the setup you had, and the affected controls dim while it is on to show they are being ignored rather than silently disagreeing with what you hear. <b>The per-index filter is deliberately NOT affected by this.</b> "Which alert types do I want" and "which instrument do I care about" are separate questions: you might want every alert type but only for NIFTY, and letting this switch override the index selection would make that impossible. Mute is different again - it silences this browser entirely and overrides everything.',
     'index-alerts':      '<strong>Per-index alert filter</strong>Which indices this browser will announce. The server polls several indices and streams alerts for all of them, so a BANKNIFTY flow alert can reach you while you are studying NIFTY. Unticking an index is a <b>local mute</b>: the server keeps detecting it, the alert is still logged and still toasts, and other computers are unaffected - only the voice is suppressed here. <b>Only the index I am viewing</b> is the stricter setting: it follows the top tab, so switching instrument automatically silences the rest and you never have to remember to re-tick anything. Use the per-index boxes when you watch two instruments and want both audible; use active-only when you want the dashboard to speak about exactly what is in front of you.',
     'level-voice':       '<strong>Speak level touches</strong>Controls the spoken announcement when price reaches a level - a pivot, a CPR band, an OI wall, a 9:20 line or a sigma edge. <b>Which</b> levels announce is set in the card above; this controls the wording and whether they are spoken at all on this browser. <b>Include the price</b> gives "Resistance 1 touched at 24542" instead of just "Resistance 1 touched" - useful when the alert reaches you away from the screen. <b>Include distance from spot</b> adds "42 points below spot", which matters when several levels sit close together and you need to know which one without looking. The test button speaks a sample phrase using your current settings, so you can hear the wording before a real touch happens, and it reports plainly if voice is off or audio is not unlocked on this machine.',
