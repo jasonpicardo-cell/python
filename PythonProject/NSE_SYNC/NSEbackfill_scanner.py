@@ -6,6 +6,8 @@ import concurrent.futures
 import threading
 
 # Import your working authentication
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # parent dir holds utils.py
 from utils import get_fyers_session, fetch_live_fyers_NSE_symbols
 #------------
 # Use this to fetch 5 yr data

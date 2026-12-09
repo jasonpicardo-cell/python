@@ -6,6 +6,8 @@ import concurrent.futures
 import threading
 
 # Import your unified auth engine
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # parent dir holds utils.py
 from utils import get_zerodha_session, fetch_zerodha_nse_instruments
 
 # ==========================================
