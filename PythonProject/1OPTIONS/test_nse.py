@@ -1713,6 +1713,14 @@ def test_scalping_tab():
             check(f"scalping: element {el} present exactly once", False); break
     else:
         check("scalping: every ticket, chart, depth, blotter and risk element is present exactly once", True)
+    _wc = d[d.index("/* wide chart:"):d.index("/* wide chart:") + 400]
+    check("scalping: the wide-chart toggle (button and \\ hotkey) hides both side panels, the centre takes the full width, and is saved in prefs",
+          d.count('id="scWide"') == 1 and ".sc-term.sc-wide { grid-template-columns: minmax(0, 1fr); }" in _wc
+          and ".sc-term.sc-wide > .sc-left, .sc-term.sc-wide > .sc-right { display: none; }" in _wc
+          and "focus: false, wide: false }" in d and "classList.toggle('sc-wide', !!SC.pref.wide)" in d
+          and "SC.pref.wide = !SC.pref.wide; scPrefSave(); scWideApply(); scRenderChrome(); scQueueDraw();" in d
+          and "$sc('scWide').addEventListener('click', scWideToggle)" in d and "else if (e.code === 'Backslash') scWideToggle();" in d
+          and "scNotesLoad(); scWideApply();" in d)
     check("scalping chart: the indicators menu, legends and zoom buttons are present exactly once",
           all(d.count(f'id="{x}"') == 1 for x in ("scInd", "scIndMenu", "scLegP", "scLegR", "scZoom")))
     i = d.index("FEATURE: Scalping terminal"); j = d.index("// ---------- boot ----------", i)

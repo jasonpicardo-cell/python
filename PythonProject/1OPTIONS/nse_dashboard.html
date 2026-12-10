@@ -2260,6 +2260,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-left, .sc-right { min-width: 0; }
   .sc-left { border-right: 1px solid var(--sc-line); } .sc-right { border-left: 1px solid var(--sc-line); }
   .sc-center { min-width: 0; padding: 8px 10px 6px; }
+  /* wide chart: the left (ticket, strikes) and right (book, flow, tape) panels hide, the centre takes the full width */
+  .sc-term.sc-wide { grid-template-columns: minmax(0, 1fr); }
+  .sc-term.sc-wide > .sc-left, .sc-term.sc-wide > .sc-right { display: none; }
   @media (max-width: 1280px) { .sc-term { grid-template-columns: 318px minmax(0, 1fr); } .sc-right { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--sc-line); display: grid; grid-template-columns: repeat(3, 1fr); } .sc-right .sc-sec { border-bottom: 0; border-right: 1px solid var(--sc-line); } }
   @media (max-width: 860px) { .sc-term { grid-template-columns: minmax(0, 1fr); } .sc-left { border-right: 0; border-bottom: 1px solid var(--sc-line); } .sc-right { grid-template-columns: minmax(0, 1fr); } }
   .sc-sec { padding: 9px 11px 11px; border-bottom: 1px solid var(--sc-line); }
@@ -3504,6 +3507,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
             <span id="scBook" class="sc-chip sc-click" title="Net exposure of the open book: rupees gained per 1-point rise in the index, and time decay per minute. Click for the full risk view."></span>
             <span id="scFeed" class="sc-chip" title="Age of the oldest quote you are looking at"></span>
             <span id="scRate" class="sc-chip" title="Ticks per second on the chart's instrument"></span>
+            <button id="scWide" class="sc-btn sc-ghost" title="Wide chart: hide the left and right panels so the chart, strike grid and blotter take the full width. Hotkeys still trade.  (\)">⇔</button>
             <button id="scFocus" class="sc-btn sc-ghost" title="Hide the dashboard header so the terminal fills the screen  (`)">⛶</button>
             <button id="scHelp" class="sc-btn sc-ghost" title="Hotkeys">⌨</button>
           </div>
@@ -42315,7 +42319,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     st: null, quotes: {}, spot: 0, busy: false, legs: { CE: null, PE: null }, tape: {},
     pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, sqz: true, wt: true, ttr: true, vwap: true, cvd: true, vol: true, riskAuto: false, riskRs: 2000, lots: 1, link: false, confirm: true,
             selCE: 'o0', selPE: 'o0', chart: 'CE', dock: 'pos', side: 'B', struct: 'single', sOff: 2, hedge: true, wing: 3,
-            ladN: 5, ladH50: true, trig: false, tkind: 'px', top: 'le', tlevel: '', tag: '', focus: false },
+            ladN: 5, ladH50: true, trig: false, tkind: 'px', top: 'le', tlevel: '', tag: '', focus: false, wide: false },
     pending: null, pendTimer: 0, sel: null, down: false, fails: 0, lastErr: '', mod: null, journal: null, seq: 0,
     exitsBy: { B: {}, S: {} }, exits: {}, drag: null, hover: null, geom: null, lines: [], lastOrdT: null, bgT: 0, raf: 0,
     sLegs: null, wing: null, margin: null, notes: {}, hist: {}, book: {},
@@ -43362,6 +43366,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const T = SC.geom && SC.geom.T, spot = T && T.kind === 'SPOT';
     scRenderIndMenu(spot);
     const fb = $sc('scFocus'); fb.classList.toggle('on', !!SC.pref.focus);
+    $sc('scWide').classList.toggle('on', !!SC.pref.wide);
   }
 
   // ── right: book, order flow, tape ──
@@ -43985,13 +43990,16 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     document.body.classList.toggle('sc-fx', on);
     for (let n = panel; n && n !== document.body; n = n.parentElement) for (let s = n.previousElementSibling; s; s = s.previousElementSibling) s.classList.toggle('sc-fx-hide', on);
   }
+  // wide chart: hide the side panels (the centre column takes the full width)
+  function scWideApply() { const t = document.querySelector('#tab-scalp .sc-term'); if (t) t.classList.toggle('sc-wide', !!SC.pref.wide); }
+  function scWideToggle() { SC.pref.wide = !SC.pref.wide; scPrefSave(); scWideApply(); scRenderChrome(); scQueueDraw(); }
   function scNotesLoad() { try { SC.notes = JSON.parse(localStorage.getItem('scalpNotesV1') || '{}') || {}; } catch (_) { SC.notes = {}; } }
   function scNotesSave() { try { const ks = Object.keys(SC.notes); if (ks.length > 600) for (const k of ks.slice(0, ks.length - 500)) delete SC.notes[k]; localStorage.setItem('scalpNotesV1', JSON.stringify(SC.notes)); } catch (_) {} }
 
   // ── wiring ──
   (function scInit() {
     const panel = $sc('tab-scalp'); if (!panel) return;
-    scPrefLoad(); scLoadExits(); scBuildFields(); scNotesLoad();
+    scPrefLoad(); scLoadExits(); scBuildFields(); scNotesLoad(); scWideApply();
     $sc('scLots').value = SC.pref.lots || 1; $sc('scRiskAuto').checked = !!SC.pref.riskAuto; $sc('scRiskRs').value = SC.pref.riskRs || 2000;
     $sc('scLinkTurn').checked = !!SC.pref.link; $sc('scConfirm').checked = SC.pref.confirm !== false;
     $sc('scTagList').innerHTML = SC_TAGS.map(t => `<option value="${t}">`).join('');
@@ -44023,6 +44031,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     $sc('scTLevel').addEventListener('input', e => save('tlevel', e.target.value));
     $sc('scTag').addEventListener('input', e => save('tag', e.target.value.slice(0, 24)));
     $sc('scBook').addEventListener('click', () => { save('dock', 'book'); scRenderDock(); });
+    $sc('scWide').addEventListener('click', scWideToggle);
     $sc('scFocus').addEventListener('click', () => { save('focus', !SC.pref.focus); scFocusApply(); scRenderChrome(); scQueueDraw(); });
     $sc('scStrikes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SC.pref.selCE = SC.pref.selPE = b.dataset.k; scPrefSave(); scClearPending(); scRenderAll(); });
     $sc('scLadder').addEventListener('click', e => {
@@ -44063,7 +44072,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       $sc('scLinkTurn').checked = true; save('link', true);
       scMsg(`Spot stop and target will follow the turn light for ${_turn.dir > 0 ? 'bullish' : 'bearish'} orders (buy ${_turn.dir > 0 ? 'calls' : 'puts'} or sell ${_turn.dir > 0 ? 'puts' : 'calls'}).`, false);
     });
-    $sc('scHelp').addEventListener('click', () => scMsg('Hotkeys: 1 call · 2 put · S buy/sell · W single/straddle/strangle · H hedge wing · Q wait for a level · Enter confirm · Esc cancel · X close all · Z close half · E stop to break-even · , . pick position · + − lots · [ ] strike · T timeframe · V next chart · K kill · Shift+F flatten (then Enter) · ` focus mode', false));
+    $sc('scHelp').addEventListener('click', () => scMsg('Hotkeys: 1 call · 2 put · S buy/sell · W single/straddle/strangle · H hedge wing · Q wait for a level · Enter confirm · Esc cancel · X close all · Z close half · E stop to break-even · , . pick position · + − lots · [ ] strike · T timeframe · V next chart · K kill · Shift+F flatten (then Enter) · \\ wide chart · ` focus mode', false));
     // dock
     $sc('scDockTabs').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; save('dock', b.dataset.d); scRenderDock(); });
     const body = $sc('scDockBody');
@@ -44148,6 +44157,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       else if (k === 'w' || k === 'W') { save('struct', scCycle(['single', 'straddle', 'strangle'], SC.pref.struct, 1)); scApplyFieldVis(); scClearPending(); scRenderAll(); }
       else if (k === 'h' || k === 'H') { save('hedge', !SC.pref.hedge); scRenderAll(); }
       else if (k === 'q' || k === 'Q') { save('trig', !SC.pref.trig); if (SC.pref.trig && !SC.pref.tlevel) save('tlevel', trigFill()); scClearPending(); scRenderAll(); }
+      else if (e.code === 'Backslash') scWideToggle();
       else if (k === '`') { save('focus', !SC.pref.focus); scFocusApply(); scRenderChrome(); scQueueDraw(); }
       else if (k === 'x' || k === 'X') { if (SC.sel) scExit(SC.sel, 100); else used = false; }
       else if (k === 'z' || k === 'Z') { if (SC.sel) scExit(SC.sel, 50); else used = false; }
