@@ -14,7 +14,13 @@
     <span title="Remembered URL">📌</span><span>Tab</span><span>Reload</span><span>Seconds</span><span>Next</span>
   </div>
   <main id="list"></main>
-  <footer class="legend">📌 = settings remembered for that URL (also after restart). Click the pin to forget.</footer>
+  <footer>
+    <span class="legend">📌 = remembered for that URL (also after restart). Click the pin to forget.</span>
+    <span class="actions">
+      <button type="button" id="export" title="Save remembered URLs to a file">Export…</button>
+      <button type="button" id="import" title="Load remembered URLs from a file">Import…</button>
+    </span>
+  </footer>
   <script src="popup.js"></script>
 </body>
 </html>

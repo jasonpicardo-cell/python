@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auto Reload Tabs",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Lists every open tab with a reload checkbox and an interval in seconds; checked tabs reload automatically.",
   "icons": {
     "48": "icons/icon-48.png",
@@ -22,6 +22,10 @@
       "run_at": "document_idle"
     }
   ],
+  "options_ui": {
+    "page": "settings.html",
+    "open_in_tab": true
+  },
   "action": {
     "default_title": "Auto Reload Tabs",
     "default_popup": "popup.html",

@@ -193,5 +193,14 @@ async function tick() {
   }));
 }
 
+// File pickers and downloads don't work reliably inside the popup (it closes when it
+// loses focus), so export/import happen on the extension's settings page.
+async function openSettings(section) {
+  await api.tabs.create({ url: api.runtime.getURL(`settings.html#${section}`) });
+  window.close();
+}
+document.getElementById("export").addEventListener("click", () => openSettings("export"));
+document.getElementById("import").addEventListener("click", () => openSettings("import"));
+
 render();
 setInterval(tick, 500);

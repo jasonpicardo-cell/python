@@ -103,6 +103,15 @@ input[type="number"]:invalid { outline: 2px solid var(--warn); }
 .pin.on { filter: none; opacity: 1; cursor: pointer; }
 .pin.on:hover { transform: scale(1.15); }
 .row:has(.pin.on) { box-shadow: inset 3px 0 0 var(--accent); }
-.legend { color: var(--muted); font-size: 11px; padding: 6px 12px 8px; }
+.legend { color: var(--muted); font-size: 11px; }
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 8px;
+}
+.actions { display: flex; gap: 6px; flex: none; }
+.actions button { font: inherit; font-size: 12px; padding: 2px 8px; }
 
 .empty { padding: 16px 12px; color: var(--muted); }

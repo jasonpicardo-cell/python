@@ -64,6 +64,40 @@ async function pushToUrl(key, state) {
   return reachable;
 }
 
+// Accepts an export file ({ urls: {...} }) or a bare { url: { enabled, seconds } } map.
+// Drops entries with an unusable URL or interval, and default entries (nothing to remember).
+function sanitize(data) {
+  const src = data && typeof data.urls === "object" && data.urls ? data.urls : data;
+  const clean = {};
+  let skipped = 0;
+  if (!src || typeof src !== "object" || Array.isArray(src)) return { clean, skipped };
+  for (const [url, s] of Object.entries(src)) {
+    const key = urlKey(url);
+    const seconds = Number(s?.seconds);
+    if (!key || !/^(https?|file):/.test(key) || !s || typeof s !== "object" ||
+        !Number.isFinite(seconds) || seconds < 1) {
+      skipped++;
+      continue;
+    }
+    const state = normalize({ enabled: s.enabled === true, seconds });
+    if (isDefault(state)) skipped++;
+    else clean[key] = state;
+  }
+  return { clean, skipped };
+}
+
+// After a bulk change, update the open tabs whose URL's settings changed.
+async function syncChanged(before, after) {
+  const same = (a, b) => (a?.enabled ?? false) === (b?.enabled ?? false) &&
+    (a?.seconds ?? DEFAULT_SECONDS) === (b?.seconds ?? DEFAULT_SECONDS);
+  const tabs = await api.tabs.query({});
+  await Promise.all(tabs.map((t) => {
+    const key = urlKey(t.url);
+    if (!key || same(before[key], after[key])) return null;
+    return pushToTab(t.id, normalize(after[key]));
+  }));
+}
+
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     if (msg?.type === "getState") {
@@ -87,6 +121,28 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       await saveAll(all);
       const reachable = await pushToUrl(key, state);
       return { ok: true, key, state, remembered: key in all, reachable };
+    }
+    if (msg?.type === "import") {
+      // From the settings page. mode: "merge" (default) or "replace".
+      const { clean, skipped } = sanitize(msg.data);
+      const before = await loadAll();
+      if (!Object.keys(clean).length) {
+        // Nothing usable: never let a bad file wipe settings in replace mode.
+        return { ok: true, added: 0, updated: 0, removed: 0, skipped, total: Object.keys(before).length };
+      }
+      const all = msg.mode === "replace" ? {} : { ...before };
+      let added = 0, updated = 0;
+      for (const [key, s] of Object.entries(clean)) {
+        if (key in before) updated++;
+        else added++;
+        all[key] = s;
+      }
+      await saveAll(all);
+      await syncChanged(before, all);
+      const removed = msg.mode === "replace"
+        ? Object.keys(before).filter((k) => !(k in clean)).length
+        : 0;
+      return { ok: true, added, updated, removed, skipped, total: Object.keys(all).length };
     }
     return null;
   })().then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
