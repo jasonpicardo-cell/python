@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auto Reload Tabs",
-  "version": "1.13",
+  "version": "1.14",
   "description": "Lists every open tab with a reload checkbox and an interval in seconds; checked tabs reload automatically.",
   "icons": {
     "48": "icons/icon-48.png",
@@ -30,6 +30,10 @@
     "open-list": {
       "suggested_key": { "default": "Alt+Shift+R" },
       "description": "Open the auto reload tab list"
+    },
+    "force-quit": {
+      "suggested_key": { "default": "Alt+Shift+Q" },
+      "description": "Force quit (close) this tab"
     }
   },
   "options_ui": {

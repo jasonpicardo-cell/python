@@ -313,6 +313,12 @@ async function toggleOrOpen(tab) {
   else await openList(tab);
 }
 
+// Close a tab from the browser side: needs nothing from the page, so it works on a hung tab.
+async function forceQuit(tab) {
+  if (tab?.id == null) return;
+  try { await api.tabs.remove(tab.id); } catch (e) { console.warn("force quit failed", e); }
+}
+
 const activeTab = async () => (await api.tabs.query({ active: true, currentWindow: true }))[0];
 
 api.action.onClicked.addListener((tab) => toggleOrOpen(tab));
@@ -321,6 +327,7 @@ api.commands?.onCommand.addListener(async (command, tab) => {
   tab = tab ?? await activeTab();
   if (command === "toggle-pause") toggleOrOpen(tab);
   else if (command === "open-list") openList(tab);
+  else if (command === "force-quit") forceQuit(tab);
 });
 
 const menus = api.contextMenus ?? api.menus;
@@ -331,13 +338,18 @@ function createMenus() {
     ignore();
     menus.create({ id: "toggle-pause", title: "Pause / Resume Auto Reload", contexts: ["all"] }, ignore);
     menus.create({ id: "open-list", title: "Auto Reload Tab List…", contexts: ["all"] }, ignore);
+    menus.create({ id: "force-quit", title: "Force Quit This Tab", contexts: ["all"] }, ignore);
     // The icon's own right-click menu, where Safari supports it.
-    try { menus.create({ id: "open-list-action", title: "Tab List…", contexts: ["action"] }, ignore); } catch (_) { /* unsupported */ }
+    try {
+      menus.create({ id: "open-list-action", title: "Tab List…", contexts: ["action"] }, ignore);
+      menus.create({ id: "force-quit-action", title: "Force Quit", contexts: ["action"] }, ignore);
+    } catch (_) { /* unsupported */ }
   });
 }
 menus?.onClicked.addListener(async (info, tab) => {
   tab = tab?.id != null ? tab : await activeTab();
   if (info.menuItemId === "toggle-pause") toggleOrOpen(tab);
+  else if (String(info.menuItemId).startsWith("force-quit")) forceQuit(tab);
   else openList(tab);
 });
 
