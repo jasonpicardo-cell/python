@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auto Reload Tabs",
-  "version": "1.3",
+  "version": "1.13",
   "description": "Lists every open tab with a reload checkbox and an interval in seconds; checked tabs reload automatically.",
   "icons": {
     "48": "icons/icon-48.png",
@@ -10,7 +10,7 @@
     "256": "icons/icon-256.png",
     "512": "icons/icon-512.png"
   },
-  "permissions": ["tabs", "storage", "scripting"],
+  "permissions": ["tabs", "storage", "scripting", "contextMenus"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "scripts": ["background.js"]
@@ -22,13 +22,22 @@
       "run_at": "document_idle"
     }
   ],
+  "commands": {
+    "toggle-pause": {
+      "suggested_key": { "default": "Alt+Shift+P" },
+      "description": "Pause or resume auto reload in this tab"
+    },
+    "open-list": {
+      "suggested_key": { "default": "Alt+Shift+R" },
+      "description": "Open the auto reload tab list"
+    }
+  },
   "options_ui": {
     "page": "settings.html",
     "open_in_tab": true
   },
   "action": {
     "default_title": "Auto Reload Tabs",
-    "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/toolbar-16.png",
       "32": "icons/toolbar-32.png"

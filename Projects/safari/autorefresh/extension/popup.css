@@ -7,6 +7,7 @@
   --active: #e8f0fe;
   --accent: #1a7f37;
   --warn: #b25000;
+  --site: #0a66d8;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -17,12 +18,13 @@
     --active: #1c2a44;
     --accent: #3fb950;
     --warn: #ff9f0a;
+    --site: #4c9bff;
   }
 }
 * { box-sizing: border-box; }
 body {
-  margin: 0;
-  width: 490px;
+  margin: 0 auto;
+  max-width: 640px;
   font: 13px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   color: var(--fg);
 }
@@ -34,10 +36,12 @@ header {
 }
 h1 { margin: 0; font-size: 14px; font-weight: 600; }
 #summary { color: var(--muted); font-size: 12px; }
+.head-right { display: flex; align-items: baseline; gap: 8px; }
+.head-right button { font: inherit; font-size: 12px; padding: 1px 8px; }
 
 #cols, .row {
   display: grid;
-  grid-template-columns: 22px 1fr 52px 64px 64px;
+  grid-template-columns: 22px 22px 1fr 52px 64px 80px;
   align-items: center;
   gap: 6px;
   padding: 4px 12px;
@@ -47,9 +51,9 @@ h1 { margin: 0; font-size: 14px; font-weight: 600; }
   font-size: 11px;
   border-bottom: 1px solid var(--line);
 }
-#cols span:not(:nth-child(2)), .row > :not(.tab) { justify-self: center; }
+#cols span:not(:nth-child(3)), .row > :not(.tab) { justify-self: center; }
 
-main { max-height: 480px; overflow-y: auto; }
+main { overflow-y: auto; }
 .window-label {
   padding: 6px 12px 2px;
   color: var(--muted);
@@ -84,12 +88,23 @@ input[type="number"] {
   text-align: right;
 }
 input[type="number"]:invalid { outline: 2px solid var(--warn); }
-.next { font-variant-numeric: tabular-nums; color: var(--accent); font-size: 12px; }
+.next {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-size: 12px;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.next:not(:disabled) { cursor: pointer; }
+.next:not(:disabled):hover { background: var(--row-hover); text-decoration: underline; }
 .next.warn { color: var(--warn); }
 .row.disabled .tab { opacity: .55; }
 
-/* Remembered-URL mark: solid pin when remembered, faint when not. */
-.pin {
+/* Remembered marks: solid when on, faint when not. */
+.pin, .site {
   width: 22px;
   height: 22px;
   padding: 0;
@@ -100,9 +115,15 @@ input[type="number"]:invalid { outline: 2px solid var(--warn); }
   filter: grayscale(1);
   opacity: .18;
 }
-.pin.on { filter: none; opacity: 1; cursor: pointer; }
-.pin.on:hover { transform: scale(1.15); }
+.pin.on, .site.on { filter: none; opacity: 1; cursor: pointer; }
+.pin.on:hover, .site:not(:disabled):hover { transform: scale(1.15); }
+.site:not(:disabled) { cursor: pointer; }
+.site:not(.on):not(:disabled):hover { opacity: .6; }
+.site:disabled { opacity: .06; }
 .row:has(.pin.on) { box-shadow: inset 3px 0 0 var(--accent); }
+.row:has(.site.on) { box-shadow: inset 3px 0 0 var(--site); }
+/* A site rule overrides the URL setting: show the pin as dormant. */
+.row:has(.site.on) .pin.on { opacity: .45; }
 .legend { color: var(--muted); font-size: 11px; }
 footer {
   display: flex;

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Auto Reload Tabs – Remembered URLs</title>
+  <title>Auto Reload Tabs – Remembered URLs and sites</title>
   <link rel="stylesheet" href="settings.css">
 </head>
 <body>
@@ -10,7 +10,7 @@
 
   <section id="export">
     <h2>Export</h2>
-    <p>Save every remembered URL and its settings as a JSON file, for a backup or to move them to another Mac.</p>
+    <p>Save every remembered URL and site and its settings as a JSON file, for a backup or to move them to another Mac.</p>
     <div class="buttons">
       <button id="download">Download file</button>
       <button id="copy">Copy to clipboard</button>
@@ -21,8 +21,8 @@
     <h2>Import</h2>
     <p>Load a file exported from this extension, or paste its contents below.</p>
     <div class="mode">
-      <label><input type="radio" name="mode" value="merge" checked> Merge: add and update URLs, keep the others</label>
-      <label><input type="radio" name="mode" value="replace"> Replace: forget all current URLs first</label>
+      <label><input type="radio" name="mode" value="merge" checked> Merge: add and update URLs and sites, keep the others</label>
+      <label><input type="radio" name="mode" value="replace"> Replace: forget all current URLs and sites first</label>
     </div>
     <div class="buttons">
       <button id="choose">Choose file…</button>
@@ -37,10 +37,20 @@
   <p id="status" role="status"></p>
 
   <section>
+    <h2>Websites <span id="site-count"></span></h2>
+    <p class="muted">A website rule covers every page on that site, including tabs opened later, and overrides the site's URL settings below.</p>
+    <table id="site-table">
+      <thead><tr><th>Website</th><th>Reload</th><th>Seconds</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="site-empty" class="muted" hidden>No website rules. Click 🌐 on a tab in the toolbar popup to make one.</p>
+  </section>
+
+  <section>
     <h2>Remembered URLs <span id="count"></span></h2>
-    <table>
+    <table id="url-table">
       <thead><tr><th>URL</th><th>Reload</th><th>Seconds</th><th></th></tr></thead>
-      <tbody id="rows"></tbody>
+      <tbody></tbody>
     </table>
     <p id="empty" class="muted" hidden>Nothing remembered yet. Change a tab's checkbox or seconds in the toolbar popup to remember its URL.</p>
   </section>

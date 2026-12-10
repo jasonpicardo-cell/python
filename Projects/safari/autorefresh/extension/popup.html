@@ -8,14 +8,18 @@
 <body>
   <header>
     <h1>Auto Reload Tabs</h1>
-    <span id="summary"></span>
+    <span class="head-right">
+      <span id="summary"></span>
+      <button type="button" id="pause-all" hidden title="Pause every tab that auto reloads">Pause all</button>
+      <button type="button" id="resume-all" hidden title="Resume every paused tab">Resume all</button>
+    </span>
   </header>
   <div id="cols">
-    <span title="Remembered URL">📌</span><span>Tab</span><span>Reload</span><span>Seconds</span><span>Next</span>
+    <span title="Remembered URL">📌</span><span title="Whole website">🌐</span><span>Tab</span><span>Reload</span><span>Seconds</span><span>Next</span>
   </div>
   <main id="list"></main>
   <footer>
-    <span class="legend">📌 = remembered for that URL (also after restart). Click the pin to forget.</span>
+    <span class="legend">📌 = remembered for that URL. 🌐 = one setting for every page on that website, also new tabs. Click either to undo. The countdown also shows in front of each tab's title and, for the current tab, on the toolbar icon. Click a countdown, the toolbar icon or press ⌥⇧P to pause/resume a tab.</span>
     <span class="actions">
       <button type="button" id="export" title="Save remembered URLs to a file">Export…</button>
       <button type="button" id="import" title="Load remembered URLs from a file">Import…</button>

@@ -6,21 +6,47 @@ function status(text, isError = false) {
   $("status").classList.toggle("error", isError);
 }
 
+// This page reads and forgets straight from storage, so it doesn't depend on the background
+// page answering (Safari doesn't always deliver that answer to this page).
 async function loadAll() {
-  return (await api.runtime.sendMessage({ type: "getAll" })) || {};
+  const all = await api.storage.local.get(["urls", "sites"]);
+  return { urls: all?.urls || {}, sites: all?.sites || {} };
 }
 
+// kind: "urls" or "sites". Removes the entry, then asks the background page to update the
+// open tabs it affects; the stored change doesn't wait for that.
+async function forgetEntry(kind, key) {
+  let before;
+  try {
+    before = await loadAll();
+    const remaining = { ...before[kind] };
+    delete remaining[key];
+    await api.storage.local.set({ [kind]: remaining });
+  } catch (e) {
+    status(`Couldn't forget ${key}: ${e?.message || e}`, true);
+    return;
+  }
+  status(`Forgot ${key}.`);
+  api.runtime.sendMessage({ type: "sync", before }).catch(() => {});
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const describe = ({ urls, sites }) => [
+  plural(Object.keys(urls).length, "URL"),
+  ...(Object.keys(sites).length ? [plural(Object.keys(sites).length, "site")] : []),
+].join(" and ");
+
 async function exportText() {
-  const urls = await loadAll();
+  const { urls, sites } = await loadAll();
   const text = JSON.stringify(
-    { app: "auto-reload-tabs", version: 1, exported: new Date().toISOString(), urls },
+    { app: "auto-reload-tabs", version: 2, exported: new Date().toISOString(), urls, sites },
     null, 2
   );
-  return { text, count: Object.keys(urls).length };
+  return { text, what: describe({ urls, sites }) };
 }
 
 $("download").addEventListener("click", async () => {
-  const { text, count } = await exportText();
+  const { text, what } = await exportText();
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const a = Object.assign(document.createElement("a"), {
     href: url,
@@ -30,14 +56,14 @@ $("download").addEventListener("click", async () => {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  status(`Exported ${count} URL${count === 1 ? "" : "s"} to Downloads.`);
+  status(`Exported ${what} to Downloads.`);
 });
 
 $("copy").addEventListener("click", async () => {
-  const { text, count } = await exportText();
+  const { text, what } = await exportText();
   try {
     await navigator.clipboard.writeText(text);
-    status(`Copied ${count} URL${count === 1 ? "" : "s"} to the clipboard.`);
+    status(`Copied ${what} to the clipboard.`);
   } catch (e) {
     $("paste").value = text;
     $("paste").select();
@@ -55,7 +81,7 @@ async function importText(text) {
   }
   const mode = document.querySelector('input[name="mode"]:checked').value;
   if (mode === "replace" &&
-      !confirm("Replace will forget every URL you have remembered now and keep only the imported ones. Continue?")) {
+      !confirm("Replace will forget every URL and site you have remembered now and keep only the imported ones. Continue?")) {
     return;
   }
   const res = await api.runtime.sendMessage({ type: "import", data, mode });
@@ -64,13 +90,14 @@ async function importText(text) {
     return;
   }
   if (res.added + res.updated === 0) {
-    status(`No usable URLs found${res.skipped ? ` (${res.skipped} skipped)` : ""}. Nothing changed.`, true);
+    status(`No usable URLs or sites found${res.skipped ? ` (${res.skipped} skipped)` : ""}. Nothing changed.`, true);
     return;
   }
   const parts = [`${res.added} added`, `${res.updated} updated`];
   if (res.removed) parts.push(`${res.removed} forgotten`);
   if (res.skipped) parts.push(`${res.skipped} skipped`);
-  status(`Imported: ${parts.join(", ")}. ${res.total} URLs remembered now.`);
+  const now = [plural(res.totalUrls, "URL"), ...(res.totalSites ? [plural(res.totalSites, "site")] : [])].join(" and ");
+  status(`Imported: ${parts.join(", ")}. ${now} remembered now.`);
   render();
 }
 
@@ -86,20 +113,18 @@ $("import-paste").addEventListener("click", () => {
   else status("Paste an export into the text box first.", true);
 });
 
-async function render() {
-  const all = await loadAll();
-  const entries = Object.entries(all).sort(([a], [b]) => a.localeCompare(b));
-  const tbody = $("rows");
+function fillTable(table, entries, onForget) {
+  const tbody = table.tBodies[0];
   tbody.textContent = "";
-  for (const [url, s] of entries) {
+  for (const [key, s] of entries) {
     const tr = document.createElement("tr");
     const forget = Object.assign(document.createElement("button"), { textContent: "Forget" });
     forget.addEventListener("click", async () => {
-      await api.runtime.sendMessage({ type: "forget", url });
+      await onForget(key);
       render();
     });
     tr.append(
-      Object.assign(document.createElement("td"), { className: "url", textContent: url }),
+      Object.assign(document.createElement("td"), { className: "url", textContent: key }),
       Object.assign(document.createElement("td"), { className: "on", textContent: s.enabled ? "On" : "Off" }),
       Object.assign(document.createElement("td"), { className: "num", textContent: `${s.seconds}s` }),
       Object.assign(document.createElement("td"), {})
@@ -107,14 +132,25 @@ async function render() {
     tr.lastChild.append(forget);
     tbody.append(tr);
   }
-  $("count").textContent = `(${entries.length})`;
-  $("empty").hidden = entries.length > 0;
-  document.querySelector("table").hidden = entries.length === 0;
+  table.hidden = entries.length === 0;
+}
+
+async function render() {
+  const { urls, sites } = await loadAll();
+  const sorted = (o) => Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
+  const siteEntries = sorted(sites);
+  const urlEntries = sorted(urls);
+  fillTable($("site-table"), siteEntries, (site) => forgetEntry("sites", site));
+  fillTable($("url-table"), urlEntries, (url) => forgetEntry("urls", url));
+  $("site-count").textContent = `(${siteEntries.length})`;
+  $("count").textContent = `(${urlEntries.length})`;
+  $("site-empty").hidden = siteEntries.length > 0;
+  $("empty").hidden = urlEntries.length > 0;
 }
 
 // Keep the list current if settings change in the popup while this page is open.
 api.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.urls) render();
+  if (area === "local" && (changes.urls || changes.sites)) render();
 });
 
 render();
