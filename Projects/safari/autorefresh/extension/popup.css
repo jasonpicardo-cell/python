@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #e5e5ea;
+  --row-hover: #f2f2f7;
+  --active: #e8f0fe;
+  --accent: #1a7f37;
+  --warn: #b25000;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #f5f5f7;
+    --muted: #98989d;
+    --line: #3a3a3c;
+    --row-hover: #2c2c2e;
+    --active: #1c2a44;
+    --accent: #3fb950;
+    --warn: #ff9f0a;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 460px;
+  font: 13px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  color: var(--fg);
+}
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+}
+h1 { margin: 0; font-size: 14px; font-weight: 600; }
+#summary { color: var(--muted); font-size: 12px; }
+
+#cols, .row {
+  display: grid;
+  grid-template-columns: 1fr 52px 64px 44px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+}
+#cols {
+  color: var(--muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--line);
+}
+#cols span:not(:first-child), .row > :not(.tab) { justify-self: center; }
+
+main { max-height: 480px; overflow-y: auto; }
+.window-label {
+  padding: 6px 12px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.row { border-bottom: 1px solid var(--line); }
+.row:hover { background: var(--row-hover); }
+.row.current { background: var(--active); }
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+.tab img, .tab .noicon { width: 16px; height: 16px; flex: none; }
+.tab .text { min-width: 0; }
+.tab .title, .tab .host {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tab .host { color: var(--muted); font-size: 11px; }
+
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; }
+input[type="number"] {
+  width: 58px;
+  padding: 2px 4px;
+  font: inherit;
+  text-align: right;
+}
+input[type="number"]:invalid { outline: 2px solid var(--warn); }
+.next { font-variant-numeric: tabular-nums; color: var(--accent); font-size: 12px; }
+.next.warn { color: var(--warn); }
+.empty { padding: 16px 12px; color: var(--muted); }
