@@ -22,7 +22,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  width: 460px;
+  width: 490px;
   font: 13px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   color: var(--fg);
 }
@@ -37,7 +37,7 @@ h1 { margin: 0; font-size: 14px; font-weight: 600; }
 
 #cols, .row {
   display: grid;
-  grid-template-columns: 1fr 52px 64px 44px;
+  grid-template-columns: 22px 1fr 52px 64px 64px;
   align-items: center;
   gap: 6px;
   padding: 4px 12px;
@@ -47,7 +47,7 @@ h1 { margin: 0; font-size: 14px; font-weight: 600; }
   font-size: 11px;
   border-bottom: 1px solid var(--line);
 }
-#cols span:not(:first-child), .row > :not(.tab) { justify-self: center; }
+#cols span:not(:nth-child(2)), .row > :not(.tab) { justify-self: center; }
 
 main { max-height: 480px; overflow-y: auto; }
 .window-label {
@@ -86,4 +86,23 @@ input[type="number"] {
 input[type="number"]:invalid { outline: 2px solid var(--warn); }
 .next { font-variant-numeric: tabular-nums; color: var(--accent); font-size: 12px; }
 .next.warn { color: var(--warn); }
+.row.disabled .tab { opacity: .55; }
+
+/* Remembered-URL mark: solid pin when remembered, faint when not. */
+.pin {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 22px;
+  filter: grayscale(1);
+  opacity: .18;
+}
+.pin.on { filter: none; opacity: 1; cursor: pointer; }
+.pin.on:hover { transform: scale(1.15); }
+.row:has(.pin.on) { box-shadow: inset 3px 0 0 var(--accent); }
+.legend { color: var(--muted); font-size: 11px; padding: 6px 12px 8px; }
+
 .empty { padding: 16px 12px; color: var(--muted); }

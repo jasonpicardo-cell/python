@@ -3,8 +3,19 @@ const DEFAULT_SECONDS = 5;
 const list = document.getElementById("list");
 const summary = document.getElementById("summary");
 
-// tabId -> { checkbox, seconds, next }
+// tabId -> { key, checkbox, seconds, next, pin, unreachable }
 const rows = new Map();
+
+// Same key as background.js: the URL without its #fragment.
+function urlKey(url) {
+  try {
+    const u = new URL(url);
+    u.hash = "";
+    return u.href;
+  } catch (_) {
+    return null;
+  }
+}
 
 function hostOf(url) {
   try {
@@ -20,46 +31,78 @@ function readSeconds(input) {
   return Number.isFinite(n) && n >= 1 ? n : null;
 }
 
+function setRemembered(r, remembered) {
+  r.remembered = remembered;
+  r.pin.classList.toggle("on", remembered);
+  r.pin.disabled = !remembered;
+  r.pin.title = remembered
+    ? "Remembered for this URL. Click to forget (turns reload off and resets to 5s)."
+    : "Not remembered. Change the checkbox or seconds to remember this URL.";
+}
+
+// Update every row showing the same URL after a save.
+function applyResult(res) {
+  for (const [tabId, r] of rows) {
+    if (r.key !== res.key) continue;
+    r.checkbox.checked = res.state.enabled;
+    if (document.activeElement !== r.seconds) r.seconds.value = String(res.state.seconds);
+    setRemembered(r, res.remembered);
+    r.unreachable = res.state.enabled && res.reachable?.[tabId] === false;
+  }
+  updateSummary();
+  tick();
+}
+
 async function save(tabId) {
   const r = rows.get(tabId);
   const seconds = readSeconds(r.seconds);
   if (seconds == null) return; // invalid; :invalid styling shows it
   const res = await api.runtime.sendMessage({
     type: "setState",
-    tabId,
+    url: r.key,
     state: { enabled: r.checkbox.checked, seconds },
   });
-  r.unreachable = r.checkbox.checked && res && res.reachable === false;
-  updateSummary();
-  tick();
+  if (res?.ok) applyResult(res);
+}
+
+async function forget(tabId) {
+  const r = rows.get(tabId);
+  const res = await api.runtime.sendMessage({ type: "forget", url: r.key });
+  if (res?.ok) {
+    rows.forEach((x) => { if (x.key === res.key) x.seconds.value = String(res.state.seconds); });
+    applyResult(res);
+  }
 }
 
 function updateSummary() {
-  const on = [...rows.values()].filter((r) => r.checkbox.checked).length;
-  summary.textContent = `${rows.size} tabs · ${on} reloading`;
+  const all = [...rows.values()];
+  const on = all.filter((r) => r.checkbox.checked).length;
+  const kept = all.filter((r) => r.remembered).length;
+  summary.textContent = `${rows.size} tabs · ${on} reloading · ${kept} remembered`;
+}
+
+function el(tag, props) {
+  return Object.assign(document.createElement(tag), props);
 }
 
 function buildRow(tab, state, isCurrent) {
-  const row = document.createElement("div");
-  row.className = "row" + (isCurrent ? " current" : "");
+  const key = urlKey(tab.url);
+  const row = el("div", { className: "row" + (isCurrent ? " current" : "") });
 
-  const info = document.createElement("div");
-  info.className = "tab";
-  info.title = `${tab.title || ""}\n${tab.url || ""}`;
+  const pin = el("button", { className: "pin", type: "button", textContent: "📌" });
+
+  const info = el("div", { className: "tab", title: `${tab.title || ""}\n${tab.url || ""}` });
   if (tab.favIconUrl) {
-    const img = document.createElement("img");
-    img.src = tab.favIconUrl;
-    img.alt = "";
-    img.onerror = () => img.replaceWith(Object.assign(document.createElement("span"), { className: "noicon" }));
+    const img = el("img", { src: tab.favIconUrl, alt: "" });
+    img.onerror = () => img.replaceWith(el("span", { className: "noicon" }));
     info.append(img);
   } else {
-    info.append(Object.assign(document.createElement("span"), { className: "noicon" }));
+    info.append(el("span", { className: "noicon" }));
   }
-  const text = document.createElement("div");
-  text.className = "text";
+  const text = el("div", { className: "text" });
   text.append(
-    Object.assign(document.createElement("div"), { className: "title", textContent: tab.title || tab.url || "Untitled" }),
-    Object.assign(document.createElement("div"), { className: "host", textContent: hostOf(tab.url) })
+    el("div", { className: "title", textContent: tab.title || tab.url || "Untitled" }),
+    el("div", { className: "host", textContent: hostOf(tab.url) })
   );
   info.append(text);
   info.addEventListener("click", async () => {
@@ -67,25 +110,24 @@ function buildRow(tab, state, isCurrent) {
     if (tab.windowId != null) await api.windows.update(tab.windowId, { focused: true });
   });
 
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.checked = !!state?.enabled;
-  checkbox.title = "Auto reload this tab";
+  const checkbox = el("input", { type: "checkbox", checked: !!state?.enabled, title: "Auto reload this URL" });
+  const seconds = el("input", {
+    type: "number", min: "1", step: "1", required: true,
+    value: String(state?.seconds ?? DEFAULT_SECONDS), title: "Reload interval in seconds",
+  });
+  const next = el("span", { className: "next" });
 
-  const seconds = document.createElement("input");
-  seconds.type = "number";
-  seconds.min = "1";
-  seconds.step = "1";
-  seconds.required = true;
-  seconds.value = String(state?.seconds ?? DEFAULT_SECONDS);
-  seconds.title = "Reload interval in seconds";
+  if (!key) {
+    checkbox.disabled = seconds.disabled = true;
+    row.classList.add("disabled");
+  }
 
-  const next = document.createElement("span");
-  next.className = "next";
+  row.append(pin, info, checkbox, seconds, next);
+  const r = { key, checkbox, seconds, next, pin, unreachable: false, remembered: false };
+  rows.set(tab.id, r);
+  setRemembered(r, !!state);
 
-  row.append(info, checkbox, seconds, next);
-  rows.set(tab.id, { checkbox, seconds, next, unreachable: false });
-
+  pin.addEventListener("click", () => forget(tab.id));
   checkbox.addEventListener("change", () => save(tab.id));
   seconds.addEventListener("change", () => save(tab.id));
   seconds.addEventListener("keydown", (e) => { if (e.key === "Enter") seconds.blur(); });
@@ -103,7 +145,7 @@ async function render() {
   list.textContent = "";
   rows.clear();
   if (!tabs.length) {
-    list.append(Object.assign(document.createElement("div"), { className: "empty", textContent: "No open tabs." }));
+    list.append(el("div", { className: "empty", textContent: "No open tabs." }));
     return;
   }
 
@@ -114,11 +156,12 @@ async function render() {
   }
   let n = 1;
   for (const [, wTabs] of byWindow) {
-    if (byWindow.size > 1) {
-      list.append(Object.assign(document.createElement("div"), { className: "window-label", textContent: `Window ${n++}` }));
-    }
+    if (byWindow.size > 1) list.append(el("div", { className: "window-label", textContent: `Window ${n++}` }));
     wTabs.sort((a, b) => a.index - b.index);
-    for (const t of wTabs) list.append(buildRow(t, all?.[t.id], t.id === currentTab?.id));
+    for (const t of wTabs) {
+      const key = urlKey(t.url);
+      list.append(buildRow(t, key ? all?.[key] : null, t.id === currentTab?.id));
+    }
   }
   updateSummary();
   tick();

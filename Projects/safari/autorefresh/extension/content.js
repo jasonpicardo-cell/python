@@ -29,5 +29,5 @@
     }
   });
 
-  api.runtime.sendMessage({ type: "getState" }).then(apply).catch(() => {});
+  api.runtime.sendMessage({ type: "getState", url: location.href }).then(apply).catch(() => {});
 })();
