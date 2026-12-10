@@ -29,5 +29,28 @@
     }
   });
 
+  // Safari slows timers in hidden pages (minimized window, background tab, App Nap), so a
+  // reload can be overdue by the time the page is shown again. Catch up immediately then.
+  // A manual reload resets the countdown by itself: every page load starts a fresh timer.
+  function reloadIfOverdue() {
+    if (document.visibilityState === "visible" && current.enabled && nextAt && Date.now() >= nextAt) {
+      clearTimeout(timer);
+      nextAt = null;
+      location.reload();
+      return true;
+    }
+    return false;
+  }
+  // Page shown again (window restored from minimize, tab switched back to, back/forward):
+  // reload if overdue, otherwise restart the countdown at the full interval.
+  function onShown() {
+    if (document.visibilityState !== "visible" || !current.enabled) return;
+    if (!reloadIfOverdue()) apply(current);
+  }
+  document.addEventListener("visibilitychange", onShown);
+  window.addEventListener("pageshow", (e) => { if (e.persisted) onShown(); });
+  // Coming back from another app with the window still visible: only catch up, no reset.
+  window.addEventListener("focus", reloadIfOverdue);
+
   api.runtime.sendMessage({ type: "getState", url: location.href }).then(apply).catch(() => {});
 })();
