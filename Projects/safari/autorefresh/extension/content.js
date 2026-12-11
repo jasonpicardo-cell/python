@@ -322,7 +322,11 @@
       if (delay) await new Promise((r) => setTimeout(r, delay));
       if (gen !== loadGen || gotState) return;
       try {
-        const state = await api.runtime.sendMessage({ type: "getState", url });
+        // Safari can drop the reply (e.g. right after it starts): don't wait forever for it.
+        const state = await Promise.race([
+          api.runtime.sendMessage({ type: "getState", url }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 3000)),
+        ]);
         if (gen !== loadGen) return;
         if (state && typeof state === "object" && "enabled" in state) {
           gotState = true;
