@@ -3545,6 +3545,12 @@ def test_broker_neutral_server():
           os.path.exists(os.path.join(HERE, "zerodha_login.py"))
           and "print(secret" not in open(os.path.join(HERE, "zerodha_login.py"), encoding="utf-8").read()
           and "print(access" not in open(os.path.join(HERE, "zerodha_login.py"), encoding="utf-8").read())
+    # Yahoo backfill: off by default under a broker (pre-open, Zerodha has no
+    # bars yet and the candles route fell through to Yahoo on every poll)
+    check("server: Yahoo backfill defaults off under a broker source",
+          '_envbool_g("NSE_YAHOO_BACKFILL", not _is_broker())' in srv
+          and '_envbool_g("NSE_YAHOO_BACKFILL", True)' not in srv
+          and srv.count("_yahoo_on()") >= 2)
 
 
 def test_zerodha_fixes_and_diagnostics():

@@ -1405,6 +1405,13 @@ _yahoo_cache: dict = {}
 _yahoo_state: dict = {"session": None, "last_call": 0.0, "blocked_until": 0.0}
 
 
+def _yahoo_on() -> bool:
+    """Yahoo backfill is for the NSE-scrape source. Under a broker (Zerodha,
+    Fyers) the broker's history is the source; before 09:15 it has no bars yet,
+    which used to drop the candles route through to Yahoo on every poll."""
+    return _envbool_g("NSE_YAHOO_BACKFILL", not _is_broker())
+
+
 def _yahoo_intraday(symbol: str, interval_min: int = 1) -> list:
     """Fetch today's intraday series from Yahoo Finance as a backfill source.
 
@@ -1708,7 +1715,7 @@ def _reconcile_symbol(symbol: str) -> dict:
         missing = expected - set(series)
 
     # anything NSE could not supply, try Yahoo - and remember it as provisional
-    if missing and _envbool_g("NSE_YAHOO_BACKFILL", True):
+    if missing and _yahoo_on():
         ypts = _yahoo_intraday(symbol, 1)
         for ts, px in ypts:
             m = int(ts // 60)
@@ -8852,7 +8859,7 @@ class Handler(BaseHTTPRequestHandler):
             # points are dropped for any minute we already hold - NSE data
             # always wins where both exist, so this fills gaps rather than
             # overwriting authoritative prices.
-            if symbol in _YAHOO_SYMBOLS and _envbool_g("NSE_YAHOO_BACKFILL", True):
+            if symbol in _YAHOO_SYMBOLS and _yahoo_on():
                 have_mins = {int(t // 60) for t, _ in ticks}
                 need_fill = force or not have_mins
                 if have_mins and not need_fill:
