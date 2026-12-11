@@ -2371,6 +2371,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   body.light-mode .sc-grid { --g-bg: #ffffff; --g-line: #d9dce1; --g-head: #f3f4f6; --g-text: #111827; --g-muted: #4b5563; --g-up: #047857; --g-dn: #b91c1c; --g-upbg: rgba(5,150,105,.13); --g-dnbg: rgba(220,38,38,.11); --g-atm: rgba(217,119,6,.12); --g-atmk: rgba(217,119,6,.26); --g-atmt: #92400e; --g-amber: #b45309; --g-rglo: rgba(100,116,139,.24); --g-rghi: rgba(217,119,6,.34); --g-rgt: rgba(15,23,42,.035); --g-cool: #1d4ed8; box-shadow: 0 2px 10px rgba(15,23,42,.18); }
   .sc-grid table { border-collapse: collapse; font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--g-text); }
   .sc-grid th, .sc-grid td { border: 1px solid var(--g-line); padding: 2px 6px; text-align: right; white-space: nowrap; }
+  .sc-grid th { background: var(--g-head); color: var(--g-muted); font-weight: 600; font-size: .9em; text-align: center; cursor: help; } .sc-grid tr.gh th { color: var(--g-text); font-weight: 700; letter-spacing: .04em; } .sc-grid th.k { vertical-align: middle; color: var(--g-text); }   /* column headers (_bfHead) */
   .sc-grid td.k { text-align: center; font-weight: 700; cursor: pointer; background: var(--g-head); } .sc-grid td.k:hover { color: var(--accent); }
   .sc-grid tr.atm td { background: var(--g-atm); } .sc-grid tr.atm td.k { background: var(--g-atmk); color: var(--g-atmt); }
   .sc-grid tr.sel td.k { box-shadow: inset 3px 0 0 var(--accent); }
@@ -28951,6 +28952,17 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // ONE renderer for both strike grids (Home overlay: homeGridRender; Scalper: scRenderGridBody), so the backtested reads
   // cannot drift apart. o: { d, rows (low to high), atm, expiry, book {sym: [bid, offer, age]}, bookAt, feed, spot,
   // ctl (caption prefix HTML), sel (selected strike), click (strike cells carry data-k) }.
+  // Column headers, in the order _bfGrid's cell() emits: CE bid · offer · ratio · range · OI · δ θ/h · spread | strike | PE spread · δ θ/h · OI · range · bid · offer · ratio.
+  const _BFCOLS = { bid: ['Bid', 'total bid quantity in the book (live ticks; dimmed = snapshot or stale)'], off: ['Offer', 'total offer quantity in the book'],
+    rat: ['Ratio', 'bid ÷ offer: × B more bids, × S more offers. Book level only, not a call; the ①②③ boxes rank books off their own norm'],
+    rg: ['Range', 'day low–high and where the LTP sits in it'], oi: ['OI', '15-min OI change × taker side: BUY / WRITE / COVER / DUMP. Context, not a call'],
+    gk: ['δ θ/h', 'delta and time decay per trading hour (Black-Scholes on the chain IV)'], sp: ['Spread', 'bid-ask spread (amber = wide)'] };
+  const _bfHead = () => {
+    const th = (side, ks) => ks.map(k => `<th title="${side} ${_BFCOLS[k][1]}">${_BFCOLS[k][0]}</th>`).join('');
+    const ce = ['bid', 'off', 'rat', 'rg', 'oi', 'gk', 'sp'], pe = ['sp', 'gk', 'oi', 'rg', 'bid', 'off', 'rat'];
+    return `<thead><tr class="gh"><th colspan="${ce.length}" class="ce">CALLS</th><th rowspan="2" class="k" title="strike · wall mark · 15-min IV change">Strike</th><th colspan="${pe.length}" class="pe">PUTS</th></tr>` +
+      `<tr>${th('CE', ce)}${th('PE', pe)}</tr></thead>`;
+  };
   function _bfGrid(o) {
     const d = o.d, rows = o.rows, book = o.book || {}, now = Date.now() / 1000, spot = o.spot || (d && (d.underlying_value || d.atm)) || 0, SCR = {};
     const live = (r, p) => { const lv = book[r[p + '_symbol']]; return lv ? [lv[0], lv[1]] : [r[p + '_tbq'], r[p + '_tsq']]; };
@@ -28971,9 +28983,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (FD.ok) { if (now - _BFM.at > _BFH.gap) _BFM.held = {}; _BFM.at = now; }   // ranks carry over a Home / Scalper switch, not a longer absence
     const MX = !FD.ok ? { ce: {}, pe: {} } : _bfMax(rows, live, fresh, now, `${state.symbol || 'NIFTY'}|${o.expiry || ''}`, spot);   // top 3 books per side off their own norm: red / yellow / green box from the strike out to that side's edge
     const tbl = rows.map(r => `<tr class="${r.strike === o.atm ? 'atm' : ''}${MX.ce[r.strike] ? ` mxc mc${MX.ce[r.strike].rank} fc${MX.ce[r.strike].z > 0 ? 'b' : 's'}` : ''}${MX.pe[r.strike] ? ` mxp mp${MX.pe[r.strike].rank} fp${MX.pe[r.strike].z > 0 ? 'b' : 's'}` : ''}${o.sel != null && o.sel !== '' && String(r.strike) === String(o.sel) ? ' sel' : ''}">${cell(r, false)}<td class="k"${o.click ? ` data-k="${r.strike}" title="Show ${fmtInt(r.strike)} on the chart"` : ''}>${_bfMr(MX, r, 'ce')}${fmtInt(r.strike)}${_bfWall(d, r.strike, W)}${_bfIv(r)}${_bfMr(MX, r, 'pe')}</td>${cell(r, true)}</tr>`).join('');
-    return `<div class="cap">${o.ctl || ''}${escapeHtml(state.symbol || 'NIFTY')} ${escapeHtml(String(o.expiry || ''))} · CE bid · offer · ratio · day range · OI · δ θ/h · spread | strike ΔIV | PE spread · δ θ/h · OI · day range · bid · offer · ratio · ATM ${fmtInt(o.atm)}${_bfStr(d)}${_bfVol(d)}${FD.html}${any && FD.ok ? _bfAgg(Object.values(SCR), W) : ''}${_bfWallRead(W)}${_bfDesk(d, spot, now, W)}</div>` +
+    return `<div class="cap">${o.ctl || ''}${escapeHtml(state.symbol || 'NIFTY')} ${escapeHtml(String(o.expiry || ''))} · ATM ${fmtInt(o.atm)}${_bfStr(d)}${_bfVol(d)}${FD.html}${any && FD.ok ? _bfAgg(Object.values(SCR), W) : ''}${_bfWallRead(W)}${_bfDesk(d, spot, now, W)}</div>` +
       (any ? '' : '<div class="cap warn">No order-book totals yet: Zerodha sends them while the market is open (09:15–${_sessHm(SESS.end)}), so they fill in when it opens.</div>') +
-      `<table>${tbl}</table>`;
+      `<table>${_bfHead()}<tbody>${tbl}</tbody></table>`;
   }
   let _hgLast = '', _hgBook = {}, _hgBookAt = 0, _hgFeed = null, _hgBusy = false, _hgNames = [];
   // Live totals: the local server's tick store (/api/trade/state?b=), memory only, no broker call.
