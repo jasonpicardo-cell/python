@@ -337,11 +337,11 @@ function createMenus() {
   menus.removeAll(() => {
     ignore();
     menus.create({ id: "toggle-pause", title: "Pause / Resume Auto Reload", contexts: ["all"] }, ignore);
-    menus.create({ id: "open-list", title: "Auto Reload Tab List…", contexts: ["all"] }, ignore);
+    menus.create({ id: "open-list", title: "Auto Reload Tab List", contexts: ["all"] }, ignore);
     menus.create({ id: "force-quit", title: "Force Quit This Tab", contexts: ["all"] }, ignore);
     // The icon's own right-click menu, where Safari supports it.
     try {
-      menus.create({ id: "open-list-action", title: "Tab List…", contexts: ["action"] }, ignore);
+      menus.create({ id: "open-list-action", title: "Tab List", contexts: ["action"] }, ignore);
       menus.create({ id: "force-quit-action", title: "Force Quit", contexts: ["action"] }, ignore);
     } catch (_) { /* unsupported */ }
   });
