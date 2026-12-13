@@ -4884,6 +4884,20 @@ def log_alert_outcome(payload):
         print(f"[!] alert-journal write failed: {e}")
         return False
 
+def _alert_clean(e):
+    """An outcome as it should have been scored: None for an impossible one (a move over 3% of spot in 20 minutes:
+    the page had switched index before the outcome was read, fixed 2026-12-13), and favorable = None (flat) for a
+    move under 0.04% of spot, the same dead band the page now applies."""
+    o, sp = e.get("outcome_pts"), e.get("entry_spot") or 0
+    if o is None or not sp:
+        return e
+    if abs(o) > 0.03 * sp:
+        return None
+    if abs(o) < 0.0004 * sp and e.get("favorable") is not None:
+        e = dict(e, favorable=None)
+    return e
+
+
 def compute_alert_journal(symbol):
     if not _os.path.exists(_ALERT_LOG):
         return {"symbol": symbol, "entries": [], "summary": {}}
@@ -4896,14 +4910,102 @@ def compute_alert_journal(symbol):
                     entries.append(e)
             except Exception:
                 pass
+    entries = [_alert_clean(e) for e in entries]
+    entries = [e for e in entries if e is not None]
     resolved = [e for e in entries if e.get("outcome_pts") is not None]
-    favorable = sum(1 for e in resolved if e.get("favorable"))
+    decided = [e for e in resolved if e.get("favorable") is not None]
+    favorable = sum(1 for e in decided if e.get("favorable"))
     summary = {
-        "total": len(entries), "resolved": len(resolved),
-        "favorable_rate": round(favorable / len(resolved) * 100, 1) if resolved else None,
+        "total": len(entries), "resolved": len(resolved), "decided": len(decided), "flat": len(resolved) - len(decided),
+        "favorable_rate": round(favorable / len(decided) * 100, 1) if decided else None,
         "avg_move_pts": round(sum(abs(e["outcome_pts"]) for e in resolved) / len(resolved), 1) if resolved else None,
     }
     return {"symbol": symbol, "entries": entries[-40:], "summary": summary}
+
+
+# ── Signal Scorecard, kept on the server ─────────────────────────────────────
+# The page scores every directional reading 15 minutes later (_scoreResolve) and used to keep the outcomes only in
+# the browser's localStorage, where nothing ever read them. Now each resolved row is appended here, so the record
+# spans sessions and browsers, and a source still under 55% right after 20 sessions is DROPPED: the page stops
+# letting it speak (it keeps being scored, so it can come back).
+_SCORE_LOG = _os.path.join(_REPLAY_DIR, "_signal_scores.jsonl")
+SCORE_DROP_SESSIONS, SCORE_DROP_RATE, SCORE_MIN_DECIDED = 20, 0.55, 20
+_score_lock = threading.Lock()
+_score_keys = None
+
+
+def _score_key(r):
+    return (str(r.get("src")), str(r.get("sym")), int(r.get("dir") or 0), int(r.get("t") or 0) // 60000)
+
+
+def log_signal_scores(body):
+    """Append the page's resolved scorecard rows ({src, dir, t ms, move, hit, sym}); a row already logged (same
+    source, index, direction and minute, e.g. from a second tab) is skipped. -> rows written."""
+    global _score_keys
+    rows = body.get("rows") if isinstance(body, dict) else None
+    if not isinstance(rows, list):
+        return 0
+    out = []
+    with _score_lock:
+        if _score_keys is None:
+            _score_keys = set()
+            if _os.path.exists(_SCORE_LOG):
+                with open(_SCORE_LOG, encoding="utf-8") as f:
+                    for line in f:
+                        try:
+                            _score_keys.add(_score_key(json.loads(line)))
+                        except Exception:  # noqa: BLE001
+                            pass
+        for r in rows[:2000]:
+            if not isinstance(r, dict) or not r.get("src") or r.get("hit") not in (-1, 0, 1) or not r.get("t"):
+                continue
+            k = _score_key(r)
+            if k in _score_keys:
+                continue
+            _score_keys.add(k)
+            t = int(r["t"])
+            out.append({"src": str(r["src"])[:60], "sym": str(r.get("sym") or "")[:20], "dir": int(r.get("dir") or 0),
+                        "t": t, "move": r.get("move"), "hit": int(r["hit"]),
+                        "day": time.strftime("%Y-%m-%d", time.gmtime(t / 1000 + 19800))})
+        if out:
+            _os.makedirs(_REPLAY_DIR, exist_ok=True)
+            with open(_SCORE_LOG, "a", encoding="utf-8") as f:
+                for r in out:
+                    f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    return len(out)
+
+
+def signal_score_stats():
+    """Per source: wins, losses, flats, sessions, hit rate of the decided calls and whether it is dropped."""
+    by = {}
+    if _os.path.exists(_SCORE_LOG):
+        with open(_SCORE_LOG, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except Exception:  # noqa: BLE001
+                    continue
+                b = by.setdefault(r.get("src") or "?", {"n": 0, "win": 0, "loss": 0, "flat": 0, "sum": 0.0, "days": set()})
+                b["n"] += 1
+                b["days"].add(r.get("day"))
+                mv = abs(float(r.get("move") or 0))
+                if r.get("hit") == 1:
+                    b["win"] += 1; b["sum"] += mv
+                elif r.get("hit") == -1:
+                    b["loss"] += 1; b["sum"] -= mv
+                else:
+                    b["flat"] += 1
+    out = []
+    for src, b in by.items():
+        dec = b["win"] + b["loss"]
+        rate = b["win"] / dec if dec else None
+        sessions = len(b["days"])
+        out.append({"src": src, "n": b["n"], "win": b["win"], "loss": b["loss"], "flat": b["flat"], "decided": dec,
+                    "rate": rate, "avg": b["sum"] / b["n"] if b["n"] else 0.0, "sessions": sessions,
+                    "drop": bool(sessions >= SCORE_DROP_SESSIONS and dec >= SCORE_MIN_DECIDED and rate is not None
+                                 and rate < SCORE_DROP_RATE)})
+    out.sort(key=lambda x: -x["decided"])
+    return {"sources": out, "rule": {"sessions": SCORE_DROP_SESSIONS, "rate": SCORE_DROP_RATE, "decided": SCORE_MIN_DECIDED}}
 
 
 # ── Results / earnings calendar (NSE event calendar, cached 1h) ──────────────
@@ -9321,6 +9423,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(compute_alert_journal(symbol))
             return
 
+        if parsed.path == "/api/score-stats":
+            self._send_json(signal_score_stats())
+            return
+
         if parsed.path == "/api/anchored-vwap":
             symbol = (qs.get("symbol", ["NIFTY"])[0]).upper()
             day = qs.get("day", [None])[0]
@@ -10732,6 +10838,13 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/turn-log":
             try:
                 self._send_json({"logged": _turn_log_rows(body)})
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"logged": 0, "error": str(e)})
+            return
+
+        if parsed.path == "/api/score-log":
+            try:
+                self._send_json({"logged": log_signal_scores(body)})
             except Exception as e:  # noqa: BLE001
                 self._send_json({"logged": 0, "error": str(e)})
             return

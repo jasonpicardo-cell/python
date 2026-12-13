@@ -5125,15 +5125,22 @@ def test_auto_enhancements():
             out.append({"t": t0 + i * step, "o": prev, "h": max(prev, p) + 0.5, "l": min(prev, p) - 0.5, "c": p, "v": 0}); prev = p
         return out
     _r.seed(11)
-    trend_up = [25000 + 1.2 * i + _r.gauss(0, 1.0) for i in range(150)]
+    trend_up = [25000 + 1.4 * i + _r.gauss(0, 1.0) for i in range(150)]          # first hour ~+84 pts: an opening drive (>= 75)
     rng = [25000 + 6 * math.sin(i / 4.0) + _r.gauss(0, 1.0) for i in range(150)]
+    # chops across VWAP before 9:45 (the old rule's range day), then drives: a trend day by the opening drive
+    chop_drive = [25000 + 8 * math.sin(i / 2.0) for i in range(30)] + [25000 + 3.5 * i for i in range(1, 121)]
+    # a drive up, then the whole drive given back below the 9:15 open: trend-broken
+    give_back = trend_up[:80] + [trend_up[79] - 4 * i for i in range(1, 70)]
     # 1. VWAP bands and day type: bar-for-bar the same as the dashboard's _vwapBands / _dayType
-    js = "const _chart = { hasVolume: false }; const _hm = t => '';\n" + _js_func(d, "_vwapBands") + "\n" + _js_func(d, "_dayType") + f"""
+    drive_const = re.search(r"const _DRIVE = \{[^}]*\};", d).group(0)
+    js = "const _chart = { hasVolume: false }; const _hm = t => '';\n" + drive_const + "\n" + _js_func(d, "_driveThr") + "\n" + _js_func(d, "_vwapBands") + "\n" + _js_func(d, "_dayType") + "\n" + _js_func(d, "_dayTypeSeries") + f"""
 const out = [];
-for (const cs of {json.dumps([mk(trend_up), mk(rng), mk(trend_up[:20]), mk(trend_up, T0 + 1200)])}) {{
-  const b = _vwapBands(cs), k = [];
-  for (let i = 0; i < cs.length; i++) {{ const t = _dayType(cs.slice(0, i + 1)); k.push([t.kind, t.dir || 0]); }}
-  out.push({{ vw: b.vw, sd: b.sd, k }});
+for (const cs of {json.dumps([mk(trend_up), mk(rng), mk(trend_up[:20]), mk(trend_up, T0 + 1200), mk(chop_drive), mk(give_back)])}) {{
+  const b = _vwapBands(cs), k = [], ks = _dayTypeSeries(cs, null).map(x => [x.kind, x.dir || 0]);
+  for (let i = 0; i < cs.length; i++) {{ const t = _dayType(cs.slice(0, i + 1), null); k.push([t.kind, t.dir || 0]); }}
+  const kv = [];                                                     // with VIX 20: threshold 0.6 x VIX first-hour sigma
+  for (let i = 0; i < cs.length; i++) {{ const t = _dayType(cs.slice(0, i + 1), 20); kv.push([t.kind, t.dir || 0]); }}
+  out.push({{ vw: b.vw, sd: b.sd, k, ks, kv, thr20: _driveThr(25000, 20), thr0: _driveThr(25000, null) }});
 }}
 console.log(JSON.stringify(out));"""
     res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
@@ -5148,11 +5155,29 @@ console.log(JSON.stringify(out));"""
         ok_vw = ok_vw and all(abs(a - b) < 1e-6 for a, b in zip(vw, ref[j]["vw"])) and all(abs(a - b) < 1e-6 for a, b in zip(sd, ref[j]["sd"]))
         ok_dt = ok_dt and [list(x) for x in A.day_type_series(cs)] == ref[j]["k"]
     ok_dt = ok_dt and ref and [list(x) for x in A.day_type_series(mk(trend_up, T0 + 1200))] == ref[3]["k"]
+    for j, prices in enumerate([trend_up, rng, trend_up[:20], None, chop_drive, give_back] if ref else []):
+        if prices is None:
+            continue
+        cs = mk(prices)
+        ok_dt = ok_dt and ref[j]["ks"] == ref[j]["k"] and [list(x) for x in A.day_type_series(cs)] == ref[j]["k"] \
+            and [list(x) for x in A.day_type_series(cs, vix=20)] == ref[j]["kv"]
     check("auto+: session VWAP and sigma equal the dashboard's _vwapBands on every bar", ok_vw, res.stderr[:300])
     check("auto+: day type after every bar equals the dashboard's _dayType (forming / range / trend / broken / unknown)", ok_dt, res.stderr[:300])
     kinds = {k for k, _ in A.day_type_series(mk(trend_up))} | {k for k, _ in A.day_type_series(mk(rng))}
     check("auto+: the synthetic days read as one trend day and one range day", A.day_type_series(mk(trend_up))[-1] == ("trend", 1)
           and A.day_type_series(mk(rng))[-1][0] == "range" and "forming" in kinds, str(kinds))
+    # the opening drive (2026-12-13): read at 10:15 from the first hour, not from VWAP crosses before 9:45
+    dts_ = A.day_type_series(mk(trend_up))
+    first = next(i for i, x in enumerate(dts_) if x[0] != "forming")
+    check("auto+ drive: the day type is decided on the 10:15 bar (forming until then)",
+          A.ist_min(mk(trend_up)[first]["t"]) == 10 * 60 + 15 and all(x[0] == "forming" for x in dts_[:first]), str(first))
+    check("auto+ drive: a day that crossed VWAP before 9:45 and then drove +100 pts by 10:15 is a trend day up (the old rule said range)",
+          A.day_type_series(mk(chop_drive))[-1] == ("trend", 1), str(A.day_type_series(mk(chop_drive))[-1]))
+    check("auto+ drive: a trend day that closes back through the 9:15 open is trend-broken",
+          A.day_type_series(mk(give_back))[-1] == ("trend-broken", 1), str(A.day_type_series(mk(give_back))[-1]))
+    check("auto+ drive: threshold is 0.6 x VIX's first-hour sigma, 0.3% of the open without VIX",
+          abs(A.drive_threshold(25000) - 75) < 1e-9 and abs(A.drive_threshold(25000, 20) - 0.6 * 25000 * 0.2 * math.sqrt(0.41 / 252)) < 1e-9
+          and ref is not None and abs(ref[0]["thr20"] - A.drive_threshold(25000, 20)) < 1e-9 and abs(ref[0]["thr0"] - 75) < 1e-9)
     # 2. ORB: break of the 15-minute range, once per side, flat through the middle
     orb = [105 + (5 if i % 2 else -5) * 0.9 for i in range(15)] + [112, 113, 104, 103, 98, 97, 112, 113, 104, 101, 99]
     ob = mk(orb); sg = A.orb_series(ob, 15, 1)
@@ -5173,7 +5198,7 @@ console.log(JSON.stringify(out));"""
           ts_[i_trap] == -1 and ts_[i_trap - 1] == 0, str(ts_[len(yday):]))
     check("auto+ trap: flat at VWAP (target), and once per side per day", 0 in ts_[i_trap + 1:] and ts_[-1] == 0 and ts_[-2] == 0, str(ts_[len(yday):]))
     check("auto+ trap: nothing without yesterday's bars", set(A.trap_series(today)) == {0})
-    # 4. VWAP sigma playbook: trend day -> pullback long only; range day -> fades only
+    # 4. VWAP sigma playbook: trend day -> pullback long only; range day -> nothing (the fades are kept for drive_eval.py)
     tp = list(trend_up)
     while True:                                                         # pull back to the +1 sigma band ...
         cs_ = mk(tp); vw_, sd_ = A.vwap_bands(cs_)
@@ -5185,8 +5210,10 @@ console.log(JSON.stringify(out));"""
     vs, vst = A.vwap_series(vb)
     check("auto+ VWAP: a trend-up day trades pullbacks long (style trend) and never shorts", 1 in vs and -1 not in vs and "fade" not in vst, str(vs[30:]))
     spike = [25000 + 6 * math.sin(i / 4.0) for i in range(60)] + [25012, 25020, 25026, 25018, 25008, 25003, 24999, 24996]
-    vs2, vst2 = A.vwap_series(mk(spike))
-    check("auto+ VWAP: a range day fades a close back inside +2 sigma (short, style fade) and goes flat at VWAP",
+    check("auto+ VWAP: no trade on a range day (its fades lost before costs since 2018)", set(A.vwap_series(mk(spike))[0]) == {0}
+          and set(A.signal_series({"strategy": "VWAP"}, mk(spike))[0]) == {0})
+    vs2, vst2 = A.vwap_series(mk(spike), fades=True)
+    check("auto+ VWAP: with fades=True (backtest only) a range day fades a close back inside +2 sigma (short, style fade) and goes flat at VWAP",
           -1 in vs2 and "fade" in vst2 and "trend" not in vst2 and vs2[-1] == 0, str(vs2[55:]))
     # 5. options maths: delta strike, dealer-gamma sign, grid book rows
     def chain(spot=25000, ce_oi=1000, pe_oi=1000, big=None):
@@ -5480,30 +5507,30 @@ def test_auto_pro():
     check("pro lock: giving back half of the peak closes it and ends the day; START is refused",
           not e.pos and a.locked and "profit lock" in e.trades[-1]["why"] and not a.configure(dict(base, action="start"))["ok"], f"{e.trades[-1:]} {a.locked}")
     # 7. PREMIUM
-    rng = [25000 + 6 * math.sin(i / 4.0) for i in range(80)]
+    rng = [25000 + 6 * math.sin(i / 4.0) for i in range(110)]
     rb = mk(rng)
     long_g = lambda s: chain(big=(25000, "ce"))                                       # pin 25000, dealers long gamma
-    f, e, a = build(rb, chain_fn=long_g); a.configure(dict(base, strategy="PREMIUM", prem_wing=300)); run(a, e, rb, 25)
-    check("pro premium: nothing before 9:45 (day type still forming)", not e.pos and a.entries == 0, a.msg)
-    run(a, e, rb, 40, 26)
+    f, e, a = build(rb, chain_fn=long_g); a.configure(dict(base, strategy="PREMIUM", prem_wing=300)); run(a, e, rb, 55)
+    check("pro premium: nothing before 10:15 (day type still forming)", not e.pos and a.entries == 0, a.msg)
+    run(a, e, rb, 70, 56)
     legs = sorted((p.meta["strike"], p.meta["typ"], p.side) for p in e.pos.values())
     g = next(iter(e.groups.values()), {})
     check("pro premium: on a range day with dealers long gamma it sells an iron fly at the pin (shorts 25000, wings +-300)",
           legs == [(24700, "PE", 1), (25000, "CE", -1), (25000, "PE", -1), (25300, "CE", 1)] and a.entries == 1, str(legs))
     credit = sum(-p.side * p.avg * p.qty for p in e.pos.values())
     check("pro premium: combined stop and target are 50% of the credit, on the engine's structure", g.get("sl") and abs(g["sl"] - credit * 0.5) < 1 and abs(g["tp"] - credit * 0.5) < 1, str(g))
-    run(a, e, rb, 45, 41)
+    run(a, e, rb, 75, 71)
     check("pro premium: one structure at a time", a.entries == 1 and len(e.pos) == 4)
-    tent = rb[:46] + mk([25200, 25220, 25230], rb[45]["t"] + 60)
+    tent = rb[:76] + mk([25200, 25220, 25230], rb[75]["t"] + 60)
     a.bars_fn = lambda sym, tf: [b for b in tent if b["t"] <= clkv[0]]
-    run(a, e, tent, 47, 46)
+    run(a, e, tent, 77, 76)
     order = [t["side"] for t in e.trades[-4:]]
     check("pro premium: the index leaving the tent (half the wing) closes all legs, shorts first", not e.pos and order[:2] == ["short", "short"] and "tent" in e.trades[-1]["why"], str(order))
-    run(a, e, tent, 48, 48)
+    run(a, e, tent, 78, 78)
     check("pro premium: no new structure inside the 15-minute pause", not e.pos and "pause" in a.msg, a.msg)
-    f, e, a = build(rb, chain_fn=lambda s: chain(big=(25000, "pe"))); a.configure(dict(base, strategy="PREMIUM")); run(a, e, rb, 40)
+    f, e, a = build(rb, chain_fn=lambda s: chain(big=(25000, "pe"))); a.configure(dict(base, strategy="PREMIUM")); run(a, e, rb, 70)
     check("pro premium: dealers short gamma - no selling", not e.pos and "short gamma" in a.msg, a.msg)
-    f, e, a = build(rb, chain_fn=long_g); a.configure(dict(base, strategy="PREMIUM", prem_kind="STRADDLE", prem_center="ATM")); run(a, e, rb, 40)
+    f, e, a = build(rb, chain_fn=long_g); a.configure(dict(base, strategy="PREMIUM", prem_kind="STRADDLE", prem_center="ATM")); run(a, e, rb, 70)
     check("pro premium: straddle = the two ATM shorts only", sorted((p.meta["typ"], p.side) for p in e.pos.values()) == [("CE", -1), ("PE", -1)])
     up = [25000 + 2 * i for i in range(300)]
     ub = mk(up)
@@ -5519,7 +5546,7 @@ def test_auto_pro():
     f, e, a = build(ub, chain_fn=lambda s: chain(big=(25000, "ce"), dte=0.3)); a.configure(dict(base, strategy="PREMIUM", prem_wing=1000)); run(a, e, ub, 260)
     check("pro premium: never centred so far from the index that it would open half-way to its tent exit", not e.pos and "too far" in a.msg, a.msg)
     f, e, a = build(rb, chain_fn=long_g); a.configure(dict(base, strategy="PREMIUM")); f.ref = lambda: 26000.0     # every leg prices the same: no credit
-    run(a, e, rb, 40)
+    run(a, e, rb, 70)
     capped = any("order-rate cap" in x["msg"] for x in a.events)
     check("pro premium: a structure filled for no net credit is closed, retrying through the order-rate cap until flat",
           capped and not e.pos and any("no net credit" in x["msg"] for x in a.events) and sum(1 for t in e.trades if "no net credit" in t["why"]) == 4,
@@ -6576,7 +6603,7 @@ def main():
     for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_aggressor_flow, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6596,6 +6623,235 @@ def main():
     print("\n  All checks pass. Note this rules out known failure modes;\n"
           "  it does not prove the analytics are correct.\n")
     return 0
+
+
+def test_drive_nine_years():
+    """2026-12-13: the opening drive re-tested on Kite's 1-minute bars since 2018 - no edge. The page says so; the day's
+    VIX open comes from the exchange; DRIVE lives in auto_eval.py only."""
+    import datetime as _dt, shutil, tempfile
+    import auto_eval as E, drive_eval as D, nse_archive as R, nse_autotrade as A
+    d = open(DASH, encoding="utf-8").read()
+    fn = lambda n: _js_func(d, n)
+    rd = fn("renderDayTrend")
+    check("drive: the banner calls the drive a description, with the nine-year figure, and advises no fades or option buying",
+          "not a forecast" in rd and "53% of 1,088" in rd and "67" not in rd and "are the play" not in rd and "a range from here" not in d
+          and "fade the two sigma bands" not in d)
+    # VIX: the exchange's open, the same after a reload; the first one seen only when the feed has none
+    js = ("let vix = { india_vix: 15, india_vix_open: 14.2 }; const state = { get lastData() { return vix; } }; const _isHistorical = () => false;\n"
+          "const _istDayKey = () => 'd'; const _dtVixMemo = { day: null, v: null };\n" + fn("_dtVix") + """
+const a = _dtVix(); vix = { india_vix: 18, india_vix_open: 14.2 }; const b = _dtVix();
+vix = { india_vix: 13 }; const c = _dtVix(); vix = { india_vix: 19 }; console.log(JSON.stringify([a, b, c, _dtVix()]));""")
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    check("drive: _dtVix is the day's VIX open from the server, whatever VIX does later; else the first seen", res.stdout.strip() == "[14.2,14.2,13,13]", res.stdout + res.stderr[:200])
+    now = [_dt.datetime(2026, 12, 14, 8, 55, tzinfo=_dt.timezone(_dt.timedelta(hours=5.5))).timestamp()]
+    ch = {"india_vix": 16.0, "india_vix_open": 15.5}
+    t = A.AutoTrader(None, None, None, clock=lambda: now[0], chain_fn=lambda s_: ch)
+    v0 = t._vix(); now[0] += 30 * 60; ch.update(india_vix=17.0, india_vix_open=14.0); v1 = t._vix(); ch.update(india_vix=20.0, india_vix_open=None); v2 = t._vix()
+    check("drive: Auto Trade reads the same VIX open, and keeps nothing it saw before the market opened", (v0, v1, v2) == (15.5, 14.0, 14.0), str((v0, v1, v2)))
+    check("drive: both broker adapters send india_vix_open",
+          all('"india_vix_open":' in open(os.path.join(os.path.dirname(SRV), f), encoding="utf-8").read() for f in ("nse_adapter_zerodha.py", "nse_adapter_fyers.py")))
+    z = open(os.path.join(os.path.dirname(SRV), "nse_adapter_zerodha.py"), encoding="utf-8").read()
+    body = z[z.index("def index_minutes("):z.index("def _bar_rows(")]
+    check("drive: the minute backfill is REST only (never opens a second tick stream)", "_start_socket" not in body and "connect():" not in body and "_hist_span(" in body)
+    # the backfill: a year per file, session bars only, resumes without asking again
+    IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))
+    asked = []
+
+    def fake(sym, a, b):
+        asked.append((sym, a, b)); out = []
+        x, end = _dt.date.fromisoformat(a), _dt.date.fromisoformat(b)
+        while x <= end:
+            if x.weekday() < 5:
+                t0 = int(_dt.datetime(x.year, x.month, x.day, 9, 14, tzinfo=IST).timestamp())
+                out += [{"t": t0 + 60 * i, "o": 100.0 + i, "h": 101.0 + i, "l": 99.0 + i, "c": 100.5 + i} for i in range(376)]
+            x += _dt.timedelta(days=1)
+        return out
+    tmp = tempfile.mkdtemp()
+    try:
+        kw = dict(root=tmp, start=_dt.date(2025, 12, 22), end=_dt.date(2026, 1, 9), syms=("NIFTY",), fetch=fake, log=lambda *a: None)
+        r1 = R.backfill_minutes(**kw); n1 = len(asked); r2 = R.backfill_minutes(**kw)
+        mk = R.read_minutes_kite(tmp, "NIFTY"); day = mk.get(_dt.date(2025, 12, 22), [])
+        check("drive: the Kite backfill writes a file a year, 09:15 on, and a second run re-asks only the current year from its last session",
+              r1 == r2 == {"NIFTY": 15} and n1 == 2 and asked[2:] == [("NIFTY", "2026-01-09", "2026-01-09")] and len(day) == 375
+              and D.mins(day[0][0]) == 555 and sorted(os.listdir(os.path.join(tmp, "archive", "minutes_kite"))) == ["NIFTY_2025.csv.gz", "NIFTY_2026.csv.gz"],
+              f"{r1} {r2} {asked}")
+        check("drive: the backfill is kept out of pro_calibrate's archive", R.read_minutes(tmp, "NIFTY") == {})
+    finally:
+        shutil.rmtree(tmp)
+    # drive_eval: continuation starts AFTER the drive
+    t0 = int(_dt.datetime(2026, 12, 1, 9, 15, tzinfo=IST).timestamp())
+    px = lambda i: 25000 + 2 * min(i, 60) - (0.5 * (i - 60) if i > 60 else 0)      # +120 by 10:15, then gives some back
+    bars = [{"t": t0 + 60 * i, "o": px(i), "h": px(i) + 1, "l": px(i) - 1, "c": px(i), "v": 0} for i in range(375)]
+    x = D.drive(_dt.date(2026, 12, 1), bars, None)
+    check("drive: drive_eval measures from 10:15 on, so a drive that fades scores as a loss even when the close is near the open",
+          x["trend"] and x["dir"] == 1 and x["e"] == px(59) and x["x"] == px(360) and x["bp"] < 0 and D.stopped(x, 0.3) > x["bp"], str({k: x[k] for k in ("e", "x", "bp")}))
+    check("drive: expiry calendar - weekly Thursday, Tuesday from Sep 2025, BANKNIFTY monthly after Nov 2024",
+          D.expiry("NIFTY", _dt.date(2024, 1, 8)) == _dt.date(2024, 1, 11) and D.expiry("NIFTY", _dt.date(2026, 12, 11)) == _dt.date(2026, 12, 15)
+          and D.expiry("BANKNIFTY", _dt.date(2026, 12, 30)) == _dt.date(2027, 1, 26))
+    # DRIVE in the replay: fills at ask / bid plus charges, and not an Auto Trade strategy
+    def snap(i, ce):
+        return (t0 + 60 * i, {"underlying_value": px(i), "lot_size": 65, "strikes": [
+            {"strike": k, "ce_bid": ce - 1, "ce_ask": ce + 1, "pe_bid": 50, "pe_ask": 52} for k in (24800, 24900, 25000, 25100, 25200, 25400)]})
+    sn = [snap(0, 100), snap(61, 100), snap(359, 130)]
+    g = E.drive_trade("NIFTY", sn, bars, [(0, "with", 1)], lots=1)
+    want = (129 - 101) * 65 - E.N.est_charges(101 * 65, 129 * 65, 2)
+    check("drive: the replay buys at the ask at 10:15 and sells at the bid by 15:15, net of charges", g and g["dir"] == 1 and abs(g["net"] - want) < 1e-6, str(g))
+    check("drive: no trade without quotes at 15:15, and none on a day without a drive",
+          E.drive_trade("NIFTY", sn[:2], bars, [(0, "with", 1)]) is None and E.drive_trade("NIFTY", sn, [dict(b, o=25000, c=25000) for b in bars], [(0, "with", 1)]) is None)
+    auto = open(os.path.join(os.path.dirname(SRV), "nse_autotrade.py"), encoding="utf-8").read()
+    check("drive: DRIVE is not selectable in Auto Trade", '"DRIVE"' not in auto and "'DRIVE'" not in d)
+
+
+def test_trend_audit_fixes():
+    """2026-12-13 trend audit: the opening drive as the day type and the Home tab's one direction verdict, the Trend
+    Engine and Market Pulse without their structural bullish lean, the day type as context that mutes nothing, the traffic light
+    off until its model is fitted, the alert journal scored per index with a dead band, the Signal Scorecard kept on
+    the server (dropping sources under 55% after 20 sessions) and the 08:50 auto-start."""
+    import importlib, tempfile, plistlib, shutil, calendar as _cal
+    d = open(DASH, encoding="utf-8").read()
+    fn = lambda name: _js_func(d, name)
+    # 1. the Day trend banner: one verdict, from the opening drive
+    T0 = _cal.timegm((2026, 10, 29, 3, 45, 0))
+    def mk(prices):
+        out, prev = [], prices[0]
+        for i, p in enumerate(prices):
+            out.append({"t": T0 + i * 60, "o": prev, "h": max(prev, p) + 0.5, "l": min(prev, p) - 0.5, "c": p, "v": 0}); prev = p
+        return out
+    up = [25000 + 1.6 * i for i in range(120)]
+    flat = [25000 + 6 * math.sin(i / 4.0) for i in range(120)]
+    drive_const = re.search(r"const _DRIVE = \{[^}]*\};", d).group(0)
+    js = ("const _chart = { hasVolume: false, candles: [], optionMeta: null }; const _hm = t => '10:00'; const state = {};\n"
+          "const escapeHtml = x => String(x); const _isHistorical = () => false; const _ls = {};\n"
+          "const localStorage = { getItem: k => _ls[k] ?? null, setItem: (k, v) => { _ls[k] = String(v); } };\n"
+          "const box = { innerHTML: '' }; const document = { getElementById: id => id === 'dayTrendBanner' ? box : null };\n"
+          "const _DIR_KEY = 'dirDetailsV1';\n" + drive_const + "\n" + fn("_driveThr") + "\n" + fn("_vwapBands") + "\n" + fn("_dayType") + "\n"
+          + fn("_dirDetailsOn") + "\n" + fn("_dayTrendRead") + "\n" + fn("renderDayTrend") + f"""
+const out = {{}};
+_chart.candles = {json.dumps(mk(up))}; box._last = null; renderDayTrend(); out.up = box.innerHTML;
+_chart.candles = {json.dumps(mk(flat))}; box._last = null; renderDayTrend(); out.flat = box.innerHTML;
+_chart.candles = {json.dumps(mk(up[:40]))}; box._last = null; renderDayTrend(); out.forming = box.innerHTML;
+_chart.optionMeta = {{}}; box._last = null; renderDayTrend(); out.opt = box.innerHTML;
+console.log(JSON.stringify(out));""")
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    try:
+        o = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        o = {}
+    check("trend fix: Day trend banner reads TREND UP on a +96-pt first hour, NO TREND on a flat one, forming before 10:15, off on an option chart",
+          "TREND UP ▲" in o.get("up", "") and "NO TREND" in o.get("flat", "") and "forming" in o.get("forming", "")
+          and "option contract" in o.get("opt", "") and 'id="dirDetailsChk"' in o.get("up", ""), res.stderr[:300] or str(o)[:300])
+    check("trend fix: the banner sits above the chart and is rendered on every data poll",
+          '<div id="dayTrendBanner"' in d and d.index('<div id="dayTrendBanner"') < d.index('<div id="chartCtx"')
+          and "try { renderDayTrend(); }" in d)
+    css = d[:d.index("</style>")]
+    panels = ("trendPanel", "sentPanel", "sigEnginePanel", "posnPanel", "regimeMapPanel", "maturityPanel", "grindPanel",
+              "driftPanel", "htfPanel", "capFlowPanel", "aggrPanel", "pcrBandPanel", "mktDirBody")
+    check("trend fix: the other direction panels hide behind 'direction details' (off by default, reset to off)",
+          all(f"body.dir-min #{p}" in css for p in panels) and "classList.toggle('dir-min', !_dirDetailsOn())" in d
+          and "'dirDetailsV1'," in d[d.index("const _SETTINGS_KEYS"):d.index("const _KEEP_KEYS")])
+    check("trend fix: hidden or scorecard-dropped engines do not speak (Trend Engine, slow grind, trend maturity)",
+          "if (!_dirVoiceOk('trend engine')) return;" in fn("_trendCheck") and "_dirVoiceOk('slow grind')" in fn("_grindCheck")
+          and "_dirVoiceOk('trend maturity')" in d and "_scoreMuted(src)" in fn("_dirVoiceOk"))
+    # 2. Trend Engine and Market Pulse: no structural lean
+    tc = fn("_trendCompute")
+    check("trend fix: Trend Engine scores PCR level, gamma regime and the basis level at weight 0 (context only)",
+          "add(O, 'PCR', 0," in tc and "add(O, 'Gamma regime', 0," in tc and "add(O, 'Futures basis', 0," in tc
+          and "fr.basisPct / 0.12" not in tc)
+    check("trend fix: Trend Engine's futures build-up is the 15-minute one, not today vs yesterday's close",
+          "fr.bu15" in tc and "fr.buildupBias" not in tc)
+    check("trend fix: the day type is context in the Trend Engine (weight 0) and mutes no other input (no edge since 2018)",
+          "add(P, 'Day type', 0," in tc and "x.w = 0" not in tc and "muted: trend day" not in tc)
+    check("trend fix: Market Pulse scores PCR, the gamma flip and delta-neutral at weight 0, and weight-0 rows do not vote",
+          "add('OI positioning (PCR)', 0," in d and "add('Gamma regime (GEX flip)', 0," in d and "add('Δ-neutral position', 0," in d
+          and "c.filter(x => x.w > 0 && Math.abs(x.score) > 0.08)" in d)
+    fs = re.search(r"const _futState = \{[^}]*\};", d).group(0)
+    js = "let _now = 1e12; Date.now = () => _now;\n" + fs + "\n" + fn("_ago") + "\n" + fn("_futuresRead") + """
+const a = _futuresRead({ futures_price: 25100, underlying_value: 25000, futures_dte: 16, futures_oi: 100000, futures_oi_chg: 5000, futures_prev_close: 24900 });
+_now += 16 * 60000;
+const b = _futuresRead({ futures_price: 25040, underlying_value: 24950, futures_dte: 16, futures_oi: 101000, futures_oi_chg: 6000, futures_prev_close: 24900 });
+console.log(JSON.stringify({ ex: a.excess, bu0: a.bu15, bu: b.bu15 }));"""
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    try:
+        o = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        o = {}
+    check("trend fix: _futuresRead gives the basis over fair carry (7%) and a 15-minute build-up (price down, OI up = short build-up)",
+          o and abs(o["ex"] - (100 - 25000 * 0.07 * 16 / 365)) < 1e-6 and o["bu0"] is None
+          and o["bu"] and o["bu"]["label"] == "short build-up" and o["bu"]["bias"] == -1, res.stderr[:300] or str(o))
+    # 3. the day type mutes nothing; the traffic light
+    tl = fn("renderTrafficLight")
+    check("trend fix: the traffic light shows TURNS OFF until the turn model is fitted, and still logs (before the check)",
+          "TURNS OFF" in tl and "_turnWeights('bottom').fitted && _turnWeights('top').fitted" in tl
+          and tl.index("_turnLog(d, F, sc)") < tl.index("TURNS OFF"))
+    check("trend fix: the day type does not change a turn call", "AGAINST TREND" not in d and "_dayType(" not in tl)
+    al = fn("alertLevelTouch")
+    check("trend fix: the day type silences no level alert, sounded or spoken",
+          "_dayType(" not in al and "playAlert(polarity)" in al and "in the trend's path" not in d and "counter-trend turn calls" not in d)
+    # 4. alert outcome journal: the index at alert time, a dead band
+    js = ("let posted = []; const els = { serverUrl: { value: 'http://x' } }; const state = { symbol: 'NIFTY', lastData: { symbol: 'NIFTY', underlying_value: 25000 } };\n"
+          "let after = null; const setTimeout = f => { after = f; }; const fetch = (u, o) => { posted.push(JSON.parse(o.body)); return { catch() {} }; };\n"
+          + fn("_logAlertOutcome") + """
+_logAlertOutcome('R1', 25010, 'r'); state.symbol = 'BANKNIFTY'; state.lastData = { symbol: 'BANKNIFTY', underlying_value: 58000 }; after();
+state.symbol = 'NIFTY'; state.lastData = { symbol: 'NIFTY', underlying_value: 25000 };
+_logAlertOutcome('R1', 25010, 'r'); state.lastData.underlying_value = 25005; after();
+_logAlertOutcome('R1', 25010, 'r'); state.lastData = { symbol: 'NIFTY', underlying_value: 24970 }; after();
+console.log(JSON.stringify(posted));""")
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    try:
+        o = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        o = None
+    check("trend fix: alert outcomes skip a switched index, call a 5-pt move flat (null) and a 35-pt rejection favorable",
+          o is not None and len(o) == 2 and o[0]["favorable"] is None and o[1]["favorable"] is True and o[1]["symbol"] == "NIFTY",
+          res.stderr[:300] or str(o))
+    S = importlib.import_module("nse_chain_server")
+    tmp = tempfile.mkdtemp()
+    saved = (S._ALERT_LOG, S._SCORE_LOG, S._score_keys)
+    try:
+        S._ALERT_LOG = os.path.join(tmp, "aj.jsonl")
+        with open(S._ALERT_LOG, "w") as f:
+            for e in ({"symbol": "NIFTY", "polarity": "r", "entry_spot": 25000, "outcome_pts": -30, "favorable": True},
+                      {"symbol": "NIFTY", "polarity": "r", "entry_spot": 25000, "outcome_pts": 4, "favorable": False},
+                      {"symbol": "NIFTY", "polarity": "r", "entry_spot": 25000, "outcome_pts": 33000, "favorable": False}):
+                f.write(json.dumps(e) + "\n")
+        sm = S.compute_alert_journal("NIFTY")["summary"]
+        check("trend fix: the journal drops impossible outcomes and scores only decided ones",
+              sm["total"] == 2 and sm["decided"] == 1 and sm["flat"] == 1 and sm["favorable_rate"] == 100.0, str(sm))
+        # 5. the scorecard on the server
+        S._SCORE_LOG = os.path.join(tmp, "sc.jsonl"); S._score_keys = None
+        day0 = _cal.timegm((2026, 9, 1, 5, 0, 0)) * 1000
+        rows = []
+        for k in range(20):
+            t = day0 + k * 86400000
+            rows += [{"src": "bad", "dir": 1, "t": t + j * 60000, "move": 12, "hit": 1 if j < 2 else -1, "sym": "NIFTY"} for j in range(5)]
+            if k < 19:
+                rows.append({"src": "young", "dir": 1, "t": t, "move": 12, "hit": -1, "sym": "NIFTY"})
+        n1 = S.log_signal_scores({"rows": rows}); n2 = S.log_signal_scores({"rows": rows[:10]})
+        st = {r["src"]: r for r in S.signal_score_stats()["sources"]}
+        check("trend fix: scorecard rows are kept on the server once each; under 55% after 20 sessions is dropped, 19 sessions is not",
+              n1 == len(rows) and n2 == 0 and st["bad"]["sessions"] == 20 and abs(st["bad"]["rate"] - 0.4) < 1e-9 and st["bad"]["drop"]
+              and st["young"]["sessions"] == 19 and not st["young"]["drop"], str(st)[:300])
+    finally:
+        S._ALERT_LOG, S._SCORE_LOG, S._score_keys = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+    sv = open(SRV, encoding="utf-8").read()
+    check("trend fix: /api/score-log and /api/score-stats are routed; the page posts resolved rows and reads the stats",
+          '"/api/score-log"' in sv and '"/api/score-stats"' in sv and "_scorePost(fresh)" in fn("_scoreResolve")
+          and "/api/score-stats" in fn("_scoreSync") and "'signalScoreUploadedV1'," in d)
+    # 6. auto-start before the open
+    cmd = open(os.path.join(HERE, "start_server.command"), encoding="utf-8").read()
+    pl = plistlib.load(open(os.path.join(HERE, "com.1options.server.plist"), "rb"))
+    check("trend fix: start_server.command skips holidays and a running server; the launchd agent opens it 08:50 Mon-Fri",
+          os.access(os.path.join(HERE, "start_server.command"), os.X_OK) and "_NSE_HOLIDAYS_BUILTIN" in cmd and "/api/health" in cmd
+          and "exec python3 nse_chain_server.py" in cmd and pl["Label"] == "com.1options.server"
+          and sorted(x["Weekday"] for x in pl["StartCalendarInterval"]) == [1, 2, 3, 4, 5]
+          and all((x["Hour"], x["Minute"]) == (8, 50) for x in pl["StartCalendarInterval"])
+          and pl["ProgramArguments"][-1].endswith("/start_server.command"))
+    ae = open(os.path.join(HERE, "auto_eval.py"), encoding="utf-8").read()
+    import auto_eval as _AE
+    check("trend fix: auto_eval labels each day with that session's VIX (its open when recorded, else the first seen)",
+          "day_kind(full, day_vix(s_))" in ae and _AE.day_vix([(0, {"india_vix": None}), (1, {"india_vix": 14}), (2, {"india_vix": 15})]) == 14
+          and _AE.day_vix([(0, {"india_vix": 14}), (1, {"india_vix": 15, "india_vix_open": 13})]) == 13 and _AE.day_vix([(0, {})]) is None)
 
 
 if __name__ == "__main__":

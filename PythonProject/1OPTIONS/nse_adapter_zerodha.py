@@ -1867,6 +1867,7 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
         "futures_far_oi": fut.get("futures_far_oi"),
         "futures_dte": _monthly_dte(exp_epochs, futs[0][0] if futs else None),
         "india_vix": round(float((head.get(vkey) or {}).get("ltp") or 0), 2) or None,
+        "india_vix_open": round(float((head.get(vkey) or {}).get("open") or 0), 2) or None,   # the day type's threshold: fixed for the day
         "spot_prev_close": isnap.get("prev_close"),
         "session_ohlc": _session_from_ticks(ikey, isnap),
         "timestamp": time.strftime("%d-%b-%Y %H:%M:%S"),
@@ -2051,6 +2052,24 @@ def _hist_span(tok: int, iv: str, d0: str, d1: str) -> List[Dict[str, Any]]:
         if x["t"] not in seen:
             seen.add(x["t"]); uniq.append(x)
     return uniq
+
+
+def index_minutes(symbol: str, d0: str, d1: str) -> List[Dict[str, Any]]:
+    """1-minute index bars from d0 to d1 (YYYY-MM-DD) for the research archive (nse_archive.py --backfill-minutes), run
+    by hand, never by the server. REST only: it does not call connect(), so no second tick stream opens next to the
+    running server's."""
+    global _kite
+    tok = _KNOWN_INDEX_TOKENS.get({"NIFTY": "NSE:NIFTY 50", "BANKNIFTY": "NSE:NIFTY BANK"}.get(symbol.upper(), ""))
+    if not tok:
+        raise ValueError(f"no index token for {symbol}")
+    if _kite is None:
+        tv = token_validity()
+        if not SDK_AVAILABLE or not tv.get("valid"):
+            raise RuntimeError(f"Kite not available: {tv.get('reason') if SDK_AVAILABLE else SDK_ERROR}")
+        k = KiteConnect(api_key=_cfg("ZERODHA_API_KEY"))
+        k.set_access_token(_access_token())
+        _kite = k
+    return _hist_span(tok, "minute", d0, d1)
 
 
 def _bar_rows(tok: int, iv: str, back_days: int) -> List[Dict[str, Any]]:

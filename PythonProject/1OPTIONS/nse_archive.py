@@ -4,22 +4,26 @@ post-close cleanup prunes.
   archive/index_daily.csv          date,index,open,high,low,close   (Nifty 50, Nifty Bank, India VIX, ...)
   archive/index_daily_missing.txt  weekdays NSE has no file for (holidays), so the backfill never asks twice
   archive/minutes/<SYM>_<YYYY>.csv t,o,h,l,c   1-minute index bars, one block of rows per session
+  archive/minutes_kite/<SYM>_<YYYY>.csv.gz     the same from Kite's history, years back (--backfill-minutes), for the
+                                               backtests only (drive_eval.py): pro_calibrate.py does not read it
 
 Why: bhavcopy/ is a download cache, history/ keeps only today's 60-day broker cache, warm_cache/ 15 days,
 ticks/ a year of spot samples. pro_calibrate.py (clock, VER, HAR, VRP, tails) and the historical-scenario
 risk in nse_span.py read this archive, so its history only grows.
 
 Sources: the NSE index close file (archives.nseindia.com ind_close_all_DDMMYYYY.csv, public, no broker call)
-and the minute bars already on disk. Nothing here calls the broker.
+and the minute bars already on disk. Only --backfill-minutes, run by hand, calls the broker.
 
   python3 nse_archive.py                       # archive what is on disk now
   python3 nse_archive.py --backfill 2019-01-01 # one-time: daily index history from NSE (about 1,900 files, ~15 min)
+  python3 nse_archive.py --backfill-minutes 2018-01-01   # one-time: Kite 1-minute bars (one call per 60 days per index)
 """
 from __future__ import annotations
 
 import argparse
 import csv
 import glob
+import gzip
 import io
 import json
 import os
@@ -305,6 +309,65 @@ def archive_minutes(root=HERE, syms=MIN_SYMS, today=None):
     return res
 
 
+def _kite_path(root, sym, year):
+    return os.path.join(_dir(root), "minutes_kite", f"{sym}_{year}.csv.gz")
+
+
+def read_minutes_kite(root=HERE, sym="NIFTY"):
+    """{date: [(minute_epoch, o, h, l, c)]} from the Kite backfill, in time order."""
+    out = {}
+    for f in sorted(glob.glob(_kite_path(root, sym, "*"))):
+        with gzip.open(f, "rt", encoding="utf-8") as fh:
+            for line in fh:
+                p = line.split(",")
+                if len(p) == 5 and p[0] != "t":
+                    t = int(p[0])
+                    out.setdefault((t + 19800) // 86400, []).append((t,) + tuple(float(x) for x in p[1:]))
+    return {date(1970, 1, 1) + timedelta(days=k): v for k, v in sorted(out.items())}
+
+
+def backfill_minutes(root=HERE, start=None, end=None, syms=MIN_SYMS, fetch=None, log=print):
+    """Download 1-minute index bars from Kite, a year at a time, newest year first. A finished past year on disk is not
+    asked for again unless `start` reaches further back into it; the current year is fetched from its last session on.
+    Each year is written when it is complete, so an interrupted run resumes. Returns {sym: sessions now held}."""
+    if fetch is None:
+        import nse_adapter_zerodha as _z
+        fetch = _z.index_minutes
+    end = end or datetime.now(IST).date() - timedelta(days=1)          # completed sessions only
+    res = {}
+    for sym in syms:
+        have = read_minutes_kite(root, sym)
+        for y in range(end.year, start.year - 1, -1):
+            a, b = max(start, date(y, 1, 1)), min(end, date(y, 12, 31))
+            old = {d: v for d, v in have.items() if d.year == y}
+            if old and min(old) <= a + timedelta(days=10):
+                if max(old) >= b - timedelta(days=5) and y < end.year:
+                    continue
+                a = max(old)
+            if a > b:
+                continue
+            got = {}
+            for x in fetch(sym, a.isoformat(), b.isoformat()):
+                g = _ist(x["t"])
+                if nse_session.in_session(g.hour * 60 + g.minute) and x["c"] > 0:
+                    got.setdefault(g.date(), []).append((int(x["t"]), x["o"], x["h"], x["l"], x["c"]))
+            old.update(got)
+            if not old:
+                log(f"[archive] {sym} {y}: Kite has nothing")
+                continue
+            p = _kite_path(root, sym, y)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with gzip.open(p + ".tmp", "wt", encoding="utf-8") as fh:
+                fh.write("t,o,h,l,c\n")
+                for d in sorted(old):
+                    fh.writelines(",".join(str(round(v, 2)) for v in r) + "\n" for r in old[d])
+            os.replace(p + ".tmp", p)
+            have.update(old)
+            log(f"[archive] {sym} {y}: {len(old)} sessions, {min(old)} to {max(old)}")
+        res[sym] = len(have)
+    return res
+
+
 def run_daily(root=HERE, log=print, fetch=_fetch, backfill=True):
     """The post-close step: archive the caches, then catch up any missing daily closes from NSE (at most 15 files)."""
     out = {"minutes": archive_minutes(root), "bhav_rows": archive_bhav_dir(root)}
@@ -322,8 +385,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=HERE)
     ap.add_argument("--backfill", metavar="YYYY-MM-DD", help="download daily index closes from this date")
+    ap.add_argument("--backfill-minutes", metavar="YYYY-MM-DD", help="download 1-minute index bars from Kite from this date")
     ap.add_argument("--pause", type=float, default=0.35)
     a = ap.parse_args()
+    if a.backfill_minutes:
+        print(f"[archive] Kite minutes: {backfill_minutes(a.root, start=date.fromisoformat(a.backfill_minutes))}")
+        return 0
     print(f"[archive] minutes: {archive_minutes(a.root)}  bhavcopy rows added: {archive_bhav_dir(a.root)}")
     if a.backfill:
         print(f"[archive] backfill: {backfill_daily(a.root, start=date.fromisoformat(a.backfill), pause=a.pause)}")

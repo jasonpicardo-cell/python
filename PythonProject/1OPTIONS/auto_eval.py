@@ -6,6 +6,7 @@ AutoTrader, so what is measured is the code that trades, not a re-implementation
     python3 auto_eval.py --mode SELL             # option selling instead of buying
     python3 auto_eval.py --delta 0.55            # strikes by delta instead of the -300 / +300 offsets
     python3 auto_eval.py --only RIBBON           # only the configs whose name starts with this
+    python3 auto_eval.py --only DRIVE            # the opening drive as one option trade a day (below)
 
 How a day is replayed
   * Candles: 1-minute bars of the index price built from the snapshots (~1 a minute, so a bar is usually one
@@ -15,6 +16,9 @@ How a day is replayed
     every snapshot and 4 and 8 s after it (entry retries); a signal is read up to a minute late.
   * Filters read the snapshot itself: dealer gamma (gex_total), book shift (grid_book totals, the Python twin of
     _bfZ), day type and VWAP from the candles, the other index from its own replay file of that day.
+  * DRIVE is evaluated here only and is NOT an Auto Trade strategy: on a trend day (the 10:15 opening drive) one entry
+    at the 10:15 snapshot, held to 15:15, at recorded bid / ask plus charges. drive_eval.py found no edge in it over
+    nine years, so it stays out of the Scalping tab.
   * A file that stops before 15:15 is closed at its last snapshot ("cut short").
 
 Read the numbers as a smoke test until there are dozens of full days: a handful of sessions, 1-minute snapshots
@@ -72,6 +76,49 @@ CONFIGS = [
     ("PREMIUM straddle", {"strategy": "PREMIUM", "prem_kind": "STRADDLE"}),
     ("PREMIUM fly +RV/IV", {"strategy": "PREMIUM", "prem_kind": "FLY", "gate_vol": True}),
 ]
+
+
+# the opening drive as one trade a day; legs = (strike steps from ATM in the drive's direction, 'with' the drive or the
+# 'other' side, +1 buy / -1 sell). One step = WING, the distance the PREMIUM wing uses.
+DRIVE_CONFIGS = [
+    ("DRIVE buy ATM", [(0, "with", 1)]),
+    ("DRIVE buy ITM", [(-1, "with", 1)]),
+    ("DRIVE debit spread", [(0, "with", 1), (1, "with", -1)]),
+    ("DRIVE credit spread", [(0, "other", -1), (-1, "other", 1)]),
+]
+
+
+def drive_trade(sym, snaps, bars, legs, lots=2, vix=None):
+    """One DRIVE trade on a recorded day -> {net, dir} or None (no trend day, or no quotes at 10:15 / 15:15)."""
+    m = [A.ist_min(t) for t, _d in snaps]
+    i = next((j for j, x in enumerate(m) if A.DRIVE_END <= x <= A.DRIVE_END + 5), None)
+    z = next((j for j in range(len(m) - 1, -1, -1) if 15 * 60 + 5 <= m[j] <= 15 * 60 + 15), None)
+    if i is None or z is None:
+        return None
+    cs = [b for b in bars if b["t"] <= snaps[i][0]]
+    kind, d = A.day_type_series(cs, vix=vix)[-1] if cs else ("unknown", 0)
+    if kind != "trend":
+        return None
+    r0, r1 = ({r["strike"]: r for r in snaps[j][1]["strikes"]} for j in (i, z))
+    ks = [k for k in r0 if not k % 100]
+    if not ks:
+        return None
+    atm = min(ks, key=lambda k: abs(k - snaps[i][1]["underlying_value"]))
+    qty = lots * int(snaps[i][1].get("lot_size") or 1)
+    bought = sold = 0.0
+    for step, side, sign in legs:
+        p = "ce" if (d > 0) == (side == "with") else "pe"
+        k = atm + d * step * WING.get(sym, 300)
+        a, b = r0.get(k), r1.get(k)
+        if not a or not b:
+            return None
+        q0 = a.get(p + ("_ask" if sign > 0 else "_bid")) or 0
+        q1 = b.get(p + ("_bid" if sign > 0 else "_ask")) or b.get(p + "_ltp") or 0   # no bid left: its last price
+        if not q0:
+            return None
+        bought += (q0 if sign > 0 else q1) * qty
+        sold += (q1 if sign > 0 else q0) * qty
+    return {"net": sold - bought - N.est_charges(bought, sold, 2 * len(legs)), "dir": d}
 
 
 def load(path):
@@ -187,9 +234,18 @@ class ReplayFeed:
         return inst, k, atm
 
 
-def day_kind(bars):
+def day_vix(snaps):
+    """The session's VIX open as recorded, else the first VIX of the file (recordings before 14 Dec 2026)."""
+    for f in ("india_vix_open", "india_vix"):
+        v = next((d[f] for _t, d in snaps if d.get(f)), None)
+        if v:
+            return v
+    return None
+
+
+def day_kind(bars, vix=None):
     i0 = A.today_start(bars)
-    k, d = A.day_type_series(bars[i0:])[-1] if bars else ("unknown", 0)
+    k, d = A.day_type_series(bars[i0:], vix=vix)[-1] if bars else ("unknown", 0)
     return k if k != "trend" else ("trend up" if d > 0 else "trend down")
 
 
@@ -267,7 +323,8 @@ def main(argv=None):
         warm = mbars[pk] if pk else []
         full = warm + mbars[k]
         s_, t0, t1 = snaps[k], A.ist_min(snaps[k][0][0]), A.ist_min(snaps[k][-1][0])
-        info.append((k, f"{t0 // 60:02d}:{t0 % 60:02d}-{t1 // 60:02d}:{t1 % 60:02d}", len(s_), day_kind(full), "warm" if pk else "cold"))
+        info.append((k, f"{t0 // 60:02d}:{t0 % 60:02d}-{t1 // 60:02d}:{t1 % 60:02d}", len(s_), day_kind(full, day_vix(s_)),
+                     "warm" if pk else "cold"))
     print("days: " + "; ".join(f"{k} {w} ({n} snaps, {kind}, {wm})" for k, w, n, kind, wm in info))
     kinds = {k: kind for k, _w, _n, kind, _wm in info}
 
@@ -294,6 +351,19 @@ def main(argv=None):
             kk = "trend" if kinds[k].startswith("trend ") else "range" if kinds[k] in ("range", "trend-broken") else "other"
             by_kind[kk] = by_kind.get(kk, 0.0) + sum(t["net"] for t in v)
         rows.append((name, ent, len(allt), win, net, (gw / gl) if gl else None, by_kind, cut_n))
+    for name, legs in DRIVE_CONFIGS:
+        if a.only and not name.upper().startswith(a.only.upper()):
+            continue
+        got = {k: drive_trade(k.split("_", 1)[0], snaps[k], mbars[k], legs, BASE["lots"], day_vix(snaps[k])) for k in days}
+        got = {k: t["net"] for k, t in got.items() if t}
+        if not got:
+            continue
+        gw, gl = sum(x for x in got.values() if x > 0), -sum(x for x in got.values() if x < 0)
+        by_kind = {}
+        for k, x in got.items():                              # by how the day ENDED: a broken drive counts under range
+            kk = "trend" if kinds[k].startswith("trend ") else "range"
+            by_kind[kk] = by_kind.get(kk, 0.0) + x
+        rows.append((name, len(got), len(got), sum(x > 0 for x in got.values()), gw - gl, gw / gl if gl else None, by_kind, 0))
     print(f"\n{'config':24s}{'entries':>8s}{'win%':>6s}{'net Rs':>11s}{'PF':>6s}{'trend days':>12s}{'range days':>12s}{'other':>10s}")
     for name, ent, n, win, net, pf, bk, cut in rows:
         print(f"{name:24s}{ent:8d}{(f'{100 * win / n:.0f}' if n else '-'):>6s}{net:11,.0f}{(f'{pf:.2f}' if pf else '-'):>6s}"

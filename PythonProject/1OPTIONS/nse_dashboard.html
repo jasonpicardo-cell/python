@@ -7,6 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
+  /* One direction verdict on Home: the Day trend banner. The other direction
+     panels are detail, hidden unless "direction details" is ticked. */
+  body.dir-min #trendPanel, body.dir-min #sentPanel, body.dir-min #sigEnginePanel, body.dir-min #posnPanel,
+  body.dir-min #regimeMapPanel, body.dir-min #maturityPanel, body.dir-min #grindPanel, body.dir-min #driftPanel,
+  body.dir-min #htfPanel, body.dir-min #capFlowPanel, body.dir-min #aggrPanel, body.dir-min #pcrBandPanel,
+  body.dir-min #mktDirBody { display: none !important; }
   :root {
     /* Dark theme is true black: page and every widget background #000, with
        structure carried by the borders. panel-3 stays a hair above black for
@@ -2744,7 +2750,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                 <label title="Gamma-weighted support and resistance lines (γ-SUP / γ-RES), traced across the session."><input type="checkbox" id="chk_gamLadder"> γ SUP/RES</label>
                 <label title="Gamma flip: the level where dealer hedging changes sign. Above it hedging DAMPS moves so ranges hold and fades work; below it hedging AMPLIFIES them so trends extend and fading is dangerous. Not a support or resistance - a regime boundary, and it moves during the session as open interest shifts."><input type="checkbox" id="chk_gflip"> γ flip</label>
                 <label title="Bollinger bands, 20-period with 2 standard deviations. Upper and lower only — the middle band is a 20 SMA, already covered by the moving averages."><input type="checkbox" id="chk_bb"> BB</label>
-                <label title="VWAP ±1σ / ±2σ / ±3σ bands, with the range-or-trend day read at 9:45. Range day: fade ±2σ back to VWAP. Trend day: never fade ±2σ; buy pullbacks that hold ±1σ."><input type="checkbox" id="chk_vwapBand"> VWAP σ</label>
+                <label title="VWAP ±1σ / ±2σ / ±3σ bands, with the range-or-trend day read at 10:15 from the opening drive. Tested on 1-minute bars since 2018 (drive_eval.py): fading ±2σ on range days lost about 2 bp a trade before costs; pullbacks that hold ±1σ on trend days made about 3.5 bp before costs, about nothing after."><input type="checkbox" id="chk_vwapBand"> VWAP σ</label>
                 <label title="Previous day's high, low and close — the first targets and anchors of the session."><input type="checkbox" id="chk_pdhl"> PDH/L</label>
                 <label title="Today's point of control and 70% value area. Real volume at price when the feed has it, otherwise time at price (TPO)."><input type="checkbox" id="chk_vprof"> POC/VA</label>
                 <label title="Heikin Ashi only: a dot where a streak of three strong bars (no wick against the trend) begins, amber ring when a run is ageing, and colour flips marked confirmed (▲▼) only when the real close agrees with VWAP — a × otherwise."><input type="checkbox" id="chk_haMarks"> HA marks</label>
@@ -2808,6 +2814,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                  separate panel because reading a level without knowing the
                  volatility regime is how a range trade gets taken in a
                  trending market. -->
+            <!-- Day trend: THE direction verdict of the Home tab (opening drive, read at
+                 10:15). Every other direction panel is detail, hidden unless asked for. -->
+            <div id="dayTrendBanner" style="padding:3px 8px 4px;"></div>
             <div id="chartCtx" style="display:flex;gap:14px;flex-wrap:wrap;align-items:baseline;padding:3px 8px 5px;font-size:10px;border-bottom:1px solid rgba(255,255,255,0.06);margin-bottom:4px;"></div>
             <!-- Pro gauge: the Pro guide's calibration read live (VER, trading-clock IV, event move, open-book
                  margin and 1-day historical tail). Information only; renderProGauge, /api/pro/live. -->
@@ -3580,7 +3589,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                 </div>
                 <div class="sc-row" style="margin-top:0;">
                   <label class="sc-chk sc-inl" title="Opening-range break: a close beyond the 09:15 range (15 or 30 min) goes that way, once per side, before 11:00. A close back through the range's middle goes flat. Only one strategy can be selected."><input type="checkbox" id="scAutoOrb"> ORB</label>
-                  <label class="sc-chk sc-inl" title="VWAP sigma playbook by the 9:45 day type. Trend day: buy a pullback that holds +1σ (sell one that fails at −1σ), flat on a close through VWAP. Range day: fade a close back inside ±2σ toward VWAP, flat at VWAP or 0.5σ beyond the band. Only one strategy can be selected."><input type="checkbox" id="scAutoVw"> VWAP σ</label>
+                  <label class="sc-chk sc-inl" title="VWAP sigma playbook by the day type (opening drive, read at 10:15). Trend day: buy a pullback that holds +1σ (sell one that fails at −1σ), flat on a close through VWAP. Range day: no trades (the ±2σ fades it used to take lost about 2 bp a trade before costs since 2018, drive_eval.py). The pullbacks made about 3.5 bp before costs, about nothing after. Only one strategy can be selected."><input type="checkbox" id="scAutoVw"> VWAP σ</label>
                   <label class="sc-chk sc-inl" title="Failed break of yesterday's high / low: trades above PDH but closes back below it (above VWAP) = short; the mirror at PDL = long. Once per side, before 14:30. Flat beyond the trap bar's extreme (stop) or at VWAP (target). Only one strategy can be selected."><input type="checkbox" id="scAutoTrap"> PDH/PDL trap</label>
                   <label class="sc-chk sc-inl" title="Premium selling, not directional: sells an iron fly (or straddle) at the pin strike on a range day with dealers long gamma, or on expiry day after 13:30. Combined stop / target as a % of the credit; closed when the index leaves the tent (half the wing from the centre). Buy / Sell and the CE / PE strikes do not apply. Only one strategy can be selected."><input type="checkbox" id="scAutoPrem"> Premium sell</label>
                 </div>
@@ -3599,7 +3608,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                 <div class="sc-row"><label class="sc-chk sc-inl" title="Pick the round-hundred strike whose |delta| (from the option chain's IVs) is nearest the target, instead of the CE / PE offsets. Buyers: ~0.5-0.6. Sellers: ~0.2-0.3."><input type="checkbox" id="scAutoDel"> Strike by delta</label>
                   <span class="sc-dim">Δ</span><input id="scAutoDv" type="number" min="0.05" max="0.95" step="0.05" value="0.5" class="sc-n" style="width:50px;"></div>
                 <div class="sc-row" id="scAutoGates" title="Filters only hold back an ENTRY (up to 3 more candles, then it is skipped); they never close a position. START ignores them."><span class="sc-dim">Filters</span>
-                  <label class="sc-chk sc-inl" title="Day type (9:45 VWAP read): trend signals only on a trend day and in its direction; the trap fade only on a range day."><input type="checkbox" id="scAutoGDay"> Day type</label>
+                  <label class="sc-chk sc-inl" title="Day type (opening drive, read at 10:15): trend signals only on a trend day and in its direction; the trap fade only on a range day."><input type="checkbox" id="scAutoGDay"> Day type</label>
                   <label class="sc-chk sc-inl" title="Dealer gamma from the option chain: trend signals only when dealers are short gamma (moves extend); fades only when they are long gamma (moves get pinned)."><input type="checkbox" id="scAutoGGex"> γ regime</label>
                   <label class="sc-chk sc-inl" title="The strike grid's book shift (2-min change in ln(bid/offer), z-scored, ATM ±5) must agree with the entry by at least the grid's 'agg' threshold."><input type="checkbox" id="scAutoGBook"> Book shift</label>
                   <label class="sc-chk sc-inl" title="Trend signals only with the close on the same side of session VWAP."><input type="checkbox" id="scAutoGVwap"> VWAP side</label>
@@ -11849,14 +11858,15 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         `</div>`;
       const rows = (d.entries || []).slice(-12).reverse().map(e => {
         const resolved = e.outcome_pts !== null && e.outcome_pts !== undefined;
-        return `<div class="gann-lvl-row ${resolved ? (e.favorable ? 'sup' : 'res') : ''}">
+        const flat = resolved && e.favorable == null;
+        return `<div class="gann-lvl-row ${resolved && !flat ? (e.favorable ? 'sup' : 'res') : ''}">
           <span class="lvl-tag">${escapeHtml(e.label || '')}</span>
           <span class="lvl-val" style="font-size:10px;">${fmtInt(e.price)}</span>
-          <span class="lvl-dist">${resolved ? (e.favorable ? '✓ ' : '✗ ') + (e.outcome_pts >= 0 ? '+' : '') + e.outcome_pts + 'pt after' : 'pending…'}</span>
+          <span class="lvl-dist">${resolved ? (flat ? '· flat ' : e.favorable ? '✓ ' : '✗ ') +(e.outcome_pts >= 0 ? '+' : '') + e.outcome_pts + 'pt after' : 'pending…'}</span>
         </div>`;
       }).join('');
       out.innerHTML = cards + rows +
-        '<div class="oc-sub" style="margin-top:4px;">Favorable = price moved the way the level implied (rejection at resistance, bounce at support) within ~20 min. Below 50% favorable means your alerts are firing against you — worth pruning which levels alert. Resolves 20 min after each alert; keep the page open.</div>';
+        '<div class="oc-sub" style="margin-top:4px;">Favorable = price moved the way the level implied (rejection at resistance, bounce at support) within ~20 min; a move under 0.04% of spot is flat and not counted. Below 50% favorable means your alerts are firing against you — worth pruning which levels alert. Resolves 20 min after each alert; keep the page open.</div>';
     } catch (e) { out.innerHTML = `<span class="oc-sub">Unavailable (${escapeHtml(e.message)}) — update server.</span>`; }
   });
 
@@ -13644,9 +13654,6 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   //      the cap, low only while under 70% of it
   //   4. no contradiction: a directional call opposite to one spoken in the
   //      last three minutes is held back unless it is high priority
-  //   5. on a TREND day, a "resistance touched" in an uptrend (support in a
-  //      downtrend) is not spoken - the level is in the trend's path, price
-  //      tends to go straight through, and the phrase invites a fade
   // Whatever is held back is written to the voice diagnostics with the
   // reason, so a silent alert is explainable rather than lost.
   const _VG = { lastDir: null, recentText: new Map() };
@@ -13685,17 +13692,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       if (wd === 0 || wd === 6 || m < 554 || m > 931) { _voiceDiag(key, 'held: outside market hours'); return false; }
     } catch (_) {}
     if (pri === 'governed') {
-      // level touches: on a trend day, do not announce levels in the trend's path
-      try {
-        if (/^level\|/.test(key) && !(typeof _isHistorical === 'function' && _isHistorical()) && !_chart.optionMeta) {
-          const dt = _dayType(_chart.candles || []);
-          if (dt && dt.kind === 'trend' &&
-              ((dt.dir > 0 && /^RESISTANCE/.test(text)) || (dt.dir < 0 && /^SUPPORT/.test(text)))) {
-            _voiceDiag(key, `held: ${dt.label} — a level in the trend's path`);
-            return false;
-          }
-        }
-      } catch (_) {}
+      // (Level touches against a trend day used to be held here. The day type
+      // has no edge - 53% since 2018, drive_eval.py - so it silences nothing.)
     } else {
       const dir = _voiceDirOf(text);
       if (dir && pri !== 'high' && _VG.lastDir && _VG.lastDir.dir === -dir && now - _VG.lastDir.t < 180000) {
@@ -14044,7 +14042,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       let s = (p - 1) / 0.5;                       // 0.5→-1, 1.0→0, 1.5→+1
       let why = `PCR ${p.toFixed(2)}`;
       if (p > 1.8 || p < 0.55) { s = -Math.sign(s) * 0.35; why += ' (extreme → damped as contrarian)'; }
-      add('OI positioning (PCR)', 2, s, why);
+      // weight 0: context. The PCR level is structural and tests at ~50% for
+      // direction (bias_eval.py); scored, it leaned the bias bullish.
+      add('OI positioning (PCR)', 0, s, why);
     }
     // 2. Max-pain magnet, weighted by how little time is left
     if (d.max_pain && spot && d.dte != null) {
@@ -14058,7 +14058,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const g = _computeGex(d);
       if (g?.flip && spot) {
         const rel = (spot - g.flip) / spot * 100;
-        add('Gamma regime (GEX flip)', 2, Math.max(-1, Math.min(1, rel / 0.8)),
+        // weight 0: context. The gamma flip is a regime (damp or extend), not a direction.
+        add('Gamma regime (GEX flip)', 0, Math.max(-1, Math.min(1, rel / 0.8)),
           `spot ${rel >= 0 ? 'above' : 'below'} flip ${fmtInt(Math.round(g.flip))} (${rel.toFixed(2)}%) — ${rel >= 0 ? 'dealer hedging dampens dips' : 'dealer hedging amplifies moves'}`);
       }
     } catch (_) {}
@@ -14067,7 +14068,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const dn = _computeDeltaNeutral(d);
       if (dn && spot) {
         const rel = (spot - dn) / spot * 100;
-        add('Δ-neutral position', 1, Math.max(-1, Math.min(1, rel / 0.8)), `spot ${rel >= 0 ? 'above' : 'below'} Δ-neutral ${fmtInt(Math.round(dn))}`);
+        add('Δ-neutral position', 0, Math.max(-1, Math.min(1, rel / 0.8)), `spot ${rel >= 0 ? 'above' : 'below'} Δ-neutral ${fmtInt(Math.round(dn))}`);
       }
     } catch (_) {}
     // 5. OI buildup flags (the server's own classification)
@@ -14148,7 +14149,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const wsum = c.reduce((s, x) => s + x.w, 0);
     const raw = c.reduce((s, x) => s + x.w * x.score, 0) / wsum;    // -1..+1
     // agreement: how aligned are the signed contributors?
-    const signed = c.filter(x => Math.abs(x.score) > 0.08);
+    const signed = c.filter(x => x.w > 0 && Math.abs(x.score) > 0.08);   // context rows (w 0) do not vote
     const agree = signed.length ? Math.abs(signed.reduce((s, x) => s + Math.sign(x.score), 0)) / signed.length : 0;
     return { score: raw, pct: Math.round(raw * 100), agree, contributors: c.sort((a, b) => Math.abs(b.w * b.score) - Math.abs(a.w * a.score)) };
   }
@@ -16293,6 +16294,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     try { renderScalpCalc(data); } catch (_) {}
     try { _recordCtx(data); renderChartContext(data); renderCtxChart(); } catch (_) {}
     try { renderMktDir(data); } catch (e) { console.warn('[market direction]', e.message); }
+    try { renderDayTrend(); } catch (e) { console.warn('[day trend]', e.message); }
     try { _ladderRecord(data); } catch (_) {}
     _paintVis('ladderBody', () => renderLadder(data), 'renderLadder');
     _paintVis('regimeMapBody', () => renderRegime(data), 'renderRegime');
@@ -17142,19 +17144,27 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // are signal or noise. Purely observational — never blocks the alert itself.
   function _logAlertOutcome(label, price, polarity) {
     const entrySpot = state.lastData?.underlying_value || price;
+    // the index the alert fired on: the page may be switched to another one
+    // within the 20 minutes, and its spot is not this alert's outcome (that
+    // logged moves of 33,000 points)
+    const sym = state.symbol;
     // schedule a measurement 20 min out (or on next data if page still open)
     const measureAfter = 20 * 60 * 1000;
     setTimeout(() => {
+      if (state.symbol !== sym || state.lastData?.symbol && state.lastData.symbol !== sym) return;   // another index now: unresolved
       const later = state.lastData?.underlying_value;
       if (!later) return;   // page closed / no data — skip (unresolved)
       const move = later - entrySpot;
       // "favorable" = price moved in the direction the level implied:
-      // resistance (r) touched → expected rejection down; support (s) → bounce up
-      const favorable = polarity === 'r' ? move < 0 : polarity === 's' ? move > 0 : Math.abs(move) > 0;
+      // resistance (r) touched → expected rejection down; support (s) → bounce up.
+      // Dead band: a move under 0.04% of spot (~10 NIFTY points) is FLAT
+      // (favorable null), not a win or a loss.
+      const flat = Math.abs(move) < 0.0004 * entrySpot;
+      const favorable = flat ? null : polarity === 'r' ? move < 0 : polarity === 's' ? move > 0 : Math.abs(move) > 0;
       const base = els.serverUrl.value.replace(/\/+$/, '');
       fetch(`${base}/api/log-alert`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol: state.symbol, label, price, polarity,
+        body: JSON.stringify({ symbol: sym, label, price, polarity,
           entry_spot: Math.round(entrySpot), later_spot: Math.round(later),
           outcome_pts: Math.round(move), favorable }),
       }).catch(() => {});
@@ -19960,18 +19970,73 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     return out;
   }
 
-  // ── range day or trend day ────────────────────────────────────────
-  // The read futures desks make in the first half hour, because it decides
-  // what the VWAP bands MEAN for the rest of the day. If price crosses VWAP
-  // in 9:15-9:45 the session is rotating (balance): a ±2σ tag is a fade back
-  // toward VWAP. If it never crosses, it is trending: fading ±2σ is the
-  // classic losing trade, and the entry is a pullback that holds ±1σ.
+  // ── range day or trend day: the OPENING DRIVE ───────────────────
+  // Read at 10:15 from the first hour's move (the 09:15 open to the 10:15
+  // close). A move of at least 0.6 × the first-hour sigma India VIX implies
+  // (the first hour carries ~41% of the day's variance; 0.3% of the open
+  // without a VIX - the two agree at VIX ~12.4) is a TREND day its way;
+  // anything less is a RANGE day. It DESCRIBES the morning, it does not
+  // forecast the afternoon: from 10:15 to 15:15 the drive's way held on 53%
+  // of 1,088 drive dates since 2018, +3 bp, t 0.9 (drive_eval.py). The
+  // 67-77% first quoted here came from four lucky months.
   //
-  // Counted from 9:20 with a 0.25σ hysteresis. In the first minutes VWAP is
-  // the price, so every wobble would "cross" it and almost every day would
-  // read as a range day; a cross has to clear VWAP by a margin to count.
-  function _dayType(cs) {
+  // It replaced VWAP crosses between 9:20 and 9:45, which called 61-71% of
+  // the days that really trended "range" - and a range label turns the
+  // VWAP bands, the Trend Engine and Auto Trade into faders.
+  //
+  // A trend day that closes back through the 09:15 open has given the whole
+  // drive back: TREND BROKEN (no tested edge in what follows). Twin: nse_autotrade.day_type_series.
+  const _DRIVE = { end: 615, k: 0.6, pct: 0.003, fhVar: 0.41 };
+  function _driveThr(open, vix) {
+    return vix > 0 ? _DRIVE.k * open * vix / 100 * Math.sqrt(_DRIVE.fhVar / 252) : _DRIVE.pct * open;
+  }
+  // India VIX for the threshold: the first one seen this session, kept for
+  // the day so the 10:15 read does not move with VIX afterwards. None in
+  // historical replay (the fixed 0.3% is used).
+  const _dtVixMemo = { day: null, v: null };
+  function _dtVix() {
+    if (typeof _isHistorical === 'function' && _isHistorical()) return null;
+    // the exchange's own open for the day, sent by the server: the same after
+    // a reload or a restart (the memo below was not: a page opened at 14:00
+    // took the 14:00 VIX and could flip the day's label)
+    const ex = +(state?.lastData?.india_vix_open) || 0;
+    if (ex > 0) return ex;
+    const day = typeof _istDayKey === 'function' ? _istDayKey() : null;
+    if (_dtVixMemo.day !== day || !_dtVixMemo.v) {
+      const v = +(state?.lastData?.india_vix) || null;
+      _dtVixMemo.day = day; _dtVixMemo.v = v;
+    }
+    return _dtVixMemo.v;
+  }
+  // the day type after every bar ({kind, dir}), for the loops that walk a
+  // session bar by bar (desk signals, liquidity sweeps): the same rule as
+  // _dayType and its Python twin
+  function _dayTypeSeries(cs, vix) {
+    const out = [];
+    if (!cs?.length) return out;
+    if (vix === undefined) vix = typeof _dtVix === 'function' ? _dtVix() : null;
+    const istMin = t => {
+      const g = new Date(t * 1000);
+      const i2 = new Date(g.getTime() + (5.5 * 60 + g.getTimezoneOffset()) * 60000);
+      return i2.getHours() * 60 + i2.getMinutes();
+    };
+    if (istMin(cs[0].t) > 560) return cs.map(() => ({ kind: 'unknown', dir: 0 }));
+    const o = cs[0].o, thr = _driveThr(o, vix);
+    let kind = 'forming', dir = 0, drive = null;
+    for (let i = 0; i < cs.length; i++) {
+      if (drive == null && istMin(cs[i].t) >= _DRIVE.end) {
+        drive = i ? cs[i - 1].c - o : 0;
+        dir = Math.abs(drive) >= thr ? (drive > 0 ? 1 : -1) : 0;
+        kind = dir ? 'trend' : 'range';
+      }
+      if (kind === 'trend' && (cs[i].c - o) * dir <= 0) kind = 'trend-broken';
+      out.push({ kind, dir: kind === 'trend' || kind === 'trend-broken' ? dir : 0 });
+    }
+    return out;
+  }
+  function _dayType(cs, vix) {
     if (!cs?.length) return null;
+    if (vix === undefined) vix = typeof _dtVix === 'function' ? _dtVix() : null;
     const istMin = t => {
       const g = new Date(t * 1000);
       const i2 = new Date(g.getTime() + (5.5 * 60 + g.getTimezoneOffset()) * 60000);
@@ -19981,51 +20046,96 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const lastI = cs.length - 1;
     const z = b.sd[lastI] > 0 ? (cs[lastI].c - b.vw[lastI]) / b.sd[lastI] : 0;
     if (istMin(cs[0].t) > 560)
-      return { kind: 'unknown', z, label: 'Day type: unknown', advice: 'the 9:15-9:45 window is not loaded — fill from 9:15 to classify' };
-    let side = 0, crosses = 0, crossT = null, done = false, winSide = 0;
-    let laterCross = null;
+      return { kind: 'unknown', z, label: 'Day type: unknown', advice: 'the 9:15 open is not loaded — fill from 9:15 to classify' };
+    const o = cs[0].o, thr = _driveThr(o, vix);
+    let kind = 'forming', dir = 0, drive = null, brokeT = null;
     for (let i = 0; i < cs.length; i++) {
-      const m = istMin(cs[i].t);
-      if (m < 560) continue;
-      const sd = b.sd[i] || 0, dv = cs[i].c - b.vw[i];
-      const s = dv > 0.25 * sd ? 1 : dv < -0.25 * sd ? -1 : 0;
-      if (!s) continue;
-      if (m < 585) {
-        if (side && s !== side) { crosses++; crossT = cs[i].t; }
-        side = s; winSide = s;
-      } else {
-        done = true;
-        if (side && s !== side && laterCross == null) laterCross = cs[i].t;
-        if (!laterCross) side = s;
+      if (drive == null && istMin(cs[i].t) >= _DRIVE.end) {
+        drive = i ? cs[i - 1].c - o : 0;
+        dir = Math.abs(drive) >= thr ? (drive > 0 ? 1 : -1) : 0;
+        kind = dir ? 'trend' : 'range';
       }
+      if (kind === 'trend' && (cs[i].c - o) * dir <= 0) { kind = 'trend-broken'; brokeT = cs[i].t; }
     }
-    const hhmm = t => _hm(t);
-    if (!done)
-      return { kind: 'forming', z, crosses,
-               label: 'Day type: forming', advice: `classifies at 9:45 · ${crosses} VWAP cross${crosses === 1 ? '' : 'es'} so far` };
-    if (!winSide)
-      return { kind: 'range', z, crosses,
-               label: 'RANGE DAY', advice: 'price hugged VWAP through 9:45 — balance; fade ±2σ back toward VWAP' };
-    if (crosses >= 1)
-      return { kind: 'range', z, crosses,
-               label: 'RANGE DAY', advice: `VWAP crossed ${crosses}× by 9:45 — fade ±2σ back toward VWAP; stop ~0.5σ beyond` };
-    const dir = side >= 0 ? 1 : -1;
-    // `side` was frozen at the first post-9:45 cross, so it is still the
-    // trend's own side here
-    if (laterCross)
-      return { kind: 'trend-broken', z, dir,
-               label: `TREND ${dir > 0 ? '▲' : '▼'} BROKEN`, advice: `lost VWAP at ${hhmm(laterCross)} — treat as a range from here` };
-    return { kind: 'trend', z, dir,
+    const pts = v => `${v >= 0 ? '+' : ''}${Math.round(v)}`;
+    const base = { z, thr, drive, open: o };
+    if (kind === 'forming') {
+      const so = cs[lastI].c - o;
+      return { ...base, kind, drive: so,
+               label: 'Day type: forming', advice: `reads at 10:15 · first hour so far ${pts(so)} pts, a trend needs ±${Math.round(thr)}` };
+    }
+    if (kind === 'range')
+      return { ...base, kind,
+               label: 'RANGE DAY', advice: `first hour ${pts(drive)} pts (under ±${Math.round(thr)}) — no opening drive, no direction call` };
+    if (kind === 'trend-broken')
+      return { ...base, kind, dir,
+               label: `TREND ${dir > 0 ? '▲' : '▼'} BROKEN`, advice: `back through the 9:15 open at ${_hm(brokeT)} — the drive is given back; no direction call from here` };
+    return { ...base, kind, dir,
              label: `TREND DAY ${dir > 0 ? '▲' : '▼'}`,
-             advice: dir > 0 ? 'no VWAP cross by 9:45 — do not short +2σ; buy pullbacks that hold +1σ'
-                             : 'no VWAP cross by 9:45 — do not buy −2σ; sell rallies that fail at −1σ' };
+             advice: `first hour ${pts(drive)} pts (≥ ±${Math.round(thr)}) — ` +
+                     (dir > 0 ? 'do not short +2σ; buy pullbacks that hold +1σ' : 'do not buy −2σ; sell rallies that fail at −1σ') };
+  }
+  // ══ DAY TREND BANNER: the one direction verdict on Home ═══════════
+  // The opening drive (_dayType) as a single line above the chart: what the
+  // first hour did. It is NOT a forecast (53% over 1,088 dates since 2018,
+  // drive_eval.py), and the line says so. Nothing else on the page tested
+  // above noise for direction either, so the other
+  // direction panels are detail, behind "direction details" (off by default;
+  // their voice alerts go quiet with them).
+  const _DIR_KEY = 'dirDetailsV1';
+  function _dirDetailsOn() { try { return localStorage.getItem(_DIR_KEY) === '1'; } catch (_) { return false; } }
+  function _dirDetailsApply() { try { document.body.classList.toggle('dir-min', !_dirDetailsOn()); } catch (_) {} }
+  _dirDetailsApply();
+  document.addEventListener('change', e => {
+    if (e.target?.id !== 'dirDetailsChk') return;
+    try { localStorage.setItem(_DIR_KEY, e.target.checked ? '1' : '0'); } catch (_) {}
+    _dirDetailsApply();
+  });
+  // A direction engine may speak only when its panel is shown and the
+  // scorecard has not dropped it (_scoreMuted: under 55% after 20 sessions).
+  function _dirVoiceOk(src) {
+    if (!_dirDetailsOn()) return false;
+    try { return !(typeof _scoreMuted === 'function' && _scoreMuted(src)); } catch (_) { return true; }
+  }
+  function _dayTrendRead() {
+    if (_chart.optionMeta) return { off: 'the chart shows an option contract — switch it to the index' };
+    const cs = _chart.candles || [];
+    if (!cs.length) return { off: 'waiting for candles' };
+    return { dt: _dayType(cs), hist: typeof _isHistorical === 'function' && _isHistorical() };
+  }
+  function renderDayTrend() {
+    const box = document.getElementById('dayTrendBanner');
+    if (!box) return;
+    const r = _dayTrendRead(), dt = r.dt;
+    const chk = `<label style="margin-left:auto;font-size:9px;color:var(--muted,#789);white-space:nowrap;" title="Show the other direction panels (Trend Engine, Sentiment, Signal, Positioning, Regime, Trend Maturity, Slow Trend, Level Drift, Daily Context, Capital Flow, Aggressor Flow, PCR bands, Market Direction) and let them speak. None of them tested above noise for direction; they are detail, not the call."><input type="checkbox" id="dirDetailsChk"${_dirDetailsOn() ? ' checked' : ''}> direction details</label>`;
+    let tone = 'var(--muted,#789)', head = 'DAY TREND', txt = '';
+    if (!dt) txt = escapeHtml(r.off || '');
+    else if (dt.kind === 'unknown') { head = 'DAY TREND ?'; txt = 'the 9:15 open is not on the chart — press ⤢ fill from 9:15'; }
+    else if (dt.kind === 'forming') {
+      head = 'DAY TREND: forming';
+      txt = `reads at 10:15 · first hour so far ${dt.drive >= 0 ? '+' : ''}${Math.round(dt.drive)} pts, a trend needs ±${Math.round(dt.thr)}`;
+    } else if (dt.kind === 'range') {
+      tone = '#00a8b5'; head = 'NO TREND (range)';
+      txt = `first hour ${dt.drive >= 0 ? '+' : ''}${Math.round(dt.drive)} pts, under ±${Math.round(dt.thr)} — no opening drive, no direction call (VWAP fades on such days lost about 2 bp a trade since 2018, before costs)`;
+    } else if (dt.kind === 'trend') {
+      tone = dt.dir > 0 ? 'var(--pos,#26a69a)' : 'var(--neg,#ef5350)';
+      head = dt.dir > 0 ? 'TREND UP ▲' : 'TREND DOWN ▼';
+      txt = `opening drive ${dt.drive >= 0 ? '+' : ''}${Math.round(dt.drive)} pts (≥ ±${Math.round(dt.thr)}) — what the first hour did, not a forecast: since 2018 the rest of the day went the same way on 53% of 1,088 such days (+3 bp, no edge), so not a reason to buy options`;
+    } else if (dt.kind === 'trend-broken') {
+      tone = '#ffb300'; head = `TREND ${dt.dir > 0 ? '▲' : '▼'} BROKEN`;
+      txt = 'back through the 9:15 open — the drive is given back; no direction call from here';
+    }
+    const html = `<div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;font-size:10.5px;">
+        <b style="padding:2px 9px;border-radius:4px;border:1.5px solid ${tone};color:${tone};font-size:12px;letter-spacing:.3px;" title="The day's direction call: the opening drive. A first-hour move (09:15 open to the 10:15 close) of at least 0.6× the first-hour sigma India VIX implies (0.3% of the open without VIX) is a trend day its way. Tested on 1-minute bars since 2018 (python3 drive_eval.py): from 10:15 to 15:15 it continued on 53% of 1,088 dates, +3 bp, t 0.9. Read it as a description of the morning.">${head}</b>
+        <span style="color:var(--text,#cdd);">${txt}</span>${r.hist ? '<span style="color:var(--muted);">(historical day, 0.3% threshold)</span>' : ''}${chk}</div>`;
+    if (box._last !== html) { box.innerHTML = html; box._last = html; }
   }
   function _dayTypeBadge(dt) {
     if (!dt) return '';
     const tone = dt.kind === 'trend' ? (dt.dir > 0 ? 'var(--pos,#26a69a)' : 'var(--neg,#ef5350)')
                : dt.kind === 'range' ? '#00d2d3' : dt.kind === 'trend-broken' ? '#ffb300' : 'var(--muted,#789)';
     const zs = isFinite(dt.z) ? `${dt.z >= 0 ? '+' : ''}${dt.z.toFixed(1)}σ` : '';
-    return `<span style="display:inline-flex;gap:6px;align-items:center;font-size:10px;" title="Range or trend day, from VWAP crosses between 9:20 and 9:45 (a cross must clear VWAP by 0.25σ). It decides what the VWAP bands mean: on a range day ±2σ is a fade, on a trend day ±1σ is the pullback entry and ±2σ is not a reversal.">
+    return `<span style="display:inline-flex;gap:6px;align-items:center;font-size:10px;" title="Range or trend day, from the opening drive at 10:15: a first-hour move of at least 0.6× the first-hour sigma VIX implies (0.3% of the open without VIX) is a trend day, its way; less is a range day. It describes the morning and does not forecast the afternoon: since 2018 the rest of the day went the same way on 53% of such days. On trend days a pullback that holds ±1σ made about 3.5 bp a trade before costs; on range days fading ±2σ lost about 2 bp (drive_eval.py).">
       <b style="padding:2px 8px;border-radius:4px;border:1px solid ${tone};color:${tone};font-size:10px;letter-spacing:0.3px;">${dt.label}</b>
       <span style="color:#cdd;">${escapeHtml(dt.advice)}</span>
       ${zs ? `<span style="color:var(--muted,#789);">price at <b style="color:#00d2d3;">${zs}</b> from VWAP</span>` : ''}
@@ -20103,8 +20213,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const mag = Math.pow(10, Math.floor(Math.log10(raw0)));
     const bucket = [1, 2, 5, 10].map(k => k * mag).find(s => s >= raw0) || 10 * mag;
 
-    // incremental day type, identical rules to _dayType
-    let side = 0, crosses = 0, winSide = 0, laterCross = false, decided = false;
+    // day type after every bar, the same rule as _dayType (opening drive)
+    const dts = _dayTypeSeries(cs);
     const sigs = [];
     const lastAt = {};
     // A fade that was stopped out blocks further fades the same way until
@@ -20117,21 +20227,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     for (let i = 1; i < N; i++) {
       const c = cs[i], m = istMin(c.t);
       const vw = bands.vw[i], sd = bands.sd[i];
-      if (m >= 560 && sd > 0) {
-        const dv = c.c - vw;
-        const s = dv > 0.25 * sd ? 1 : dv < -0.25 * sd ? -1 : 0;
-        if (s) {
-          if (m < 585) { if (side && s !== side) crosses++; side = s; winSide = s; }
-          else {
-            decided = true;
-            if (side && s !== side && !laterCross && winSide && !crosses) laterCross = true;
-            if (!laterCross) side = s;
-          }
-        }
-      }
-      if (m >= 585) decided = true;
+      const dk = dts[i] || { kind: 'unknown', dir: 0 };
+      const decided = dk.kind !== 'forming' && dk.kind !== 'unknown';
       if (!decided || !morningLoaded || m >= 915 || !(sd > 0) || i < 20) continue;
-      const trendDir = (!crosses && winSide && !laterCross) ? winSide : 0;
+      const trendDir = dk.kind === 'trend' ? dk.dir : 0;
       const dayKind = trendDir ? 'trend' : 'range';
       // fade bookkeeping, before this bar is judged
       if (c.l <= vw && c.h >= vw) { fadeLive[1] = fadeLive[-1] = null; fadeBlock[1] = fadeBlock[-1] = false; }
@@ -20500,7 +20599,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const dayLo = { v: null, side: -1, kind: 'day low', key: true, alive: false, k: -1, above: 0 };
     pools.push(dayHi, dayLo);
     let runHi = -Infinity, runLo = Infinity, runHiK = -1, runLoK = -1;
-    let side = 0, crosses = 0, winSide = 0, laterCross = false;
+    const dts = _dayTypeSeries(cs);
     const sigs = [];
     const lastAt = { 1: -99, '-1': -99 };
     const sweepAt = (i, c, sideP) => {
@@ -20524,15 +20623,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
 
     for (let i = 1; i < N; i++) {
       const c = cs[i], m = istMin(c.t), vw = bands.vw[i], sd = bands.sd[i];
-      // day type, incrementally (same rules as _dayType)
-      if (m >= 560 && sd > 0) {
-        const dv = c.c - vw, s = dv > 0.25 * sd ? 1 : dv < -0.25 * sd ? -1 : 0;
-        if (s) {
-          if (m < 585) { if (side && s !== side) crosses++; side = s; winSide = s; }
-          else { if (side && s !== side && !laterCross && winSide && !crosses) laterCross = true; if (!laterCross) side = s; }
-        }
-      }
-      const trendDir = (m >= 585 && !crosses && winSide && !laterCross) ? winSide : 0;
+      // day type after this bar (the same rule as _dayType: opening drive)
+      const trendDir = dts[i]?.kind === 'trend' ? dts[i].dir : 0;
       // day extremes from bars up to three back
       const j3 = i - 3;
       if (j3 >= 0 && istMin(cs[j3].t) >= 555) {
@@ -20703,7 +20795,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   }
 
   // ── desk voice ────────────────────────────────────────────────────
-  // The new playbook speaks for itself: the day-type call at 9:45, a trend
+  // The new playbook speaks for itself: the day-type call at 10:15, a trend
   // day losing VWAP, each new A or B signal on the bar that triggers it,
   // and the outcome of the A signals. Only on the LIVE index chart - a
   // historical replay or an option-premium chart must never announce.
@@ -20744,13 +20836,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       if (dt && (dt.kind === 'range' || dt.kind === 'trend'))
         say(`daytype|${sym}|${seen.day}`,
           dt.kind === 'range'
-            ? `${sym} range day. VWAP was crossed by 9 45. Fade the two sigma bands back toward VWAP.`
-            : `${sym} trend day ${dt.dir > 0 ? 'up' : 'down'}. No VWAP cross by 9 45. Do not fade the two sigma band; ${dt.dir > 0 ? 'buy pullbacks that hold plus one sigma' : 'sell rallies that fail at minus one sigma'}.`,
+            ? `${sym} range day. The first hour moved ${Math.abs(Math.round(dt.drive))} points, under ${Math.round(dt.thr)}. No opening drive, no direction call.`
+            : `${sym} trend day ${dt.dir > 0 ? 'up' : 'down'}. The first hour moved ${Math.abs(Math.round(dt.drive))} points. Do not fade the two sigma band; ${dt.dir > 0 ? 'buy pullbacks that hold plus one sigma' : 'sell rallies that fail at minus one sigma'}.`,
           `${dt.kind === 'range' ? '↔ RANGE DAY' : dt.dir > 0 ? '⬆ TREND DAY UP' : '⬇ TREND DAY DOWN'}`);
       if (dt && dt.kind === 'trend-broken')
         say(`trendbrk|${sym}|${seen.day}`,
-          `${sym} trend day ${dt.dir > 0 ? 'up' : 'down'} has lost VWAP. Treat the rest of the session as a range.`,
-          '⚠ TREND DAY BROKEN — now a range');
+          `${sym} trend day ${dt.dir > 0 ? 'up' : 'down'} is back through the nine fifteen open. No direction call from here.`,
+          '⚠ TREND DAY BROKEN');
     } catch (_) {}
     // move quality: warn once per leg when a sizeable move looks likely to
     // reverse - calibrated probability of 70%+, or, before calibration, the
@@ -24755,7 +24847,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     // RANGE EXPANSION upgrades the day to a trend, whatever the opening read
     // said: a session that has already travelled a full sigma, mostly one
     // way, is trending - including the day that chopped across VWAP early and
-    // rallied in the afternoon, which the 09:45 day-type read calls a range.
+    // rallied in the afternoon, which the 10:15 opening-drive read calls a range.
     const expanded = !!rng && rng.range >= 1.0 * D && rng.eff >= 0.6;
     // BOOK + HEAVYWEIGHTS confirmed is a trend on its own evidence: size
     // stacked on the ITM calls while the heavyweight basket broadly rises
@@ -26651,11 +26743,11 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       : (m.upLeg ? 'BULLISH' : 'BEARISH');
     const txt = `${bias}. ${sym} ${dir} trend is now ${m.state}, ` +
       `${m.extension.toFixed(1)} sigma over ${Math.round(m.ageMin)} minutes.`;
-    try {
+    if (_dirVoiceOk('trend maturity')) try {
       if (_streamLive) _relayAlert(`maturity|${sym}|${m.state}`, txt, 'level', 300);
       else _speakOnce(`maturity|${sym}|${m.state}`, txt, 300);
     } catch (_) {}
-    if (typeof showToast === 'function')
+    if (_dirVoiceOk('trend maturity') && typeof showToast === 'function')
       showToast(`${m.upLeg ? '🟢' : '🔴'} trend ${m.state} · ${m.extension.toFixed(1)}σ · ${Math.round(m.ageMin)}m`);
     try { _scoreRecord('trend maturity', m.state === 'WEAKENING' || m.state === 'EXTENDED'
                        ? (m.upLeg ? 'bearish' : 'bullish') : (m.upLeg ? 'bullish' : 'bearish'),
@@ -26775,11 +26867,11 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       (g.persistence != null ? ` and ${(g.persistence * 100).toFixed(0)} percent of bars on one side of V W A P` : '') +
       `. No single bar was large, which is why the other alerts stayed quiet` +
       _confluenceClause(g.dir > 0 ? 'bullish' : 'bearish');
-    try {
+    if (_dirVoiceOk('slow grind')) try {
       if (_streamLive) _relayAlert(`grind|${sym}|${g.dir}`, txt, 'level', 300);
       else _speakOnce(`grind|${sym}|${g.dir}`, txt, 300);
     } catch (_) {}
-    if (typeof showToast === 'function')
+    if (_dirVoiceOk('slow grind') && typeof showToast === 'function')
       showToast(`${g.dir > 0 ? '🟢' : '🔴'} slow grind ${g.dir > 0 ? '▲' : '▼'} ${Math.abs(Math.round(g.net))}pts · ${(g.er * 100).toFixed(0)}% efficient`);
     try { _scoreRecord('slow grind', g.dir > 0 ? 'bullish' : 'bearish',
                        state.lastData?.underlying_value, sym, `ER ${g.er.toFixed(2)}`); } catch (_) {}
@@ -26970,15 +27062,52 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const sig = spotNow * ((iv || 12) / 100) *
                 Math.sqrt(_volT(Math.max(1 / 1440, (_SCORE_HORIZON_MIN / 375))));
     const band = Math.max(spotNow * 0.0004, sig * 0.4);
+    const fresh = [];
     for (const o of ready) {
       if (o.sym !== sym) continue;        // cannot score against another instrument
       const move = spotNow - o.spot;
       const hit = Math.abs(move) < band ? 0 : (Math.sign(move) === o.dir ? 1 : -1);
-      s.done.push({ src: o.src, dir: o.dir, t: o.t, move: Math.round(move * 10) / 10,
-                    hit, sym: o.sym });
+      const row = { src: o.src, dir: o.dir, t: o.t, move: Math.round(move * 10) / 10, hit, sym: o.sym };
+      s.done.push(row); fresh.push(row);
     }
+    if (fresh.length) _scorePost(fresh);
     s.open = s.open.filter(o => !(now - o.t >= _SCORE_HORIZON_MIN * 60000 && o.sym === sym));
     _scoreSave(s);
+  }
+
+  // ── the server keeps the record (replay/_signal_scores.jsonl) ──
+  // Rows are posted as they resolve; the browser's own history is sent once.
+  // The server's stats span sessions and browsers, and a source under 55%
+  // after 20 sessions comes back with drop: true - it may no longer speak
+  // (_scoreMuted), though it is still scored.
+  const _scoreSrv = { at: 0, data: null };
+  function _scorePost(rows) {
+    try {
+      const base = els.serverUrl.value.replace(/\/+$/, '');
+      fetch(`${base}/api/score-log`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows }), signal: AbortSignal.timeout(8000) }).catch(() => {});
+    } catch (_) {}
+  }
+  function _scoreSync() {
+    try {
+      if (localStorage.getItem('signalScoreUploadedV1') !== '1') {
+        const done = _scoreLoad().done || [];
+        if (done.length) _scorePost(done);
+        localStorage.setItem('signalScoreUploadedV1', '1');
+      }
+    } catch (_) {}
+    if (Date.now() - _scoreSrv.at < 60000) return;
+    _scoreSrv.at = Date.now();
+    try {
+      const base = els.serverUrl.value.replace(/\/+$/, '');
+      fetch(`${base}/api/score-stats`, { signal: AbortSignal.timeout(8000) }).then(r => r.json())
+        .then(j => { if (j && Array.isArray(j.sources)) { _scoreSrv.data = j; try { renderScorecard(); } catch (_) {} } })
+        .catch(() => {});
+    } catch (_) {}
+  }
+  function _scoreMuted(src) {
+    const r = _scoreSrv.data?.sources?.find(x => x.src === src);
+    return !!(r && r.drop);
   }
 
   function _scoreStats() {
@@ -27004,7 +27133,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   function renderScorecard() {
     const box = document.getElementById('sigScoreBody');
     if (!box) return;
-    const st = _scoreStats();
+    _scoreSync();
+    const srv = _scoreSrv.data;
+    const st = srv && srv.sources.length ? srv.sources : _scoreStats();
     const open = _scoreLoad().open.length;
     if (!st.length) {
       box.innerHTML = `<div class="movers-loading" style="font-size:10px;">
@@ -27023,7 +27154,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         <span style="min-width:64px;color:${col};font-weight:700;">${r.rate == null ? '—' : (r.rate * 100).toFixed(0) + '%'}</span>
         <span style="min-width:104px;color:var(--muted);">${r.win}W ${r.loss}L ${r.flat} flat</span>
         <span style="min-width:88px;color:${r.avg >= 0 ? 'var(--pos,#26a69a)' : 'var(--neg,#ef5350)'};">${r.avg >= 0 ? '+' : ''}${r.avg.toFixed(1)} pts avg</span>
-        <span style="color:var(--muted);font-size:9px;">${enough ? '' : `only ${r.decided} decided — not yet meaningful`}</span>
+        <span style="color:var(--muted);font-size:9px;">${r.sessions != null ? `${r.sessions} session${r.sessions === 1 ? '' : 's'} · ` : ''}${enough ? '' : `only ${r.decided} decided — not yet meaningful`}</span>
+        ${r.drop ? '<b style="color:var(--neg,#ef5350);font-size:9px;" title="Under 55% right after 20 sessions: it no longer speaks. Still scored, so it can come back.">DROPPED</b>' : ''}
       </div>`; }).join('');
     const tot = st.reduce((a, r) => a + r.decided, 0);
     box.innerHTML = rows + `
@@ -28579,6 +28711,20 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     _turnStep(d, F, sc, quiet, open);
     try { _turnLog(d, F, sc); } catch (_) {}
     const T = _turn, st = T.st, dir = T.dir;
+    // OFF until the turn model is fitted. On hand-set weights the logged calls
+    // (/api/turn-status) won 18 of 376 by 2026-12-11 - 10% against the 29%
+    // needed to break even. The state machine keeps running and logging so
+    // the model can be fitted (python nse_turns.py fit); only the call is hidden.
+    if (!(_turnWeights('bottom').fitted && _turnWeights('top').fitted)) {
+      const sg = T.status && T.status.signals;
+      const rec = sg && sg.n ? `${sg.win}✓ ${sg.loss}✗ ${sg.timeout} timed out of ${sg.n}${sg.win_rate != null ? ` (${Math.round(sg.win_rate * 100)}%, needs ${Math.round((sg.breakeven || 0.286) * 100)}%)` : ''}` : '';
+      el.innerHTML = `<div class="tl-box tl-off" style="opacity:.7" title="${escapeHtml('Turn calls (tops and bottoms at a level) are OFF until the model is fitted on logged history: on hand-set weights they lost far more often than they won' + (rec ? ' - logged so far: ' + rec : '') + '. Calls are still worked out and logged in the background, so the fit can happen (python3 nse_turns.py fit).')}">
+          <div class="tl-word" style="color:var(--muted);font-size:10px;">TURNS OFF</div>
+          <div class="tl-sub">${open ? 'model not fitted' : 'market closed'}${rec ? ` · ${escapeHtml(rec)}` : ''}</div>
+        </div>`;
+      _tlPlace();
+      return;
+    }
     const RED = '#ff3b4e', AMB = '#f5b301', GRN = '#1fd17a';
     const col = st === 'BUY' || (st === 'DONE' && dir > 0) ? GRN : st === 'SELL' || (st === 'DONE' && dir < 0) ? RED : st === 'FAILED' || st === 'QUIET' ? '#9aa4b2' : AMB;
     const lamp = (on, c, blink, dim) => `<span class="tl-lamp${on && blink ? ' tl-blink' : ''}" style="background:${on ? c : 'rgba(128,128,128,0.18)'};opacity:${on && dim ? 0.45 : 1};box-shadow:${on && !dim ? `0 0 10px 2px ${c}` : 'none'};"></span>`;
@@ -30369,12 +30515,33 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     // being abandoned rather than positions being closed
     const far = d.futures_far_oi;
     const roll = (oi && far) ? far / (oi + far) * 100 : null;
-    const out = { fp, basis, basisPct, basisDelta, oi, oiChg, buildup, buildupBias, roll,
+    // basis against fair carry (7% a year to the future's expiry, as the
+    // Positioning panel reads it)
+    const fdte = d.futures_dte != null ? +d.futures_dte : null;
+    const excess = fdte != null && isFinite(fdte) ? basis - spot * 0.07 * Math.max(0, fdte) / 365 : null;
+    const excessPct = excess != null ? excess / spot * 100 : null;
+    // 15-minute futures build-up: price and OI against ~15 minutes ago. An OI
+    // change under 0.2% is no build-up at all.
+    let bu15 = null;
+    if (oi > 0) {
+      _futState.fHist.push({ t: now, fp, oi });
+      _futState.fHist = _futState.fHist.filter(h => now - h.t < 1500000);
+      const h15 = _ago(_futState.fHist, now, 900);
+      if (h15 && h15.oi > 0 && now - h15.t >= 600000) {
+        const dp = fp - h15.fp, doi = oi - h15.oi;
+        if (Math.abs(doi) >= 0.002 * h15.oi && dp) {
+          const up = dp > 0, oiUp = doi > 0;
+          bu15 = { dp, doi, bias: up ? (oiUp ? 1 : 0.4) : (oiUp ? -1 : -0.4),
+                   label: up ? (oiUp ? 'long build-up' : 'short covering') : (oiUp ? 'short build-up' : 'long unwinding') };
+        }
+      }
+    }
+    const out = { fp, basis, basisPct, basisDelta, oi, oiChg, buildup, buildupBias, roll, excess, excessPct, bu15,
              cost: (d.dte ? basisPct / Math.max(0.5, d.dte) * 365 : null) };
     _futState.memoD = d; _futState.memoF = out;
     return out;
   }
-  const _futState = { prevBasis: null, prevSkew: null, bHist: [], sHist: [], vHist: [], memoD: null, memoF: null, memoSD: null, memoS: null };
+  const _futState = { prevBasis: null, prevSkew: null, bHist: [], sHist: [], vHist: [], fHist: [], memoD: null, memoF: null, memoSD: null, memoS: null };
 
   // ══ IV SKEW DYNAMICS ══════════════════════════════════════════════
   // The LEVEL of skew is structural and says little day to day. Its CHANGE is
@@ -30483,9 +30650,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                 `${z >= 0 ? '+' : ''}${z.toFixed(1)}σ — ${z >= 0 ? 'above' : 'below'} VWAP, inside the bands`);
           }
         }
-        // 3a. the day type itself: the single biggest context a desk sets
+        // 3a. the day type itself. Weight 0: context only. The opening drive
+        // held its way on 53% of days since 2018 (drive_eval.py), no edge.
         if (dayT?.kind === 'trend')
-          add(P, 'Day type', 3, dayT.dir, `trend day ${dayT.dir > 0 ? 'up' : 'down'} — no VWAP cross by 9:45`);
+          add(P, 'Day type', 0, dayT.dir, `trend day ${dayT.dir > 0 ? 'up' : 'down'} — opening drive ${dayT.drive >= 0 ? '+' : ''}${Math.round(dayT.drive)} pts by 10:15`);
       } catch (_) {}
       // 4. momentum: rate of change over the last few bars
       const n = Math.min(6, closes.length - 1);
@@ -30598,7 +30766,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (d.pcr) {
       const p = d.pcr;
       const sc = p > 1.6 ? -0.4 : p < 0.6 ? 0.4 : (p - 1) / 0.5;
-      add(O, 'PCR', 2, sc,
+      // weight 0: context only. The PCR LEVEL is structural (median ~0.85)
+      // and tested at ~50% for direction (bias_eval.py); it leaned the score.
+      add(O, 'PCR', 0, sc,
           `${p.toFixed(2)}${p > 1.6 ? ' — extreme, read contrarian' : p < 0.6 ? ' — extreme, read contrarian' : p >= 1 ? ' put-heavy (support building)' : ' call-heavy (resistance building)'}`);
     }
     // 8. volume-PCR vs OI-PCR: today's conviction vs the standing book
@@ -30615,7 +30785,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const g = _computeGex(d);
       if (g?.flip) {
         const above = spot >= g.flip;
-        add(O, 'Gamma regime', 2, above ? 0.35 : -0.5,
+        // weight 0: a REGIME (do moves damp or extend), not a direction. As a
+        // score it added a fixed +0.35 whenever spot sat above the flip.
+        add(O, 'Gamma regime', 0, above ? 0.35 : -0.5,
             above ? `above flip ${Math.round(g.flip)} — hedging damps moves, ranges hold`
                   : `below flip ${Math.round(g.flip)} — hedging amplifies, moves extend`);
       }
@@ -30654,15 +30826,22 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     try {
       const fr = _futuresRead(d);
       if (fr) {
-        // premium expanding = longs paying up; discount = stress
-        const lvl = Math.max(-1, Math.min(1, fr.basisPct / 0.12));
-        add(O, 'Futures basis', 3, lvl,
-            `${fr.basis >= 0 ? 'premium' : 'DISCOUNT'} ${Math.abs(fr.basis).toFixed(1)} pts${fr.basisDelta != null ? `, ${fr.basisDelta >= 0 ? 'widening' : 'narrowing'}` : ''}`);
+        // The basis LEVEL is shown as context, weight 0. Raw (basis / spot /
+        // 0.12%) it was mostly cost of carry and sat at maximum bullish on 73%
+        // of the replay snapshots, at weight 3; even carry-adjusted (7%) it
+        // agreed with 30-minute moves 36% up / 56% down - not a direction.
+        // Its CHANGE (basis direction, below) still counts.
+        if (fr.excessPct != null)
+          add(O, 'Futures basis', 0, Math.max(-1, Math.min(1, fr.excessPct / 0.2)),
+              `${fr.basis >= 0 ? 'premium' : 'DISCOUNT'} ${Math.abs(fr.basis).toFixed(1)} pts, ${fr.excess >= 0 ? '+' : ''}${fr.excess.toFixed(1)} vs fair carry${fr.basisDelta != null ? `, ${fr.basisDelta >= 0 ? 'widening' : 'narrowing'}` : ''} (context, not scored)`);
         if (fr.basisDelta != null && Math.abs(fr.basisDelta) > 1)
           add(O, 'Basis direction', 2, Math.max(-1, Math.min(1, fr.basisDelta / 4)),
               `${fr.basisDelta >= 0 ? 'expanding' : 'contracting'} ${Math.abs(fr.basisDelta).toFixed(1)} pts in the last minute`);
-        if (fr.buildup)
-          add(O, 'Futures OI buildup', 3, fr.buildupBias, fr.buildup);
+        // 15-minute build-up (price and OI against 15 min ago), not the
+        // day's change against yesterday's close: that one said "long
+        // build-up" all afternoon on a day that gapped up and then fell.
+        if (fr.bu15)
+          add(O, 'Futures OI buildup', 3, fr.bu15.bias, `${fr.bu15.label} in 15 min (OI ${fr.bu15.doi >= 0 ? '+' : ''}${fr.bu15.doi.toLocaleString('en-IN')}, ${fr.bu15.dp >= 0 ? '+' : ''}${fr.bu15.dp.toFixed(1)} pts)`);
       }
     } catch (_) {}
     // 12a. VALUE AREA position — the strongest regime input available, and
@@ -30792,6 +30971,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       .map(x => x.name).join(' and ');
     const sym = state.symbol || 'NIFTY';
     const txt = `${dir} trend on ${sym}, score ${Math.abs(t.score)}, price action and option positioning agree. Led by ${top}`;
+    if (!_dirVoiceOk('trend engine')) return;      // panel hidden, or dropped by the scorecard
     try {
       if (_streamLive) _relayAlert(`trend|${sym}|${dir}|${Math.round(Date.now() / 60000)}`, txt, 'level', 300);
       else _speakOnce(`trend|${sym}|${dir}`, txt, 300);
@@ -35198,6 +35378,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // trade journal, watchlist, suggestion scorecard, paper trades and the
   // astro-lab history all survive.
   const _SETTINGS_KEYS = [
+    'dirDetailsV1',        // Home: show the direction detail panels (off by default)
     'freshFlowCfg',        // fresh option-flow thresholds and categories
     'chartAlertSources',   // which chart lines announce, and tolerance
     'indexAlertFilter',    // which indices announce
@@ -35245,6 +35426,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // because the app has written under each, and naming only one meant the
   // protection documented an intent it did not actually cover.
   const _KEEP_KEYS = ['tradeJournal', 'nse_journal_v1', 'sugScorecard',
+                      'signalScoreUploadedV1',   // the scorecard's history was sent to the server once
                       'esoStockWatchlist', 'astroLabHistory', 'oiFlowFirstSeen',
                       'freshFlowLog', 'paperTrades', 'nse_alert_log_v1',
                       // today's PCR/VIX/IV series: RECORDED data, not a

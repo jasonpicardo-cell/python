@@ -54,7 +54,7 @@ PIN_AFTER = 13 * 60 + 30                    # expiry-day pin mode starts here
 PREM_COOL_MIN = 15                          # after a structure closes, PREMIUM waits this long before selling again
 CONFIRM_BARS = 3                            # a filtered entry waits this many more candles, then is skipped
 LEAD = {"NIFTY": "BANKNIFTY", "BANKNIFTY": "NIFTY", "FINNIFTY": "BANKNIFTY", "MIDCPNIFTY": "NIFTY"}
-OPEN_MIN, DAY_WIN0, DAY_WIN1 = 9 * 60 + 15, 9 * 60 + 20, 9 * 60 + 45
+OPEN_MIN, DAY_WIN0 = 9 * 60 + 15, 9 * 60 + 20
 TRAP_UNTIL = 14 * 60 + 30
 
 # Python twin of _BF in nse_dashboard.html (the server reloads it from the HTML, so the two never drift)
@@ -199,42 +199,44 @@ def vwap_bands(cs):
     return vw, sd
 
 
-def day_type_series(cs, vw=None, sd=None):
+DRIVE_END = 10 * 60 + 15                     # the opening drive is read on the first hour, 09:15-10:15
+DRIVE_K, DRIVE_PCT = 0.6, 0.003              # trend if |first-hour move| >= 0.6 x VIX's first-hour sigma, else 0.3%
+FIRST_HOUR_VAR = 0.41                        # first hour's share of the day's variance (guide/pro_calib.json clock)
+
+
+def drive_threshold(open_px, vix=None):
+    """Points the first hour must move for a trend day: 0.6 x the first-hour sigma VIX implies (the first hour
+    carries ~41% of the day's variance), or 0.3% of the open without a VIX. The two agree at VIX ~12.4.
+    It describes the first hour and forecasts nothing: from 10:15 to 15:15 the drive's way held on 53% of 1,088 dates
+    since 2018, +3 bp, t 0.9 (drive_eval.py; the 67-77% first quoted came from four lucky months)."""
+    if vix and vix > 0:
+        return DRIVE_K * open_px * vix / 100.0 * math.sqrt(FIRST_HOUR_VAR / 252.0)
+    return DRIVE_PCT * open_px
+
+
+def day_type_series(cs, vw=None, sd=None, vix=None):
     """Twin of the dashboard's _dayType, read after every bar of one session: [(kind, dir)].
-    kind: unknown | forming | range | trend | trend-broken. A VWAP cross (0.25 sigma hysteresis) between 9:20 and
-    9:45 makes a range day; none makes a trend day, which is 'broken' at its first cross after 9:45."""
-    if vw is None:
-        vw, sd = vwap_bands(cs)
+    kind: unknown | forming | range | trend | trend-broken. The OPENING DRIVE decides it at 10:15: the first hour's
+    move (09:15 open to the 10:15 close) of at least drive_threshold() is a trend day its way, less is a range day.
+    A trend day that later closes back through the 09:15 open is 'broken' (the whole drive given back).
+    (It used to be VWAP crosses in 9:20-9:45: that called 61-71% of the real trend days 'range'.)
+    vw / sd are accepted for the old signature and unused."""
     out = []
     if not cs:
         return out
     if ist_min(cs[0]["t"]) > DAY_WIN0:
         return [("unknown", 0)] * len(cs)
-    side = crosses = win_side = 0
-    done, later = False, None
+    o = cs[0]["o"]
+    thr = drive_threshold(o, vix)
+    kind, d, drive = "forming", 0, None
     for i, b in enumerate(cs):
-        m = ist_min(b["t"])
-        if m >= DAY_WIN0:
-            s_, dv = sd[i] or 0.0, b["c"] - vw[i]
-            s = 1 if dv > 0.25 * s_ else -1 if dv < -0.25 * s_ else 0
-            if s:
-                if m < DAY_WIN1:
-                    if side and s != side:
-                        crosses += 1
-                    side = win_side = s
-                else:
-                    done = True
-                    if side and s != side and later is None:
-                        later = b["t"]
-                    if later is None:
-                        side = s
-        if not done:
-            out.append(("forming", 0))
-        elif not win_side or crosses >= 1:
-            out.append(("range", 0))
-        else:
-            d = 1 if side >= 0 else -1
-            out.append(("trend-broken" if later else "trend", d))
+        if drive is None and ist_min(b["t"]) >= DRIVE_END:
+            drive = cs[i - 1]["c"] - o if i else 0.0
+            d = (1 if drive > 0 else -1) if abs(drive) >= thr else 0
+            kind = "trend" if d else "range"
+        if kind == "trend" and (b["c"] - o) * d <= 0:
+            kind = "trend-broken"
+        out.append((kind, d if kind in ("trend", "trend-broken") else 0))
     return out
 
 
@@ -270,11 +272,12 @@ def orb_series(bars, orb_min=15, tf=1, until=11 * 60):
     return out
 
 
-def vwap_series(bars):
-    """The VWAP sigma playbook, by day type (read at 9:45, as the chart's badge):
+def vwap_series(bars, vix=None, fades=False):
+    """The VWAP sigma playbook, by day type (read at 10:15 from the opening drive, as the chart's badge):
        trend day:  buy a pullback that holds +1 sigma (sell one that fails at -1 sigma); flat on a close through VWAP.
-       range day (or a broken trend): fade a close back inside +-2 sigma toward VWAP; flat at VWAP, or 0.5 sigma
-       beyond the band (stop).
+       range day (or a broken trend): no trade. fades=True (drive_eval.py only) takes the fades it used to: a close back
+       inside +-2 sigma toward VWAP; flat at VWAP, or 0.5 sigma beyond the band (stop). Off since 2026-12-13: they lost
+       ~2 bp a trade before costs over 7,564 trades since 2018.
     -> (sides per bar, style per bar: 'trend' | 'fade' | None)."""
     n = len(bars)
     out, sty = [0] * n, [None] * n
@@ -283,7 +286,7 @@ def vwap_series(bars):
         return out, sty
     cs = bars[i0:]
     vw, sd = vwap_bands(cs)
-    dts = day_type_series(cs, vw, sd)
+    dts = day_type_series(cs, vw, sd, vix)
     side, style = 0, None
     for j, b in enumerate(cs):
         kind, d = dts[j]
@@ -301,7 +304,7 @@ def vwap_series(bars):
                     side, style = 1, "trend"
                 elif d < 0 and b["h"] >= v - s and c < v - s:
                     side, style = -1, "trend"
-            elif kind in ("range", "trend-broken"):
+            elif fades and kind in ("range", "trend-broken"):
                 if pc > pv + 2 * ps and v < c < v + 2 * s:
                     side, style = -1, "fade"
                 elif pc < pv - 2 * ps and v - 2 * s < c < v:
@@ -336,15 +339,16 @@ def trap_series(bars, until=TRAP_UNTIL):
     return out
 
 
-def signal_series(cfg, bars):
-    """-> (wanted side per bar, style of the last bar's signal: 'trend' or 'fade')."""
+def signal_series(cfg, bars, vix=None):
+    """-> (wanted side per bar, style of the last bar's signal: 'trend' or 'fade'). vix: the session's India VIX, for
+    the day type's opening-drive threshold (None = 0.3% of the open)."""
     s = cfg.get("strategy") or "RIBBON"
     if s == "EMA":
         return ema_trend(bars, cfg["ema_fast"], cfg["ema_slow"]), "trend"
     if s == "ORB":
         return orb_series(bars, cfg.get("orb_min", 15), cfg.get("tf", 1)), "trend"
     if s == "VWAP":
-        sides, sty = vwap_series(bars)
+        sides, sty = vwap_series(bars, vix)
         return sides, (sty[-1] if sty and sty[-1] else "trend")
     if s == "TRAP":
         return trap_series(bars), "fade"
@@ -818,7 +822,7 @@ class AutoTrader:
             return {"ok": False, "msg": self.msg}
         if len(bars) < ALMA_LEN + 2:
             return {"ok": False, "msg": f"not enough candle history yet ({len(bars)}/{ALMA_LEN + 2} bars)"}
-        series, style = signal_series(c, bars)
+        series, style = signal_series(c, bars, self._vix())
         trend = series[-1]
         if trend == 0:
             return {"ok": False, "msg": f"{self._sname()} has no {'direction' if c['strategy'] in CLASSIC else 'signal'} now"}
@@ -923,6 +927,21 @@ class AutoTrader:
             if self.holding():
                 self._exit_all("profit lock", log=False)
 
+    def _vix(self):
+        """India VIX for the day type's opening-drive threshold: the exchange's open for the day (india_vix_open in the
+        chain payload), else the first one seen this session, kept for the day so the 10:15 read does not move with VIX
+        afterwards (the dashboard's _dtVix does the same). Before 09:16 nothing is kept: the open is still yesterday's."""
+        day = self._day() if self._clk()[0] > OPEN_MIN else None
+        if day is None or getattr(self, "_vix_day", None) != day or not getattr(self, "_vix_val", None):
+            v = None
+            try:
+                ch = self.chain_fn(self.cfg["sym"]) if self.chain_fn else None
+                v = float(ch.get("india_vix_open") or ch.get("india_vix") or 0) or None if ch else None
+            except Exception:  # noqa: BLE001
+                v = None
+            self._vix_day, self._vix_val = day, v
+        return self._vix_val
+
     def _read(self, now):
         c = self.cfg
         if now < self.next_fetch:
@@ -948,7 +967,7 @@ class AutoTrader:
                     self.note("premium selling - waiting for its setup (range day, dealers long gamma)")
             self._premium(bars, now)
             return
-        series, style = signal_series(c, bars)
+        series, style = signal_series(c, bars, self._vix())
         trend = series[-1]
         classic = c["strategy"] in CLASSIC
         with self.lock:
@@ -1097,9 +1116,9 @@ class AutoTrader:
             return False, "dealers short gamma: moves extend", None, False
         if not pin_mode:
             i0 = today_start(bars)
-            kind = day_type_series(bars[i0:])[-1][0] if bars else "unknown"
+            kind = day_type_series(bars[i0:], vix=self._vix())[-1][0] if bars else "unknown"
             if kind not in ("range", "trend-broken"):
-                return False, "day type " + ("still forming (reads at 9:45)" if kind == "forming" else f"is {kind}: premium needs a range day"), None, False
+                return False, "day type " + ("still forming (reads at 10:15)" if kind == "forming" else f"is {kind}: premium needs a range day"), None, False
         if c["gate_vol"]:
             iv, rv = atm_iv(d), realised_vol(bars, c["tf"])
             if not iv or rv is None:
@@ -1218,10 +1237,10 @@ class AutoTrader:
         i0 = today_start(bars)
         cs = bars[i0:] if i0 is not None else []
         if c["gate_day"] and c["strategy"] != "VWAP":            # the VWAP playbook reads the day type itself
-            kind, d = day_type_series(cs)[-1] if cs else ("unknown", 0)
+            kind, d = day_type_series(cs, vix=self._vix())[-1] if cs else ("unknown", 0)
             if style == "trend":
                 if kind != "trend":
-                    return False, "day type " + ("still forming (reads at 9:45)" if kind == "forming" else f"is {kind}, not a trend day")
+                    return False, "day type " + ("still forming (reads at 10:15)" if kind == "forming" else f"is {kind}, not a trend day")
                 if d != side:
                     return False, f"against the {'up' if d > 0 else 'down'} trend day"
             elif kind not in ("range", "trend-broken"):
@@ -1355,7 +1374,7 @@ class AutoTrader:
         """Readings behind the filters, for the tab (memory only: no broker call)."""
         bl = self._bars_last or []
         i0 = today_start(bl)
-        dt = day_type_series(bl[i0:])[-1] if bl else ("unknown", 0)
+        dt = day_type_series(bl[i0:], vix=self._vix())[-1] if bl else ("unknown", 0)
         return {"day": dt[0], "day_dir": dt[1], "book": None if self.book_z is None else round(self.book_z, 2),
                 "gex": None if self.gex_last is None else (1 if self.gex_last >= 0 else -1), "style": self.style,
                 "peak": round(self.peak, 2), "locked": self.locked}

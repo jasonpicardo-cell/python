@@ -1705,6 +1705,7 @@ def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]
         # premium into "+91% a year"
         "futures_dte": _monthly_dte(exp_epochs),
         "india_vix": india_vix(),
+        "india_vix_open": round(float((_ticks.get(INDIA_VIX) or {}).get("open") or 0), 2) or None,   # the day type's threshold: fixed for the day
         # The index's previous close, from the stream, so a tile can show the
         # DAY's change rather than the change since its own last refresh.
         "spot_prev_close": (_ticks.get(ysym) or {}).get("prev_close"),
