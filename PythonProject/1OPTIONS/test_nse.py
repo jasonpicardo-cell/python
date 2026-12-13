@@ -763,7 +763,7 @@ def test_boxes():
     # the bottom-right boxes: the day's 1 sigma from VIX, not a zero-day IV;
     # move-quality legs read from the session only and timed start->extreme
     c = open(DASH, encoding="utf-8").read()
-    check("desk box: day 1σ from India VIX first", "const iv = vix > 0 ? vix : ((d?.dte ?? 0) >= 1 ? aiv : 0);" in c)
+    check("desk box: day 1σ from India VIX first", "const iv = own ? aiv : vix > 0 ? vix : dte >= 1 ? aiv : 0;" in c and "const dm = _dayMove(d)" in _js_func(c, "_deskVolRange"))
     check("desk box: IV change is ATM IV vs ATM IV", "const oldIv = _dhAgo(900)?.aiv;" in c)
     sys.path.insert(0, HERE)
     try:
@@ -969,7 +969,7 @@ def test_strike_picker():
 const RISK_FREE = 0.07; const window = {}; const fmtInt = x => String(x);
 const _store = {}; const localStorage = { getItem: k => _store[k] ?? null, setItem: (k, v) => { _store[k] = String(v); } };
 const _SCALP_KEY = 'sc', _SE_KEY = 'se'; const _pickMem = {}; const state = { symbol: 'NIFTY' };
-const _chart = { candles: [] }; const _isHistorical = () => false; const _dayType = () => null; const _sessionBudget = () => null;
+const _chart = { candles: [] }; const _isHistorical = () => false; const _dayType = () => null; const _sessionBudget = () => null; const _dayMove = () => null;
 const _cfLatch = {}; const _vwapBands = () => ({ vw: [], sd: [] });
 let CONF = 0; const _bookHwConf = () => ({ confirmed: CONF, score: CONF * 70 });
 const _computeGex = () => ({ flip: 24800 });
@@ -6603,7 +6603,7 @@ def main():
     for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_aggressor_flow, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6887,6 +6887,208 @@ console.log(JSON.stringify(posted));""")
     check("trend fix: auto_eval labels each day with that session's VIX (its open when recorded, else the first seen)",
           "day_kind(full, day_vix(s_))" in ae and _AE.day_vix([(0, {"india_vix": None}), (1, {"india_vix": 14}), (2, {"india_vix": 15})]) == 14
           and _AE.day_vix([(0, {"india_vix": 14}), (1, {"india_vix": 15, "india_vix_open": 13})]) == 13 and _AE.day_vix([(0, {})]) is None)
+
+
+def test_widget_audit_fixes():
+    """2026-12-13 widget audit, 18 gaps: day type out of Trade Entries, the repriced gamma flip, flags by size, the
+    band test on the day's band, the Validation addresses, FII/DII, paper settlement at expiry, the rupee stress map,
+    carry in the synthetic spot and the futures basis, one measured yardstick for the day's move, alerts without a
+    direction, trade-window wording, events in Coiled Spring, stock movers off the stream, chain checks on quotes,
+    monthly expiries from the broker's list, the Murrey frame and the Ashtakavarga count."""
+    import importlib, tempfile, shutil, time, calendar as _cal
+    d = open(DASH, encoding="utf-8").read()
+    fn = lambda name: _js_func(d, name)
+    const = lambda name: re.search(r"const " + name + r" = .*?;\n", d, re.S).group(0)
+    S = importlib.import_module("nse_chain_server")
+
+    def node(js):
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+        try:
+            return json.loads(r.stdout.strip().splitlines()[-1]), ""
+        except Exception:  # noqa: BLE001
+            return None, r.stderr[:500]
+
+    # 1. Trade Entries: the day type is not evidence
+    sp = fn("_strikePicker")
+    check("widgets 1: Trade Entries takes neither its regime nor its direction from the day type",
+          "dayT?.kind" not in sp and "dayT.dir" not in sp and "const trending = !!confDir ||" in sp)
+
+    # 2. gamma flip, page and server
+    def book(call_k, put_k):
+        return [{"strike": float(k), "ce_iv": 13.0, "pe_iv": 13.0, "ce_oi": 9000 if k == call_k else 500,
+                 "pe_oi": 9000 if k == put_k else 500} for k in range(24000, 26001, 50)]
+    books = [book(25200, 24800), book(25600, 25000), book(25000, 24500), book(24900, 25100)]
+    js = (fn("_gammaFlip") + "\n" + fn("_raw_computeGex") + "\n" + fn("bsErf") + "\n" + fn("bsNormCdf") + "\n" + fn("bsNormPdf") + "\n"
+          + fn("bsD1D2") + "\n" + fn("bsGreeks") + "\n" + fn("_volT") + f"\nconst B = {json.dumps(books)};\n"
+          "console.log(JSON.stringify(B.map(strikes => { const g = _raw_computeGex({ strikes, underlying_value: 25000, lot_size: 65, dte: 3 });"
+          " return [g.total, g.flip, _gammaFlip(strikes, 25000, 3 / 365, g.total)]; })"
+          ".concat([[0, _gammaFlip(B[0].map(r => ({ ...r, pe_oi: 0 })), 25000, 3 / 365, 1), null]])))")
+    o, err = node(js)
+    ok = bool(o) and all((f is None) or ((f < 25000) == (t > 0)) for t, f, _ in o[:4]) and any(f for _, f, _ in o[:4])
+    check("widgets 2: the flip is below spot when dealers are long gamma, above when short; a calls-only book has none",
+          ok and o[4][1] is None, err or str(o))
+    if o:
+        py = [S.gamma_flip(b, 25000, 3 / 365, o[i][0]) for i, b in enumerate(books)]
+        check("widgets 2: the server's flip equals the page's",
+              all((a is None) == (b[1] is None) and (a is None or abs(a - b[1]) < 0.01) for a, b in zip(py, o)), str((py, o)))
+    check("widgets 2: a missing flip scores nothing (isFinite(null) is true)", "isFinite(gx.flip)" not in d and "gamma_flip(" in open(SRV, encoding="utf-8").read())
+
+    # 3. flags, largest first, in every adapter
+    rows = [{"strike": 100 + i, "ce_oi": 1000, "pe_oi": 1000, "ce_oi_chg": c, "pe_oi_chg": 0} for i, c in enumerate((90, -500, 300))]
+    got = {m: [f["oi_chg"] for f in importlib.import_module(m)._classify_buildups(rows, 101, 1)]
+           for m in ("nse_adapter_zerodha", "nse_adapter_fyers", "nse_adapter_arrow")}
+    check("widgets 3: OI flags come largest change first from every adapter", all(v == [-500, 300, 90] for v in got.values()), str(got))
+
+    # 4, 9, 11, 14, 15. the shared yardstick and what reads it
+    js = ("let NOW = { m: 645, wd: 3 }; const SESS = { open: 555, end: 945, len: 390, cas: 930 }; const state = { symbol: 'NIFTY' };\n"
+          "const _dcIstMin = () => NOW; const _chart = { candles: [] };\n" + const("_DM") + const("_STRADDLE_SD")
+          + "\n".join(fn(n) for n in ("_dayMove", "_dayBandTest", "computeExpectedMove", "computeImaginaryLine")) + r"""
+const D = (o) => ({ symbol: 'NIFTY', underlying_value: 25000, india_vix: 15, atm_iv: 40, dte: 0.2, ...o });
+const n = _dayMove(D()), b = _dayMove(D({ symbol: 'BANKNIFTY' })), f = _dayMove(D({ symbol: 'FINNIFTY', atm_iv: 12, dte: 5 })), f0 = _dayMove(D({ symbol: 'FINNIFTY' }));
+const path = []; for (let m = 540; m <= 950; m += 5) { NOW = { m, wd: 3 }; const x = _dayMove(D()); path.push([x.rem1s, x.rem90, x.rem95]); }
+NOW = { m: 645, wd: 6 }; const sat = _dayMove(D()).rem1s; NOW = { m: 645, wd: 3 };
+const bt = px => _dayBandTest(D({ underlying_value: px, session_ohlc: { open: 25000 } }));
+const K = 25000, T = 5 / 365, C = 200, P = C - 25010 + K * Math.exp(-0.07 * T);
+const row = { strike: K, ce_ltp: C, pe_ltp: P };
+const ch = { atm: K, strikes: [row], underlying_value: 25010, dte: 5 };
+console.log(JSON.stringify({ n: { ...n, at0: n.narrower(0), med: n.narrower(n.typ), big: n.narrower(n.day1s * 5) }, b, f, f0, path, sat,
+  flat: bt(25020), up: bt(25260), dn: bt(24740), im: computeImaginaryLine(ch).gap, em: computeExpectedMove(ch),
+  none: _dayMove(D({ india_vix: 0 })) }));""")
+    o, err = node(js)
+    sg = 25000 * 0.15 / math.sqrt(252)
+    check("widgets 11: Nifty's day comes from VIX (1σ, typical range 0.94σ, 0.50σ left at 10:45), Bank Nifty's from its own table, "
+          "FINNIFTY's from its ATM IV but never an expiry-day IV",
+          o is not None and abs(o["n"]["day1s"] - sg) < 0.01 and abs(o["n"]["typ"] - 0.94 * sg) < 0.01 and abs(o["n"]["rem1s"] - 0.5 * sg) < 0.01
+          and abs(o["b"]["typ"] - 1.26 * sg) < 0.01 and o["f"]["ivSrc"] == "ATM IV" and abs(o["f"]["day1s"] - sg * 12 / 15) < 0.01
+          and o["f0"]["ivSrc"] == "VIX" and o["none"] is None, err or str(o)[:400])
+    check("widgets 11: what is left only shrinks, reaches 0 at the close and on a weekend; the median day reads 50%",
+          o is not None and all(a[k] >= c[k] - 1e-9 for a, c in zip(o["path"], o["path"][1:]) for k in range(3))
+          and o["path"][-1] == [0, 0, 0] and o["sat"] == 0 and all(a[0] <= a[1] <= a[2] for a in o["path"])
+          and o["n"]["at0"] == 0 and o["n"]["med"] == 50 and o["n"]["big"] == 96, err or str(o)[:400])
+    users = ("_deskVolRange", "_sessionBudget", "_pulseCone", "_raw_projectedMove", "_rangeForecast", "_strikePicker", "_dayBandTest", "_raw_pcrByBand")
+    check("widgets 11: every panel that says how far the day goes reads _dayMove", all("_dayMove(" in fn(n) for n in users)
+          and "sigma *=" not in fn("_raw_projectedMove"), str([n for n in users if "_dayMove(" not in fn(n)]))
+    check("widgets 4: the band test is silent near the open and fires one side only at 0.9σ from it",
+          o is not None and o["flat"] is None and o["up"]["dir"] == 1 and o["dn"]["dir"] == -1 and "bandTest.dir < 0" in fn("computeReversalSignals"), err)
+    check("widgets 9: an exact parity chain gives a synthetic spot equal to spot (carry removed)", o is not None and abs(o["im"]) < 1e-6, str(o and o["im"]))
+    check("widgets 14: the move to expiry is 1.25 x the straddle everywhere", o is not None and abs(o["em"]["sd"] / o["em"]["straddle"] - 1.2533) < 1e-3
+          and "vr.straddle * 0.8" not in d and "oneSigma: expMove.sd" in d)
+    js = ("const _netPremiumFlow = () => null;\n" + fn("_positioning") + r"""
+const x = { underlying_value: 25700, futures_price: 25798, futures_dte: 18.16, dte: 4.1 };
+const a = _positioning(x), b = _positioning({ ...x, futures_dte: null });
+console.log(JSON.stringify([a.excess, a.carryRead, b.excess, b.carryRead]));""")
+    o, err = node(js)
+    check("widgets 10: carry runs to the future's own expiry; without that date there is no excess to read",
+          o is not None and abs(o[0] - (98 - 25700 * (math.exp(0.07 * 18.16 / 365) - 1))) < 0.01 and "near fair" in o[1] and o[2] is None and "unknown" in o[3], err or str(o))
+
+    # 5, 8, 12, 13: wording and addresses
+    check("widgets 5: the Validation panels do not add ?symbol= to a helper that adds its own",
+          not re.search(r"_lvlFetch\([`'\"][^)]*\?symbol=", d) and "_lvlFetch('/api/alert-journal')" in d and "_lvlFetch('/api/confluence-backtest')" in d)
+    check("widgets 5: the confluence backtest gives no verdict under 100 touches", S.CONFLUENCE_MIN_TOUCHES == 100
+          and "total >= CONFLUENCE_MIN_TOUCHES" in open(SRV, encoding="utf-8").read() and "needs 100" in d)
+    check("widgets 8: the stress map says rupees", "PREMIUM POINTS per book" not in d and "P&amp;L in ₹ for the whole book" in d)
+    check("widgets 13: the trade windows claim only what was measured", "highest-quality trend entries" not in d and "53% of days" in d
+          and "no tested edge in trend entries" in d)
+    e = {"symbol": "NIFTY", "entry_spot": 25000, "outcome_pts": 60, "favorable": True}
+    check("widgets 12: an alert with no direction is never a win, on the page or in old server rows",
+          S._alert_clean(dict(e, polarity="p"))["favorable"] is None and S._alert_clean(dict(e, polarity="s"))["favorable"] is True
+          and "polarity === 's' ? move > 0 : null" in fn("_logAlertOutcome"))
+
+    # 6. FII / DII
+    check("widgets 6: NSE's `category` field is read, starred or not; the page keeps ₹ crore",
+          [S._fii_category({"category": c}) for c in ("DII **", "FII/FPI *", "FII/FPI")] == ["DII", "FII", "FII"] and "(v / 100).toFixed(0) + 'Cr'" not in d)
+
+    # 7. paper trades settle at expiry
+    tmp = tempfile.mkdtemp()
+    P = S.nse_paper_trades
+    saved = P.TRADES_FILE
+    try:
+        from pathlib import Path
+        P.TRADES_FILE = Path(tmp) / "pt.json"
+        os.makedirs(os.path.join(tmp, "archive"))
+        with open(os.path.join(tmp, "archive", "index_daily.csv"), "w") as f:
+            f.write("date,index,open,high,low,close\n2026-12-08,Nifty 50,25885,26142,25873,26150\n")
+        leg = lambda a, t, k, p, x="08-Dec-2026": {"action": a, "option_type": t, "strike": k, "qty_lots": 1, "premium": p, "expiry": x, "instrument_type": "OPTION"}
+        P.save_trades([{"id": i, "symbol": "NIFTY", "lot_size": 65, "status": "open", "legs": L} for i, L in (
+            ("done", [leg("SELL", "PE", 25550, 50), leg("SELL", "CE", 26000, 60), leg("BUY", "CE", 26100, 35)]),
+            ("live", [leg("SELL", "CE", 26000, 60), leg("BUY", "CE", 26000, 160, "29-Dec-2026")]),
+            ("wait", [leg("SELL", "CE", 26000, 60, "10-Dec-2026")]))])
+        at = lambda y, m, dd, hh, mm: _cal.timegm((y, m, dd, hh, mm, 0)) - 19800
+        early = S.settle_expired_paper_trades(now=at(2026, 12, 8, 15, 0), root=tmp)
+        ids = S.settle_expired_paper_trades(now=at(2026, 12, 13, 12, 0), root=tmp)
+        t = {x["id"]: x for x in P.load_trades()}
+        gross = (50 + 60 - 150 - 35 + 50) * 65
+        cost = round(S._compute_brokerage_cost(t["done"]["legs"], 65) + 50 * 65 * 0.0015, 2)
+        check("widgets 7: an expired paper trade closes at the official close's intrinsic value less charges, dated to its expiry; "
+              "not before the close, not with a live leg, not without an archived close",
+              early == [] and ids == ["done"] and abs(t["done"]["exit_pnl"] - (gross - cost)) < 0.02 and t["done"]["exit_reason"] == "expired"
+              and time.strftime("%Y-%m-%d", time.gmtime(t["done"]["closed_at"] + 19800)) == "2026-12-08"
+              and t["live"]["status"] == t["wait"]["status"] == "open", str((early, ids, t["done"])))
+        now = at(2026, 12, 13, 12, 0)
+        check("widgets 7: an expired leg is never priced from a live chain",
+              S._leg_settlement("NIFTY", leg("SELL", "CE", 26000, 60), now, tmp) == (True, 150.0)
+              and S._leg_settlement("NIFTY", leg("SELL", "CE", 26000, 60, "10-Dec-2026"), now, tmp) == (True, None)
+              and S._leg_settlement("NIFTY", leg("SELL", "CE", 26000, 60, "29-Dec-2026"), now, tmp) == (False, None)
+              and "_leg_settlement(trade" in open(SRV, encoding="utf-8").read())
+    finally:
+        P.TRADES_FILE = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # 16. movers and strength: the stocks on the stream
+    import nse_fno_movers as M
+    q = lambda p, pc, hi, lo: {"lastPrice": p, "previousClose": pc, "pChange": round((p - pc) / pc * 100, 2), "dayHigh": hi, "dayLow": lo, "open": pc}
+    mv = M.movers_from_stocks({"AAA": q(102, 100, 103, 99), "BBB": q(101, 100, 102, 99), "CCC": q(100.5, 100, 101, 99)})
+    check("widgets 16: movers are stocks against yesterday's close, and on an all-up day nothing is called a loser",
+          [x["symbol"] for x in mv["gainers"]] == ["AAA", "BBB", "CCC"] and mv["losers"] == [] and mv["source"] != "pending", str(mv))
+    hi_, lo_ = (S._strength_row("X", {"price": 102, "prevClose": 100, "high": h, "low": l, "open": 100}) for h, l in ((102, 99), (106, 101.5)))
+    Z = importlib.import_module("nse_adapter_zerodha")
+    keep = (dict(Z._eq_key), dict(Z._ticks), set(Z._subscribed))
+    try:
+        Z._eq_key.update(ZZA="NSE:ZZA", ZZB="NSE:ZZB", ZZC="NSE:ZZC")
+        nowt = time.time()
+        for k, ts in (("NSE:ZZA", nowt), ("NSE:ZZB", nowt - 2 * 86400), ("NSE:ZZC", nowt)):
+            Z._ticks[k] = {"ltp": 102.0, "prev_close": 100.0, "ts": ts}
+        for k in ("NSE:ZZA", "NSE:ZZB"):
+            Z._subscribed.add(k) if hasattr(Z._subscribed, "add") else Z._subscribed.update({k: 1})
+        snap = Z.equity_snapshot()
+        check("widgets 16: the stream snapshot holds today's streamed stocks only; holding the high outranks fading from it",
+              "ZZA" in snap and "ZZB" not in snap and "ZZC" not in snap and snap["ZZA"]["pChange"] == 2.0 and hi_["score"] > lo_["score"], str(list(snap)[:5]))
+    finally:
+        for k in ("ZZA", "ZZB", "ZZC"):
+            Z._eq_key.pop(k, None); Z._ticks.pop("NSE:" + k, None)
+            if "NSE:" + k not in keep[2]:
+                (Z._subscribed.discard if hasattr(Z._subscribed, "discard") else lambda x: Z._subscribed.pop(x, None))("NSE:" + k)
+
+    # 15, 17, 18. Coiled Spring events, chain consistency, expiries, Murrey, Ashtakavarga
+    js = ("const _coilState = { ivHist: [] }; const SESS = { len: 390 }; const _realizedVol = () => ({ vol: 10 }); const _volT = x => x / 365;\n"
+          "const _chart = { interval: 1, candles: Array.from({ length: 45 }, (_, i) => ({ h: 101, l: 100, c: 100 + i % 2 })) };\n"
+          + "\n".join(fn(n) for n in ("_coiledSpring", "_surfaceArbCheck", "_monthlyExpiries", "computeMurrey", "renderVedicAshtaka"))
+          + "\n" + const("_AV_RULES") + r"""
+const iso = k => new Date(Date.now() + 5.5 * 3600000 + k * 86400000).toISOString().slice(0, 10);
+const coil = ev => { globalThis._proG = { d: { clocks: { events: ev } } }; return _coiledSpring({ underlying_value: 100, atm_iv: 12, dte: 5, strikes: [] }).event; };
+const st = [100, 110, 120, 130, 140].map((k, i) => ({ strike: k, ce_bid: 50 - 9 * i, ce_ask: 51 - 9 * i, ce_ltp: i === 2 ? 60 : 50 - 9 * i, ce_iv: 12 }));
+const crossed = st.map((r, i) => i === 2 ? { ...r, ce_bid: 45, ce_ask: 46 } : r);
+const noq = st.map(r => ({ ...r, ce_bid: 0, ce_ask: 0 }));
+const t0 = new Date(2026, 11, 13);
+const mon = l => _monthlyExpiries(l, t0).map(x => `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`);
+const list = ['15-Dec-2026', '22-Dec-2026', '29-Dec-2026', '05-Jan-2027', '12-Jan-2027', '25-Jan-2027', '23-Feb-2027', '30-Mar-2027'];
+let bad = 0; for (let l = 25000; l < 26000; l += 7) for (const r of [3, 60, 204, 511, 900]) for (const p of [l - 40, l + r / 2, l + r + 40]) {
+  const m = computeMurrey(l + r, l, p); if (m.base > Math.min(l, p) || m.base + m.frame < Math.max(l + r, p) || Math.abs(m.step * 8 - m.frame) > 1e-9) bad++; }
+let out = { innerHTML: '' }; const document = { getElementById: () => out }; const _astAyanamsa = () => 0;
+const _planetLongitudes = () => ({ Sun: 5, Moon: 5, Mars: 5, Mercury: 5, Jupiter: 5, Venus: 5, Saturn: 5 });
+renderVedicAshtaka(new Date()); const bind = [...out.innerHTML.matchAll(/(\d+) bindus<\/span>/g)].map(m => +m[1]);
+console.log(JSON.stringify({ ev: coil([{ date: iso(0), label: 'RBI policy (10:00 IST)' }]), far: coil([{ date: iso(9), label: 'x' }]),
+  ok: _surfaceArbCheck({ strikes: st }).count, crossed: _surfaceArbCheck({ strikes: crossed }).count, noq: _surfaceArbCheck({ strikes: noq }).checked,
+  mon: mon(list), fb: mon([]), bad, bind, rules: Object.values(_AV_RULES).flat().length }));""")
+    o, err = node(js)
+    check("widgets 15: a dated event today raises Coiled Spring's event row; one nine days off does not",
+          o is not None and o["ev"] and o["ev"]["label"] == "RBI policy today" and o["ev"]["weight"] == 0.8 and o["far"] is None, err or str(o and o["ev"]))
+    check("widgets 17: chain consistency reads bid and offer: a stale last price is no violation, a crossed quote is, no quotes is no verdict",
+          o is not None and o["ok"] == 0 and o["crossed"] > 0 and o["noq"] == 0 and "r.checked < 5" in d, err or str(o)[:300])
+    check("widgets 18: monthly expiries follow the broker's list (25 Jan, not the 26 Jan holiday), last Tuesday only without one",
+          o is not None and o["mon"] == ["2026-12-29", "2027-1-25", "2027-2-23", "2027-3-30"] and o["fb"][0] == "2026-12-29" and o["fb"][1] == "2027-1-26", err or str(o and o["mon"]))
+    check("widgets 18: the Murrey frame always covers the swing and the price; Ashtakavarga scores all 12 signs",
+          o is not None and o["bad"] == 0 and len(o["bind"]) == 12 and sum(o["bind"]) == o["rules"] and sum(1 for x in o["bind"] if x) > 9, err or str(o)[:400])
 
 
 if __name__ == "__main__":

@@ -4811,6 +4811,9 @@ def _cluster_zones(levels, tol_frac):
             zones.append({"center": price, "members": [(price, w, lbl)], "score": w})
     return zones
 
+CONFLUENCE_MIN_TOUCHES = 100
+
+
 def compute_confluence_backtest(symbol, min_score=3):
     """For each recorded snapshot, build confluence zones, then measure: when
     spot came within 0.1%% of a zone, did it bounce (reverse >=0.15%% away) or
@@ -4860,7 +4863,8 @@ def compute_confluence_backtest(symbol, min_score=3):
     # headline: does bounce rate rise with score? (correlation sign)
     scored = [(r["score"], r["bounce_rate"]) for r in rows if r["bounce_rate"] is not None and r["touches"] >= 3]
     trend = None
-    if len(scored) >= 2:
+    # a slope through five buckets of 2-12 touches is noise: 27 touches read "rising, the weighting is earning its keep"
+    if len(scored) >= 2 and total >= CONFLUENCE_MIN_TOUCHES:
         xs = [x for x, _ in scored]; ys = [y for _, y in scored]
         mx = sum(xs) / len(xs); my = sum(ys) / len(ys)
         num = sum((x - mx) * (y - my) for x, y in scored)
@@ -4893,6 +4897,8 @@ def _alert_clean(e):
         return e
     if abs(o) > 0.03 * sp:
         return None
+    if e.get("polarity") not in ("r", "s") and e.get("favorable") is not None:
+        e = dict(e, favorable=None)          # VWAP, pivot, POC: no direction implied, so any move counted as a win
     if abs(o) < 0.0004 * sp and e.get("favorable") is not None:
         e = dict(e, favorable=None)
     return e
@@ -5225,6 +5231,31 @@ def _parse_bhavcopy_row(csv_text: str, name_aliases: list[str]) -> dict | None:
             if H > L > 0 and C > 0:
                 return {"O": O or C, "H": H, "L": L, "C": C}
     return None
+
+
+def _stream_equities() -> dict:
+    """{symbol: quote row} of the F&O stocks the broker is already streaming; {} when the source has none."""
+    if not _is_broker():
+        return {}
+    try:
+        snap = getattr(_broker(), "equity_snapshot", None)
+        rows = snap() if snap else {}
+    except Exception:  # noqa: BLE001
+        return {}
+    return rows if len(rows) >= 10 else {}
+
+
+def _strength_row(sym, d):
+    """One name's strength score from {price, prevClose, high, low, open}; None without a price and a close."""
+    ltp, prev, hi, lo, opn = (float(d.get(k) or 0) for k in ("price", "prevClose", "high", "low", "open"))
+    if not ltp or not prev:
+        return None
+    pchg, rng = (ltp - prev) / prev * 100, hi - lo
+    pos = ((ltp - lo) / rng) if rng > 0 else 0.5
+    norm = (pchg / (rng / prev * 100)) if rng > 0 else 0
+    score = pchg * 0.6 + (pos - 0.5) * 100 * 0.25 + max(-3.0, min(3.0, norm)) * 1.5
+    return {"symbol": sym, "ltp": round(ltp, 2), "pchg": round(pchg, 2), "open": round(opn, 2), "high": round(hi, 2),
+            "low": round(lo, 2), "prev": round(prev, 2), "range_pos": round(pos, 3), "score": round(score, 2)}
 
 
 def fetch_live_stock(symbol: str, fetcher, headers) -> dict | None:
@@ -5703,6 +5734,118 @@ def _build_response(symbol: str, expiry: str | None, band: int) -> dict:
     return response
 
 
+def gamma_flip(strikes, spot, T, total):
+    """The spot at which the book's net gamma, repriced there, changes sign: below spot when the book is long gamma
+    (total > 0), above it when short, so it can never contradict `total`. None without a crossing within 4%.
+    Twin of _gammaFlip in nse_dashboard.html."""
+    import math
+    if not spot or not T or T <= 0 or not total:
+        return None
+    legs = []
+    for s in strikes:
+        for iv, q in ((s.get("ce_iv"), s.get("ce_oi") or 0), (s.get("pe_iv"), -(s.get("pe_oi") or 0))):
+            v = (iv or 0) / 100.0
+            if v > 0.01 and q and (s.get("strike") or 0) > 0:
+                legs.append((s["strike"], v * math.sqrt(T), (0.07 + v * v / 2) * T, q))
+    if not legs:
+        return None
+
+    def net(S):
+        return sum(q * math.exp(-((math.log(S / K) + dr) / sd) ** 2 / 2) / sd for K, sd, dr, q in legs)
+    way, want, prev = (-1, 1, spot) if total > 0 else (1, -1, spot)
+    for k in range(1, 41):
+        S = spot * (1 + way * k / 1000)
+        if net(S) * want <= 0:
+            a, b = prev, S
+            for _ in range(20):
+                m = (a + b) / 2
+                if net(m) * want > 0:
+                    a = m
+                else:
+                    b = m
+            return (a + b) / 2
+        prev = S
+    return None
+
+
+# ── paper trades past their expiry ───────────────────────────────────────────
+_ARCHIVE_INDEX = {"NIFTY": "Nifty 50", "BANKNIFTY": "Nifty Bank", "FINNIFTY": "Nifty Financial Services",
+                  "MIDCPNIFTY": "Nifty Midcap Select"}
+_daily_close_cache = {"key": None, "rows": {}}
+
+
+def _official_close(symbol, day, root=None):
+    """The index's official close on `day` (archive/index_daily.csv, NSE's own file), or None until it is archived."""
+    import nse_archive
+    root = root or _DATA_ROOT
+    p = _os.path.join(root, "archive", "index_daily.csv")
+    try:
+        key = (p, _os.path.getmtime(p))
+    except OSError:
+        return None
+    if _daily_close_cache["key"] != key:
+        _daily_close_cache.update(rows=nse_archive.read_daily(root), key=key)
+    r = _daily_close_cache["rows"].get((day, _ARCHIVE_INDEX.get(symbol.upper())))
+    return r[3] if r else None
+
+
+def _leg_expiry(leg):
+    from datetime import datetime as _d
+    for f in ("%d-%b-%Y", "%Y-%m-%d"):
+        try:
+            return _d.strptime(str(leg.get("expiry") or ""), f).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _leg_settlement(symbol, leg, now=None, root=None):
+    """(expired, value): the leg's cash value at its expiry's official close; value None while that close is not in
+    the archive. An expired leg used to be priced from whatever chain the server had, so a trade that expired on
+    8 Dec still moved the Desk's Day P&L on the 13th."""
+    exp = _leg_expiry(leg)
+    g = time.gmtime((now or time.time()) + 19800)
+    if exp is None or (g.tm_year, g.tm_mon, g.tm_mday, g.tm_hour * 60 + g.tm_min) < (exp.year, exp.month, exp.day, SESSION_END_MIN):
+        return False, None
+    c = _official_close(symbol, exp, root)
+    if c is None:
+        return True, None
+    if leg.get("instrument_type") == "FUTURES":
+        return True, c
+    k = float(leg["strike"])
+    return True, max(0.0, c - k if leg.get("option_type") == "CE" else k - c)
+
+
+def settle_expired_paper_trades(now=None, root=None):
+    """Close every open paper trade whose legs have all expired, at their cash settlement value less the entry charges
+    and the exercise STT on bought legs that finish in the money. Dated to the last expiry, so it is not counted as
+    today's P&L. A trade whose closing price is not archived yet stays open. -> ids settled."""
+    import calendar
+    from nse_trade import CHARGES
+    trades, done = nse_paper_trades.load_trades(), []
+    for t in trades:
+        if t.get("status") != "open" or not t.get("legs"):
+            continue
+        vals = [_leg_settlement(t["symbol"], leg, now, root) for leg in t["legs"]]
+        if not all(x and v is not None for x, v in vals):
+            continue
+        gross = stt = 0.0
+        for leg, (_x, v) in zip(t["legs"], vals):
+            units = leg["qty_lots"] * t["lot_size"]
+            gross += (1 if leg["action"] == "BUY" else -1) * (v - (leg.get("premium") or 0)) * units
+            if leg["action"] == "BUY" and leg.get("instrument_type") != "FUTURES":
+                stt += v * units * CHARGES["stt_sell"]
+        costs = round(_compute_brokerage_cost(t["legs"], t["lot_size"]) + stt, 2)
+        last = max(_leg_expiry(leg) for leg in t["legs"])
+        t.update(status="closed", exit_reason="expired", exit_pnl=round(gross - costs, 2), brokerage_deducted=costs,
+                 closed_at=calendar.timegm((last.year, last.month, last.day, 0, 0, 0)) + SESSION_END_MIN * 60 - 19800)
+        done.append(t["id"])
+    if done:
+        nse_paper_trades.save_trades(trades)
+        print(f"[paper] settled at expiry: {', '.join(done)}")
+    return done
+
+
 def _compute_brokerage_cost(legs: list[dict], lot_size: int, brokerage_per_order: float = 20.0) -> float:
     """Compute total NSE F&O options transaction costs for a set of legs.
     Same formula as the JS implementation — see the JS comment block for rate
@@ -5745,6 +5888,12 @@ def _compute_open_trade_pnl(trade: dict) -> float | None:
         try:
             total = 0.0
             for leg in trade["legs"]:
+                gone, val = _leg_settlement(trade["symbol"], leg)
+                if gone:
+                    if val is None:
+                        return None            # expired, official close not archived yet
+                    total += (1 if leg["action"] == "BUY" else -1) * (val - leg["premium"]) * leg["qty_lots"]
+                    continue
                 d, _m = _cached_chain(trade["symbol"], leg.get("expiry"), 12, client="paper", max_age=60)
                 if not d or not d.get("strikes"):
                     raise RuntimeError("no chain")
@@ -7925,6 +8074,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/paper-trades":
             status_filter = qs.get("status", ["all"])[0]
             try:
+                settle_expired_paper_trades()
                 trades = nse_paper_trades.get_trades(status_filter)
                 for t in trades:
                     if t["status"] == "open":
@@ -9884,8 +10034,7 @@ class Handler(BaseHTTPRequestHandler):
                         dte = max(0.25, s.get("dte") or 1)
                         T = dte / 365.0
                         lot = s.get("lot_size") or 75
-                        per_strike, cum, flip = {}, 0.0, None
-                        rows = []
+                        per_strike, near = {}, []
                         for st_ in strikes:
                             k = st_.get("strike")
                             if not k or abs(k - spot) / spot > 0.05:
@@ -9895,13 +10044,10 @@ class Handler(BaseHTTPRequestHandler):
                             # same naive dealer convention as the client GEX panel
                             gex = (gc * (st_.get("ce_oi") or 0) - gp * (st_.get("pe_oi") or 0)) * lot * spot * spot * 0.01
                             per_strike[k] = round(gex)
-                            rows.append((k, gex))
-                        rows.sort()
-                        for k, g in rows:
-                            prev = cum
-                            cum += g
-                            if flip is None and prev < 0 <= cum and k:
-                                flip = k
+                            near.append((gex, st_))
+                        cum = sum(g for g, _s in near)
+                        flip = gamma_flip([s_ for _g, s_ in near], spot, T, cum)
+                        flip = round(flip, 1) if flip else None
                         king = max(per_strike.items(), key=lambda kv: abs(kv[1]))[0] if per_strike else None
                         cols.append({"t": bucket, "spot": round(spot, 2),
                                      "gex": per_strike, "total": round(cum),
@@ -10550,9 +10696,20 @@ class Handler(BaseHTTPRequestHandler):
                 universe_cap = max(20, min(220, int(qs.get("cap", ["120"])[0])))
             except Exception:
                 universe_cap = 120
+            live = _stream_equities()
+            if live:                                  # the F&O stocks already streaming: no request at all
+                rows = [r for r in (_strength_row(s, {"price": q["lastPrice"], "prevClose": q["previousClose"],
+                                                      "high": q["dayHigh"], "low": q["dayLow"], "open": q["open"]})
+                                    for s, q in live.items()) if r]
+                rows.sort(key=lambda x: -x["score"])
+                n = min(top, len(rows) // 2)          # never the same name on both lists
+                self._send_json({"index": f"F&O stocks on the {BROKER_NAME} stream", "requested": "auto",
+                                 "count": len(rows), "scanned": len(rows), "strong": rows[:n],
+                                 "weak": rows[-n:][::-1] if n else [], "asOf": time.strftime("%H:%M:%S")})
+                return
             ftch = _shared_fetcher if (_shared_fetcher and getattr(_shared_fetcher, "_warmed", False)) else None
             if ftch is None:
-                self._send_json({"error": "session not warmed - load an option chain first", "rows": []})
+                self._send_json({"error": "no stock prices on the stream yet - open the Constituents panel or load a chain", "rows": []})
                 return
             try:
                 global _strength_cache
@@ -10601,27 +10758,7 @@ class Handler(BaseHTTPRequestHandler):
 
                 def _one(sym):
                     try:
-                        d = fetch_live_stock(sym, ftch, h)
-                        if not d:
-                            return None
-                        ltp = float(d.get("price") or 0)
-                        prev = float(d.get("prevClose") or 0)
-                        hi = float(d.get("high") or 0)
-                        lo = float(d.get("low") or 0)
-                        opn = float(d.get("open") or 0)
-                        if not ltp or not prev:
-                            return None
-                        pchg = (ltp - prev) / prev * 100
-                        rng = hi - lo
-                        pos = ((ltp - lo) / rng) if rng > 0 else 0.5
-                        norm = (pchg / (rng / prev * 100)) if rng > 0 else 0
-                        score = (pchg * 0.6
-                                 + (pos - 0.5) * 100 * 0.25
-                                 + max(-3.0, min(3.0, norm)) * 1.5)
-                        return {"symbol": sym, "ltp": round(ltp, 2), "pchg": round(pchg, 2),
-                                "open": round(opn, 2), "high": round(hi, 2), "low": round(lo, 2),
-                                "prev": round(prev, 2), "range_pos": round(pos, 3),
-                                "score": round(score, 2)}
+                        return _strength_row(sym, fetch_live_stock(sym, ftch, h) or {})
                     except Exception:
                         return None
 
@@ -10761,7 +10898,8 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/fno-movers":
-            self._send_json(nse_fno_movers.get_movers())
+            rows = _stream_equities()
+            self._send_json(nse_fno_movers.movers_from_stocks(rows) if rows else nse_fno_movers.get_movers())
             return
 
         if parsed.path == "/api/straddle-history":
@@ -10991,6 +11129,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json({"error": f"Unknown route: {parsed.path}"}, status=404)
 
 
+def _fii_category(row) -> str:
+    """NSE calls the field `category` and marks it ("DII **", "FII/FPI *"); the page wants FII or DII."""
+    c = str(row.get("category") or row.get("name") or "").upper()
+    return "DII" if c.startswith("DII") else "FII" if c.startswith(("FII", "FPI")) else c
+
+
 def _fetch_fii_dii() -> dict:
     """Fetch FII/DII provisional equity activity from NSE (5-minute cache)."""
     global _fii_dii_cache, _shared_fetcher
@@ -11007,7 +11151,7 @@ def _fetch_fii_dii() -> dict:
             timeout=12,
         )
         raw = r.json()
-        # NSE returns a list of dicts: date, name, buyValue, sellValue, netValue
+        # NSE returns a list of dicts: date, category, buyValue, sellValue, netValue (₹ crore)
         if not isinstance(raw, list) or not raw:
             return {"error": f"Unexpected response shape from NSE"}
         # Most-recent first; take last 5 trading days
@@ -11015,7 +11159,7 @@ def _fetch_fii_dii() -> dict:
         for row in raw[:10]:
             records.append({
                 "date":      row.get("date", ""),
-                "category":  row.get("name", ""),
+                "category":  _fii_category(row),
                 "buy":       row.get("buyValue", 0),
                 "sell":      row.get("sellValue", 0),
                 "net":       row.get("netValue", 0),

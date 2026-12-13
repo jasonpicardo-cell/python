@@ -564,6 +564,9 @@ def _classify_buildups(strikes, atm, gap, threshold_pct=8.0):
                           "label": ("Fresh put writing (support building)"
                                     if pe_chg > 0 else
                                     "Put unwinding (support weakening)")})
+    # largest OI change first, as the NSE source does: readers take the first few, and in strike order
+    # those were always the lowest strikes, i.e. put writing below spot
+    flags.sort(key=lambda f: abs(f["oi_chg"]), reverse=True)
     return flags
 
 

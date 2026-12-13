@@ -75,6 +75,18 @@ def record_spot_price(symbol: str, spot: float) -> None:
             entry["ts"] = time.time()
 
 
+def movers_from_stocks(rows: dict, top_n: int = 5) -> dict:
+    """The panel's shape from {symbol: quote row} of F&O STOCKS (change against yesterday's close). A falling
+    stock is never a "gainer" because the whole list fell, nor the reverse."""
+    m = [{"symbol": s, "ltp": r["lastPrice"], "prev_close": r["previousClose"], "pct_change": r["pChange"],
+          "volume": r.get("totalTradedVolume") or 0, "is_fno": True}
+         for s, r in rows.items() if r.get("lastPrice") and r.get("previousClose")]
+    up, down = _rank(m, top_n)
+    return {"gainers": [x for x in up if x["pct_change"] > 0], "losers": [x for x in down if x["pct_change"] < 0],
+            "as_of": time.strftime("%H:%M:%S"), "count": len(m), "source": "stream",
+            "note": f"{len(m)} F&O stocks on the live stream, change from yesterday's close."}
+
+
 def start_background_worker(get_shared_fetcher, lot_size_fetcher) -> None:
     """Launch the 90-second background refresh thread.  Call once at server start."""
     global _worker_thread

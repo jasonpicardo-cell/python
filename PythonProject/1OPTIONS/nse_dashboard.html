@@ -5910,19 +5910,19 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         if (!byDate[rec.date]) byDate[rec.date] = {};
         byDate[rec.date][rec.category] = rec;
       }
-      const dates = Object.keys(byDate).sort().reverse().slice(0, 5);
+      const dates = Object.keys(byDate).sort((a, b) => Date.parse(b) - Date.parse(a)).slice(0, 5);
       let html = `<div class="fiidii-row fiidii-head">
         <span>Date</span><span>FII Net</span><span>DII Net</span><span>Combined</span></div>`;
       for (const dt of dates) {
         const fii = byDate[dt]['FII/FPI'] || byDate[dt]['FII'] || {};
         const dii = byDate[dt]['DII'] || {};
-        const fiiNet = parseFloat(fii.net || 0);
-        const diiNet = parseFloat(dii.net || 0);
-        const comb   = fiiNet + diiNet;
+        const num = r => { const v = parseFloat(String(r.net ?? '').replace(/,/g, '')); return isFinite(v) ? v : null; };   // missing is —, never 0
+        const fiiNet = num(fii), diiNet = num(dii);
+        const comb   = fiiNet == null || diiNet == null ? null : fiiNet + diiNet;
         const fc = fiiNet >= 0 ? 'pos-txt' : 'neg-txt';
         const dc = diiNet >= 0 ? 'pos-txt' : 'neg-txt';
         const cc = comb   >= 0 ? 'pos-txt' : 'neg-txt';
-        const fmt = v => (v >= 0 ? '+' : '') + (v / 100).toFixed(0) + 'Cr';
+        const fmt = v => v == null ? '—' : (v >= 0 ? '+' : '−') + '₹' + Math.abs(Math.round(v)).toLocaleString('en-IN') + ' Cr';   // NSE publishes ₹ crore
         html += `<div class="fiidii-row">
           <span style="color:var(--muted-2);">${dt}</span>
           <span class="${fc}">${fmt(fiiNet)}</span>
@@ -5934,8 +5934,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       // FII score badge
       const fiiRows = dates.map(dt => {
         const fii = byDate[dt]['FII/FPI'] || byDate[dt]['FII'] || {};
-        return { fii_net_val: parseFloat(fii.net || 0) };
-      });
+        return { fii_net_val: parseFloat(String(fii.net ?? '').replace(/,/g, '')) };
+      }).filter(r => isFinite(r.fii_net_val));
       _renderFiiScore(fiiRows);
     } catch (e) {
       bodyEl.innerHTML = `<div style="font-size:10px;color:var(--neg);">Failed: ${escapeHtml(String(e))}</div>`;
@@ -7246,14 +7246,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       <circle cx="${xs[n-1].toFixed(1)}" cy="${ys[n-1].toFixed(1)}" r="2.5" fill="${col}"/>`;
     if (rng) rng.textContent = `${fmtInt(lo)}–${fmtInt(hi)} (${fmtInt(hi-lo)}pts)`;
     // Realized vs implied
-    const em = state._expectedMoves;
-    if (rvi && em) {
-      const range   = hi - lo;
-      const implied = em.up1 - (em.up1 + em.down1)/2;  // 1σ one-side = half-range
-      const fullImp = implied * 2;  // full implied range
-      const pct     = fullImp > 0 ? Math.round(range / fullImp * 100) : 0;
-      const cls     = pct >= 80 ? 'neg-txt' : pct >= 50 ? '' : 'pos-txt';
-      rvi.innerHTML = `Range used: <span class="${cls}">${pct}%</span> of 1σ`;
+    if (rvi) {
+      const vr = _deskVolRange(state.lastData), so = state.lastData?.session_ohlc;
+      const range = vr?.rng ?? (so?.high && so?.low ? so.high - so.low : null);
+      if (vr && range != null) {
+        const pct = Math.round(range / vr.typ * 100), wide = _dayMove(state.lastData).narrower(range);
+        rvi.innerHTML = `Range used: <span class="${wide >= 80 ? 'neg-txt' : wide >= 50 ? '' : 'pos-txt'}">${pct}%</span> of a typical day`;
+      } else rvi.innerHTML = '';
     }
   }
 
@@ -7693,14 +7692,14 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // ======================================================================
   function _renderFiiScore(rows) {
     const el = document.getElementById('fiiScoreBadge');
-    if (!el || !rows?.length) return;
+    if (!el) return;
+    if (!rows?.length) { el.innerHTML = ''; return; }
     const todayNet = rows[0]?.fii_net_val ?? rows[0]?.fii_net ?? 0;
     if (!todayNet && todayNet !== 0) { el.innerHTML=''; return; }
-    const avg5 = rows.reduce((s,r)=>s+(r.fii_net_val??r.fii_net??0),0)/rows.length;
-    const cls  = todayNet > avg5*0.2 ? 'bull' : todayNet < avg5*-0.2 ? 'bear' : 'neut';
+    const cls  = todayNet > 0 ? 'bull' : todayNet < 0 ? 'bear' : 'neut';
     const dir  = todayNet > 0 ? '▲' : todayNet < 0 ? '▼' : '→';
     const lbl  = todayNet > 0 ? 'Bullish' : todayNet < 0 ? 'Bearish' : 'Neutral';
-    el.innerHTML = `<span class="fii-score-badge ${cls}" title="FII net today vs 5-day avg. ${lbl} bias.">${dir} FII ${lbl}<i class="hi" data-h="fii-score">i</i></span>`;
+    el.innerHTML = `<span class="fii-score-badge ${cls}" title="FII cash-market net on the latest published day.">${dir} FII ${lbl}<i class="hi" data-h="fii-score">i</i></span>`;
   }
 
   // ======================================================================
@@ -7976,6 +7975,43 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     return flip;
   }
 
+  // Zero-gamma level: the SPOT at which the whole book's net gamma, repriced
+  // there, changes sign. Running the per-strike bars up until they crossed zero
+  // (the old method) always landed above spot (1,256 of 1,259 replay snapshots),
+  // so it read "below the flip, amplifies" exactly when the total read "damps".
+  // Searched below spot when the book is long gamma and above it when short, so
+  // "spot above the flip" and "total > 0" can never disagree. Null when there is
+  // no crossing within 4%: callers must then score nothing.
+  // Twin: gamma_flip() in nse_chain_server.py.
+  function _gammaFlip(strikes, spot, T, total) {
+    if (!(spot > 0) || !(T > 0) || !total) return null;
+    const legs = [];
+    for (const s of strikes) {
+      for (const [iv, q] of [[s.ce_iv, s.ce_oi || 0], [s.pe_iv, -(s.pe_oi || 0)]]) {
+        const v = (iv || 0) / 100;
+        if (v > 0.01 && q && s.strike > 0) legs.push([s.strike, v * Math.sqrt(T), (0.07 + v * v / 2) * T, q]);
+      }
+    }
+    if (!legs.length) return null;
+    const net = S => {
+      let g = 0;
+      for (const [K, sd, dr, q] of legs) { const d1 = (Math.log(S / K) + dr) / sd; g += q * Math.exp(-d1 * d1 / 2) / sd; }
+      return g;
+    };
+    const way = total > 0 ? -1 : 1, want = total > 0 ? 1 : -1;
+    let prev = spot;
+    for (let k = 1; k <= 40; k++) {
+      const S = spot * (1 + way * k / 1000);
+      if (net(S) * want <= 0) {
+        let a = prev, b = S;                                  // a keeps today's sign, b has the other
+        for (let i = 0; i < 20; i++) { const m = (a + b) / 2; if (net(m) * want > 0) a = m; else b = m; }
+        return (a + b) / 2;
+      }
+      prev = S;
+    }
+    return null;
+  }
+
   function _raw_computeGex(data) {
     const strikes = data.strikes || [];
     const spot = data.underlying_value, lot = data.lot_size || 50;
@@ -7997,18 +8033,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       rows.push({ strike: s.strike, gex });
     }
     rows.sort((a, b) => a.strike - b.strike);
-    // Zero-gamma flip: strike where cumulative GEX crosses zero (neg → pos)
-    let cum = 0, flip = null, prevCum = 0, prevStrike = null;
-    for (const r of rows) {
-      prevCum = cum; cum += r.gex;
-      if (flip === null && prevStrike !== null && prevCum < 0 && cum >= 0) {
-        const frac = Math.abs(prevCum) / Math.max(1e-9, cum - prevCum);
-        flip = prevStrike + (r.strike - prevStrike) * frac;
-      }
-      prevStrike = r.strike;
-    }
     const total = rows.reduce((s, r) => s + r.gex, 0);
-    return { rows, total, flip };
+    return { rows, total, flip: _gammaFlip(strikes, spot, T, total) };
   }
 
   function renderGexChart(data) {
@@ -11765,14 +11791,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const sign = name => Math.floor((((lons[name] - ayan) % 360 + 360) % 360) / 30);
     const planets = ['Sun','Moon','Mars','Mercury','Jupiter','Venus','Saturn'];
     const sav = Array(12).fill(0);
-    for (const p of planets) {
-      const ps = sign(p);
-      for (const other of planets) {
-        const os = sign(other);
-        const houseFrom = ((os - ps + 12) % 12) + 1;
-        if (_AV_RULES[p].includes(houseFrom)) sav[os]++;
-      }
-    }
+    for (const p of planets)                    // a house counts from the planet whether or not anything sits in it
+      for (const h of _AV_RULES[p]) sav[(sign(p) + h - 1) % 12]++;
     const signs = ['Mesha','Vrishabha','Mithuna','Karka','Simha','Kanya','Tula','Vrischika','Dhanu','Makara','Kumbha','Meena'];
     const max = Math.max(...sav, 1);
     // current sidereal Moon sign is the "active" transit sign
@@ -11818,7 +11838,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const out = document.getElementById('validateBacktest');
     out.innerHTML = '<span class="oc-sub">Running backtest across your replay archive…</span>';
     try {
-      const d = await _lvlFetch(`/api/confluence-backtest?symbol=${encodeURIComponent(state.symbol)}`);
+      const d = await _lvlFetch('/api/confluence-backtest');
       const b = d.buckets || [];
       if (!b.length) { out.innerHTML = '<span class="oc-sub">No touches recorded yet — the backtest needs several days of replay data with price approaching confluence zones.</span>'; return; }
       const rows = b.map(x => {
@@ -11836,7 +11856,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         ? { t: '⚠ Bounce rate FALLS as confluence rises — the geometry may be misleading you. Trust the data.', c: 'var(--neg)' }
         : d.trend === 'flat'
         ? { t: '≈ Bounce rate is flat across confluence scores — more sources ≠ more reliable here yet.', c: 'var(--muted)' }
-        : { t: 'Not enough data across score buckets to judge the trend yet.', c: 'var(--muted)' };
+        : { t: `Too few touches to judge (${d.total_touches ?? 0}; needs 100).`, c: 'var(--muted)' };
       out.innerHTML = rows +
         `<div class="gann-lvl-row anchor"><span class="lvl-tag">VERDICT</span><span class="lvl-val" style="color:${verdict.c};font-size:10px;text-align:left;flex:1;">${verdict.t}</span></div>` +
         `<div class="oc-sub" style="margin-top:4px;">${escapeHtml(d.note)} · ${d.total_touches} total touches analysed.</div>`;
@@ -11847,26 +11867,26 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const out = document.getElementById('validateJournal');
     out.innerHTML = '<span class="oc-sub">Loading…</span>';
     try {
-      const d = await _lvlFetch(`/api/alert-journal?symbol=${encodeURIComponent(state.symbol)}`);
+      const d = await _lvlFetch('/api/alert-journal');
       const s = d.summary || {};
       if (!s.total) { out.innerHTML = '<span class="oc-sub">No alerts logged yet. As level alerts fire, each is recorded and its 20-minute outcome measured automatically — check back after a session.</span>'; return; }
       const cards = `<div class="pstats-grid">` +
         statCard('Alerts logged', String(s.total)) +
-        statCard('Resolved', String(s.resolved)) +
+        statCard('Scored', String(s.decided ?? s.resolved)) +
         (s.favorable_rate !== null ? statCard('Favorable', s.favorable_rate + '%', s.favorable_rate >= 55 ? 'pos' : s.favorable_rate <= 45 ? 'neg' : '') : '') +
         (s.avg_move_pts !== null ? statCard('Avg move after', fmtInt(s.avg_move_pts) + ' pts') : '') +
         `</div>`;
       const rows = (d.entries || []).slice(-12).reverse().map(e => {
         const resolved = e.outcome_pts !== null && e.outcome_pts !== undefined;
-        const flat = resolved && e.favorable == null;
+        const flat = resolved && e.favorable == null;   // flat, or a level that implies no direction
         return `<div class="gann-lvl-row ${resolved && !flat ? (e.favorable ? 'sup' : 'res') : ''}">
           <span class="lvl-tag">${escapeHtml(e.label || '')}</span>
           <span class="lvl-val" style="font-size:10px;">${fmtInt(e.price)}</span>
-          <span class="lvl-dist">${resolved ? (flat ? '· flat ' : e.favorable ? '✓ ' : '✗ ') +(e.outcome_pts >= 0 ? '+' : '') + e.outcome_pts + 'pt after' : 'pending…'}</span>
+          <span class="lvl-dist">${resolved ? (flat ? (['r', 's'].includes(e.polarity) ? '· flat ' : '· ') : e.favorable ? '✓ ' : '✗ ') +(e.outcome_pts >= 0 ? '+' : '') + e.outcome_pts + 'pt after' : 'pending…'}</span>
         </div>`;
       }).join('');
       out.innerHTML = cards + rows +
-        '<div class="oc-sub" style="margin-top:4px;">Favorable = price moved the way the level implied (rejection at resistance, bounce at support) within ~20 min; a move under 0.04% of spot is flat and not counted. Below 50% favorable means your alerts are firing against you — worth pruning which levels alert. Resolves 20 min after each alert; keep the page open.</div>';
+        '<div class="oc-sub" style="margin-top:4px;">Favorable = price moved the way the level implied (rejection at resistance, bounce at support) within ~20 min; a move under 0.04% of spot is flat and not counted, and neither are alerts that imply no direction (VWAP, pivot, point of control, expected-move touches). Below 50% favorable means your alerts are firing against you — worth pruning which levels alert. Resolves 20 min after each alert; keep the page open.</div>';
     } catch (e) { out.innerHTML = `<span class="oc-sub">Unavailable (${escapeHtml(e.message)}) — update server.</span>`; }
   });
 
@@ -12341,22 +12361,61 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const a = Math.abs(v), sg = v < 0 ? '−' : '+';
     return a >= 1e7 ? `${sg}₹${(a / 1e7).toFixed(2)} Cr` : a >= 1e5 ? `${sg}₹${(a / 1e5).toFixed(1)} L` : `${sg}₹${fmtInt(a)}`;
   }
-  function _deskVolRange(d) {
-    // The DAY's 1σ comes from India VIX - 30-day implied vol, the index's own
-    // fear gauge. The nearest weekly's ATM IV is the wrong input: on expiry
-    // day it is a zero-day option whose IV, on calendar time, runs 30-90%,
-    // which made "1σ" several hundred points and "range used" a few percent.
-    // ATM IV is used only when VIX is missing and the expiry is a day or more out.
-    const spot = d?.underlying_value;
-    const vix = +d?.india_vix || 0, aiv = +d?.atm_iv || 0;
-    const iv = vix > 0 ? vix : ((d?.dte ?? 0) >= 1 ? aiv : 0);
-    const ivSrc = vix > 0 ? 'VIX' : 'ATM IV';
+  // ══ ONE YARDSTICK for how far a day goes and how much of it is left ══
+  // Measured on 2,198 sessions, Jan 2018 - Dec 2026 (Kite 1-minute bars), each
+  // scaled by that day's India VIX open: sigma = spot x VIX / sqrt(252).
+  //   rng  the day's high-low range in sigmas: 10th..90th percentile by tens,
+  //        then the 95th. The median NIFTY day covers 0.94 sigma.
+  //   rem  [minute, 68%, 90%, 95%]: |close - price now| in sigmas. At 10:45 two
+  //        days in three closed within 0.50 sigma, not the 0.87 a square-root
+  //        clock on VIX gives (VIX also pays for nights, and above realised).
+  // Every "range used", "points left" and "rest of today" on the page comes from
+  // here; they used to be four formulas reading 157 / 163 / 173 / 207 at once.
+  const _DM = {
+    NIFTY: { rng: [0.57, 0.68, 0.76, 0.84, 0.94, 1.04, 1.16, 1.33, 1.61, 1.95],
+      rem: [[555, .67, 1.14, 1.44], [570, .59, 1.05, 1.31], [585, .57, 1.0, 1.28], [600, .56, .97, 1.24], [615, .53, .96, 1.22], [630, .52, .93, 1.17],
+            [645, .50, .90, 1.16], [660, .50, .88, 1.11], [690, .46, .82, 1.06], [720, .43, .80, 1.03], [750, .41, .72, .98], [780, .37, .68, .87],
+            [810, .34, .62, .82], [840, .30, .53, .69], [870, .25, .46, .59], [885, .21, .41, .53], [900, .18, .33, .44], [915, .09, .17, .23]] },
+    BANKNIFTY: { rng: [0.74, 0.88, 1.02, 1.14, 1.26, 1.40, 1.56, 1.82, 2.23, 2.63],
+      rem: [[555, .89, 1.5, 1.95], [570, .80, 1.43, 1.78], [585, .75, 1.35, 1.76], [600, .73, 1.3, 1.7], [615, .70, 1.28, 1.63], [630, .67, 1.26, 1.56],
+            [645, .66, 1.23, 1.52], [660, .64, 1.19, 1.52], [690, .59, 1.14, 1.45], [720, .56, 1.06, 1.39], [750, .52, .99, 1.32], [780, .48, .94, 1.18],
+            [810, .44, .85, 1.12], [840, .38, .74, .98], [870, .31, .60, .78], [885, .27, .53, .68], [900, .22, .41, .54], [915, .13, .23, .30]] } };
+  function _dayMove(d) {
+    const spot = +d?.underlying_value || 0, vix = +d?.india_vix || 0, aiv = +d?.atm_iv || 0, dte = d?.dte ?? 0;
+    const sym = String(d?.symbol || state.symbol || 'NIFTY').toUpperCase(), T = _DM[sym] || _DM.NIFTY;
+    // the tables are in India VIX units. An index without one (FINNIFTY, MIDCAP)
+    // uses its own ATM IV with NIFTY's shape; never an expiry-day IV, which on
+    // calendar time runs 30-90%.
+    const own = !_DM[sym] && dte >= 1 && aiv > 0;
+    const iv = own ? aiv : vix > 0 ? vix : dte >= 1 ? aiv : 0;
     if (!spot || !iv) return null;
     const { m, wd } = _dcIstMin();
-    const open = SESS.open, close = SESS.end;
-    const left = (wd === 0 || wd === 6) ? 0 : Math.max(0, Math.min(SESS.len, close - Math.max(open, m)));
-    const day1s = spot * iv / 100 * Math.sqrt(1 / 252);
-    const rem1s = spot * iv / 100 * Math.sqrt(left / SESS.len / 252);
+    const left = (wd === 0 || wd === 6) ? 0 : Math.max(0, Math.min(SESS.len, SESS.end - Math.max(SESS.open, m)));
+    const day1s = spot * iv / 100 / Math.sqrt(252);
+    const at = k => {
+      if (!left) return 0;
+      const R = T.rem, last = R[R.length - 1];
+      if (m <= R[0][0]) return R[0][k];
+      if (m >= last[0]) return last[k] * Math.max(0, SESS.end - m) / Math.max(1, SESS.end - last[0]);
+      let i = 1; while (R[i][0] < m) i++;
+      const a = R[i - 1], b = R[i];
+      return a[k] + (b[k] - a[k]) * (m - a[0]) / (b[0] - a[0]);
+    };
+    // share of days since 2018 whose whole range was narrower than this one
+    const narrower = pts => {
+      const x = pts / day1s, q = T.rng, p = [10, 20, 30, 40, 50, 60, 70, 80, 90, 95];
+      if (x <= q[0]) return Math.round(10 * x / q[0]);
+      for (let i = 1; i < q.length; i++) if (x <= q[i]) return Math.round(p[i - 1] + (p[i] - p[i - 1]) * (x - q[i - 1]) / (q[i] - q[i - 1]));
+      return 96;
+    };
+    return { iv, ivSrc: own || !(vix > 0) ? 'ATM IV' : 'VIX', day1s, left, typ: day1s * T.rng[4], wide: day1s * T.rng[7],
+             rem1s: day1s * at(1), rem90: day1s * at(2), rem95: day1s * at(3), narrower };
+  }
+  function _deskVolRange(d) {
+    // the day's size and what is left of it: _dayMove, shared by every panel
+    const dm = _dayMove(d), aiv = +d?.atm_iv || 0;
+    if (!dm) return null;
+    const { iv, ivSrc, day1s, rem1s, left } = dm;
     const cs = (_chart.candles || []).filter(k => k.t >= _dcDayStart());
     let hi = null, lo = null;
     for (const k of cs) { hi = hi == null ? k.h : Math.max(hi, k.h); lo = lo == null ? k.l : Math.min(lo, k.l); }
@@ -12365,12 +12424,14 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const rvv = rv && typeof rv === 'object' ? rv.vol : rv;
     const atm = (d.strikes || []).find(r => r.strike === d.atm);
     const straddle = atm && atm.ce_ltp && atm.pe_ltp ? atm.ce_ltp + atm.pe_ltp : null;
-    return { iv: aiv || iv, sigIv: iv, ivSrc, day1s, rem1s, left, rng, used: rng != null ? rng / day1s : null, rv: rvv, vrp: rvv != null ? iv - rvv : null,
+    // used: the range against a TYPICAL day's range (the median since 2018), not
+    // against 1σ, which an ordinary day passes
+    return { iv: aiv || iv, sigIv: iv, ivSrc, day1s, rem1s, left, rng, typ: dm.typ, pct: rng != null ? dm.narrower(rng) : null, used: rng != null ? rng / dm.typ : null, rv: rvv, vrp: rvv != null ? iv - rvv : null,
              straddle, ivr: d.iv_rank ?? null };
   }
   function _deskClock(d) {
     const { m, wd } = _dcIstMin();
-    const marks = [[555, 'open'], [585, 'opening drive ends'], [660, 'trend window ends'], [810, 'midday lull ends'],
+    const marks = [[555, 'open'], [585, 'opening drive ends'], [660, 'morning window ends'], [810, 'midday lull ends'],
                    [870, 'closing hour'], ...(SESS.cas ? [[SESS.cas, 'CAS: cash auction']] : []), [SESS.end, 'close']];
     const ph = (typeof _getSessionPhase === 'function') ? _getSessionPhase() : null;
     const next = (wd === 0 || wd === 6) ? null : marks.find(([t]) => t > m);
@@ -12496,10 +12557,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const vrHtml = vr ? `${kv('ATM IV · IV rank', `${vr.iv.toFixed(1)}%${vr.ivr != null ? ' · ' + Math.round(vr.ivr) : ''}`)}
         ${kv(`Realised (chart) · ${vr.ivSrc}−RV`, vr.rv != null ? `${vr.rv.toFixed(1)}% · ${vr.vrp >= 0 ? '+' : ''}${vr.vrp.toFixed(1)}` : '—', vr.vrp != null ? (vr.vrp < 0 ? amb : '') : '')}
         ${kv(`Day 1σ (${vr.ivSrc} ${vr.sigIv.toFixed(1)})`, `±${fmtInt(vr.day1s)} pts`)}
-        ${kv('Range so far', vr.rng != null ? `${fmtInt(vr.rng)} pts · ${Math.round(vr.used * 100)}% of 1σ` : '—', vr.used != null ? (vr.used >= 1 ? amb : '') : '')}
-        ${kv('Move left (1σ, rest of day)', `±${fmtInt(vr.rem1s)} pts · ${Math.round(vr.left)} min`)}
-        ${vr.straddle ? kv('ATM straddle', `₹${vr.straddle.toFixed(1)} (±${fmtInt(vr.straddle * 0.8)} pts to expiry)`) : ''}
-        <div style="font-size:9px;color:var(--muted);margin-top:3px;">${vr.used == null ? '' : vr.used >= 1 ? 'The day has already covered its implied move — extensions are statistically rarer; favour fades over chases.' : vr.used < 0.4 && vr.left < 150 ? 'Little of the implied move used with under 2½ hours left — compression; breakouts from here tend to be late and fast.' : 'Range is within the implied move.'}${vr.vrp != null && vr.vrp < -1 ? ' Realised is running above implied: options are cheap relative to the tape — buying premium is paying fair or better.' : ''}</div>`
+        ${kv('Range so far', vr.rng != null ? `${fmtInt(vr.rng)} pts · ${Math.round(vr.used * 100)}% of a typical day (${fmtInt(vr.typ)})` : '—', vr.pct >= 80 ? amb : '')}
+        ${kv('Move left (2 days in 3)', `±${fmtInt(vr.rem1s)} pts · ${Math.round(vr.left)} min`)}
+        ${vr.straddle ? kv('ATM straddle', `₹${vr.straddle.toFixed(1)} (1σ ±${fmtInt(vr.straddle * _STRADDLE_SD)} pts to expiry)`) : ''}
+        <div style="font-size:9px;color:var(--muted);margin-top:3px;">${vr.used == null ? '' : `Wider than ${vr.pct}% of whole days since 2018 at this VIX.${vr.pct >= 80 ? ' Already a wide day.' : vr.used < 0.5 && vr.left < 150 ? ' Narrow for this late in the session.' : ''}`}${vr.vrp != null && vr.vrp < -1 ? ' Realised is running above implied: options are cheap relative to the tape — buying premium is paying fair or better.' : ''}</div>`
       : '<div class="movers-loading" style="font-size:10px;">Needs ATM IV.</div>';
 
     // 5. clock
@@ -12602,7 +12663,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         }).join('') + '</tr>';
       });
       hm += '</table>';
-      hBox.innerHTML = hm + `<div class="oc-sub" style="margin-top:4px;">P&amp;L in PREMIUM POINTS per book (×lot ${lot} for ₹) if spot and IV jump to each cell RIGHT NOW (time held constant — theta accrues on top). Worst cell: <b style="color:var(--neg);">${worst.toFixed(0)}</b>, best: <b style="color:var(--pos);">${best.toFixed(0)}</b>. The answer to "what if Nifty drops 2% and IV spikes 5 points" is the top-left region.</div>`;
+      hBox.innerHTML = hm + `<div class="oc-sub" style="margin-top:4px;">P&amp;L in ₹ for the whole book (lots and lot size included) if spot and IV jump to each cell RIGHT NOW (time held constant — theta accrues on top). Worst cell: <b style="color:var(--neg);">${worst.toFixed(0)}</b>, best: <b style="color:var(--pos);">${best.toFixed(0)}</b>. The answer to "what if Nifty drops 2% and IV spikes 5 points" is the top-left region.</div>`;
     } catch (e) { gBox.innerHTML = `<span class="oc-sub">Failed: ${escapeHtml(e.message)}</span>`; }
   }
   document.getElementById('pfGreeksBtn')?.addEventListener('click', renderPortfolioGreeks);
@@ -13953,8 +14014,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   //   60% today's % change            - the move itself
   //   25% position within today's range - is it holding the move or fading?
   //   15% range-normalised move        - 2% in a quiet name beats 2% in a wild one
-  // Data comes from NSE's own index-constituent feed, so ~200 names cost a
-  // couple of requests rather than one per symbol.
+  // Under a broker feed it ranks the F&O stocks already on the live stream (no
+  // extra request); otherwise one NSE quote per name, cached a minute.
   let _strengthTimer = null;
   async function loadStrengthRank() {
     const box = document.getElementById('strengthBody');
@@ -14159,21 +14220,17 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   function _pulseCone(d) {
     const spot = d.underlying_value, iv = (d.atm_iv || d.india_vix || 0) / 100;
     if (!spot || !iv) return null;
-    // horizon: rest of TODAY if intraday, else the DTE of the near expiry
-    const now = new Date();
-    const mins = now.getHours() * 60 + now.getMinutes();
-    const openM = SESS.open, closeM = SESS.end;
-    const intraday = mins > openM && mins < closeM;
-    const fracDay = intraday ? (closeM - mins) / (closeM - openM) : 1;
-    const dte = Math.max(0, d.dte ?? 1);
-    const horizonDays = intraday ? Math.max(0.02, fracDay) : Math.max(0.5, dte);
-    const T = horizonDays / 365;
-    const sigma = spot * iv * Math.sqrt(T);
+    // rest of TODAY while the session runs (_dayMove, measured), else the implied
+    // move to the near expiry
+    const dm = _dayMove(d), intraday = !!dm && dm.left > 0 && dm.left < SESS.len;
+    const horizonDays = intraday ? dm.left / SESS.len : Math.max(0.5, d.dte ?? 1);
+    const sigma = intraday ? Math.max(1, dm.rem1s) : spot * iv * Math.sqrt(horizonDays / 365);
     const cnd = x => { const t = 1 / (1 + 0.2316419 * Math.abs(x));
       const p = 1 - (Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI)) * (0.319381530 * t - 0.356563782 * t * t + 1.781477937 * t ** 3 - 1.821255978 * t ** 4 + 1.330274429 * t ** 5);
       return x >= 0 ? p : 1 - p; };
-    const band = z => ({ z, up: spot + z * sigma, dn: spot - z * sigma, inside: Math.round((2 * cnd(z) - 1) * 100) });
-    return { spot, sigma, horizonDays, intraday, iv: iv * 100,
+    const pts = intraday ? { 1: dm.rem1s, 1.65: dm.rem90, 2: dm.rem95 } : null;
+    const band = z => { const w = pts ? pts[z] : z * sigma; return { z, w, up: spot + w, dn: spot - w, inside: Math.round((2 * cnd(z) - 1) * 100) }; };
+    return { spot, sigma, horizonDays, intraday, mins: intraday ? Math.round(dm.left) : null, iv: intraday ? dm.iv : iv * 100, ivSrc: intraday ? dm.ivSrc : 'ATM IV',
       bands: [band(1), band(1.65), band(2)],
       // probability of TOUCHING a level ≈ 2 × probability of closing beyond (reflection principle)
       touch: lvl => Math.min(99, Math.round(2 * (1 - cnd(Math.abs(lvl - spot) / sigma)) * 100)) };
@@ -14187,12 +14244,14 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         <span style="color:var(--neg,#ef5350);min-width:70px;">${fmtInt(Math.round(b.dn))}</span>
         <span style="color:var(--muted);">to</span>
         <span style="color:var(--pos,#26a69a);min-width:70px;">${fmtInt(Math.round(b.up))}</span>
-        <span style="color:#9ab;font-size:9px;">±${Math.round(b.z * cone.sigma)} pts (${b.z}σ)</span>
+        <span style="color:#9ab;font-size:9px;">±${Math.round(b.w)} pts${cone.intraday ? '' : ` (${b.z}σ)`}</span>
       </div>`).join('');
     const mp = d.max_pain ? `<div style="font-size:9px;color:#9ab;padding:2px 3px;">Chance of TOUCHING max pain ${fmtInt(d.max_pain)} in this horizon: <b>${cone.touch(d.max_pain)}%</b></div>` : '';
-    return `<details open style="margin-top:6px;"><summary style="font-size:9.5px;color:var(--muted);cursor:pointer;">Likely high / low — option-implied probability${cone.intraday ? ' (rest of today)' : ` (${cone.horizonDays.toFixed(1)}d to expiry)`}</summary>
+    return `<details open style="margin-top:6px;"><summary style="font-size:9.5px;color:var(--muted);cursor:pointer;">${cone.intraday ? 'Where today closed from here — measured since 2018' : `Likely high / low — option-implied probability (${cone.horizonDays.toFixed(1)}d to expiry)`}</summary>
       <div style="margin-top:3px;">${rows}${mp}
-      <div style="font-size:8.5px;color:var(--muted);padding:3px;">From the market's own ATM IV (${cone.iv.toFixed(1)}%) over ${cone.intraday ? 'the remaining ' + (cone.horizonDays * 6.25).toFixed(1) + ' trading hours' : cone.horizonDays.toFixed(1) + ' days'}: 1σ = ${Math.round(cone.sigma)} pts. Read as "the option market prices an X% chance of closing inside this band" — these are IMPLIED ODDS, not a forecast, and they assume lognormal moves with no gap or event risk (reality has fatter tails, so treat the outer band as optimistic). Touch probability uses the reflection principle ≈ 2× the close-beyond probability.</div></div></details>`;
+      <div style="font-size:8.5px;color:var(--muted);padding:3px;">${cone.intraday
+        ? `On 2,198 sessions since 2018, scaled to today's ${cone.ivSrc} (${cone.iv.toFixed(1)}): with ${cone.mins} minutes left, two days in three closed within ±${Math.round(cone.sigma)} pts of the price at that time. How far, never which way; it says nothing about an event day.`
+        : `From the market's own ATM IV (${cone.iv.toFixed(1)}%) over ${cone.horizonDays.toFixed(1)} days: 1σ = ${Math.round(cone.sigma)} pts. Read as "the option market prices an X% chance of closing inside this band" — these are IMPLIED ODDS, not a forecast, and they assume lognormal moves with no gap or event risk (reality has fatter tails, so treat the outer band as optimistic).`} Touch probability uses the reflection principle ≈ 2× the close-beyond probability.</div></div></details>`;
   }
 
   function renderMarketPulse(data) {
@@ -14488,11 +14547,11 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       };
       const isTue = now2.getDay() === 2;
       let wRows =
-        winRow(555, 585, 'Opening drive', 'Highest volume + volatility of the day (documented U-shape pattern). Fast, gappy moves — best for PREPARED momentum entries with stops; worst for reactive chasing. Many pros watch the first 15-30 min without trading.', 'MEASURED', false) +
-        winRow(585, 660, 'Trend establishment', 'The day\'s direction is often set here — first VWAP tests, opening-range breaks (see Gap/ORB on Levels). The highest-quality trend entries typically live in this window.', 'MEASURED', false) +
-        winRow(660, 810, 'Midday lull', 'Volume dries up, ranges compress, false breakouts multiply — statistically the weakest edge of the day. Mean-reversion scalps only, or sit out. "No trade" is a position.', 'MEASURED', true) +
-        winRow(810, 870, 'Afternoon build', 'Institutions position for the close; volume returns gradually. Trends resuming from the lull often make their second leg here.', 'MEASURED', false) +
-        winRow(870, SESS.end, 'Closing hour', 'Volume spikes again (the U-shape\'s right side): MOC flows, day-trader square-off' + (isTue ? ', and — TODAY IS TUESDAY — weekly expiry gamma: pinning/whips around max-pain strikes intensify after 14:30' : '') + '. Fast but crowded.', 'MEASURED', false);
+        winRow(555, 585, 'Opening drive', 'The fastest half hour: a Nifty minute moves 4.7% of the day\'s σ on average, against 2.6% at midday (2,198 days since 2018). The direction it sets is not a forecast: it held to the close on 53% of days.', 'MEASURED', false) +
+        winRow(585, 660, 'Morning', 'Still fast, 3.1% of σ a minute. Opening-range and first VWAP tests fall here; no tested edge in trend entries from this window.', 'MEASURED', false) +
+        winRow(660, 810, 'Midday lull', 'The slowest stretch, 2.6% of σ a minute: premium decays against little movement.', 'MEASURED', true) +
+        winRow(810, 870, 'Afternoon build', 'Pace returns, 3.0% of σ a minute. Whether a morning move resumes here is untested.', 'MEASURED', false) +
+        winRow(870, SESS.end, 'Closing hour', 'Faster again, 3.2% of σ a minute: closing flows and intraday square-off' + (isTue ? ', and — TODAY IS TUESDAY — weekly expiry gamma: pinning/whips around max-pain strikes intensify after 14:30' : '') + '. Fast but crowded.', 'MEASURED', false);
       // cultural overlays (computed live)
       try {
         if (typeof _sunriseSunset === 'function') {
@@ -14549,11 +14608,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const t0 = new Date(); t0.setHours(0, 0, 0, 0);
       const horizon = new Date(t0); horizon.setDate(horizon.getDate() + 92);
       const evts = [];
-      // monthly expiries: last Tuesday of each month in window (NSE cycle; holidays shift)
-      for (let m = 0; m < 4; m++) {
-        const d1 = new Date(t0.getFullYear(), t0.getMonth() + m + 1, 0);
-        while (d1.getDay() !== 2) d1.setDate(d1.getDate() - 1);
-        if (d1 >= t0 && d1 <= horizon) evts.push({ d: new Date(d1), name: 'Monthly F&O expiry', why: 'Largest OI unwind of the month — elevated volume, pinning battles, and post-expiry drift. The single most reliable "big activity" date on the calendar.', tier: 'MEASURED' });
+      // monthly expiries: the last listed expiry of each month (the broker's own
+      // list, so a holiday shift is already in it); last Tuesday only without it
+      for (const dm1 of _monthlyExpiries(state.lastData?.all_expiries, t0)) {
+        if (dm1 >= t0 && dm1 <= horizon) evts.push({ d: dm1, name: 'Monthly F&O expiry', why: 'Largest OI unwind of the month — elevated volume, pinning battles, and post-expiry drift. The single most reliable "big activity" date on the calendar.', tier: 'MEASURED' });
       }
       // eclipse windows via syzygy + node scan (validated engine)
       try {
@@ -14619,7 +14677,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       blocks.push(`<div class="skew-chart-wrap" style="margin:0;grid-column:1 / -1;">
         <div class="skew-chart-head"><span class="skew-chart-title">📅 Significant dates — next 3 months</span><span style="font-size:8px;color:var(--muted);font-weight:700;">BIG-MOVE CANDIDATES</span></div>
         <div style="padding:2px 0;">${eRows}
-        <div class="oc-sub" style="margin-top:5px;">Computed from what this tool can know: expiry cycle (assumes NSE Tuesday expiries — holidays shift them, verify against the exchange calendar), the validated eclipse detector, Bradley inflections, and solar dates. The genuinely biggest movers — <b>RBI MPC, US Fed, Union Budget, results season, elections</b> — are announced dates this offline tool can\'t compute: overlay them from the RBI/Fed/NSE calendars. Weekly (every Tuesday) expiries are omitted to avoid noise; monthlies listed.</div></div></div>`);
+        <div class="oc-sub" style="margin-top:5px;">Computed from what this tool can know: monthly expiries (the broker's own list, holiday shifts included), the validated eclipse detector, Bradley inflections, and solar dates. The genuinely biggest movers — <b>RBI MPC, US Fed, Union Budget, results season, elections</b> — are announced dates this offline tool can\'t compute: overlay them from the RBI/Fed/NSE calendars. Weekly (every Tuesday) expiries are omitted to avoid noise; monthlies listed.</div></div></div>`);
     } catch (_) {}
 
     // ── 🚩 Today's astro flags: Bhadra / Pushya / Pradosh / ingress at a glance ──
@@ -14881,19 +14939,45 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   }
 
   // ── 2. Murrey Math ──
-  function computeMurrey(h, l) {
+  function _monthlyExpiries(list, t0) {
+    const by = {};
+    for (const e of list || []) {
+      const x = new Date(String(e).replace(/-/g, ' '));
+      if (isNaN(x)) continue;
+      const k = x.getFullYear() * 12 + x.getMonth();
+      if (!by[k] || x > by[k]) by[k] = x;
+    }
+    const out = [];
+    for (let m = 0; m < 4; m++) {
+      const k = t0.getFullYear() * 12 + t0.getMonth() + m;
+      if (by[k]) { out.push(by[k]); continue; }
+      if (Object.keys(by).length) continue;           // listed, but nothing that month: do not invent one
+      const x = new Date(t0.getFullYear(), t0.getMonth() + m + 1, 0);
+      while (x.getDay() !== 2) x.setDate(x.getDate() - 1);
+      out.push(x);
+    }
+    return out;
+  }
+  // The frame must COVER the swing and the price. Flooring its base to a whole
+  // frame did not: a 204-pt day around 25,600 got 25,088-25,600. The base now
+  // slides by halves, quarters, then eighths of the frame, and the frame doubles
+  // only if even that cannot cover.
+  function computeMurrey(h, l, price) {
+    if (price > 0) { h = Math.max(h, price); l = Math.min(l, price); }
     const r = Math.max(1e-9, h - l);
-    const frame = Math.pow(8, Math.ceil(Math.log(r) / Math.log(8)));   // smallest 8^n covering range
-    const base = Math.floor(l / frame) * frame;
-    const step = frame / 8;
-    return { base, step, frame };
+    let frame = Math.pow(8, Math.ceil(Math.log(r) / Math.log(8) - 1e-9));   // smallest 8^n covering the range
+    for (;; frame *= 2)
+      for (const q of [1, 2, 4, 8]) {
+        const base = Math.floor(l / (frame / q)) * (frame / q);
+        if (base + frame >= h) return { base, step: frame / 8, frame };
+      }
   }
   function renderMurrey(price) {
     const out = document.getElementById('lvlMurrey');
     if (!out) return;
     const o = _lvlOhlc();
     if (!o) { out.innerHTML = '<span class="oc-sub">Needs OHLC.</span>'; return; }
-    const m = computeMurrey(o.h, o.l);
+    const m = computeMurrey(o.h, o.l, price);
     const names = ['0/8 hard support', '1/8 weak', '2/8 pivot minor', '3/8 range floor ★', '4/8 major pivot ★', '5/8 range top ★', '6/8 pivot minor', '7/8 weak', '8/8 hard resistance'];
     let rows = '';
     for (let i = 8; i >= 0; i--) {
@@ -15157,7 +15241,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     }
     const o = stockMode ? { h: _eso.hi, l: _eso.lo } : _lvlOhlc();
     if (o && o.h && o.l) {
-      const m = computeMurrey(o.h, o.l);
+      const m = computeMurrey(o.h, o.l, price);
       for (let i = 0; i <= 8; i++) {
         const v = m.base + i * m.step;
         if (Math.abs(v - price) / price < 0.03) src.push({ v, s: `MM ${i}/8`, w: 2 });
@@ -17160,7 +17244,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       // Dead band: a move under 0.04% of spot (~10 NIFTY points) is FLAT
       // (favorable null), not a win or a loss.
       const flat = Math.abs(move) < 0.0004 * entrySpot;
-      const favorable = flat ? null : polarity === 'r' ? move < 0 : polarity === 's' ? move > 0 : Math.abs(move) > 0;
+      // VWAP, pivot and expected-move touches imply no direction: any move used
+      // to count as a win for them (99%), which lifted the journal from 52% to 58%.
+      const favorable = flat ? null : polarity === 'r' ? move < 0 : polarity === 's' ? move > 0 : null;
       const base = els.serverUrl.value.replace(/\/+$/, '');
       fetch(`${base}/api/log-alert`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -17909,8 +17995,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const atmRow = data.strikes.find(s => Math.abs(s.strike - data.atm) < 1e-6);
     if (!atmRow) return null;
     const straddle = (atmRow.ce_ltp || 0) + (atmRow.pe_ltp || 0);
-    return { straddle, upper: data.underlying_value + straddle, lower: data.underlying_value - straddle };
+    if (!(straddle > 0)) return null;
+    const sd = straddle * _STRADDLE_SD;
+    return { straddle, sd, upper: data.underlying_value + sd, lower: data.underlying_value - sd };
   }
+  // an ATM straddle costs the expected ABSOLUTE move, 0.8 of one standard
+  // deviation; 1 SD is therefore the straddle x sqrt(pi / 2)
+  const _STRADDLE_SD = Math.sqrt(Math.PI / 2);
 
   // "Imaginary Reference Line" — my own original implementation, not a
   // reproduction of any third-party tool. This maps to a real, well-known
@@ -17921,7 +18012,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   function computeImaginaryLine(data) {
     const atmRow = data.strikes.find(s => Math.abs(s.strike - data.atm) < 1e-6);
     if (!atmRow) return null;
-    const syntheticSpot = data.atm + (atmRow.ce_ltp || 0) - (atmRow.pe_ltp || 0);
+    if (!(atmRow.ce_ltp > 0) || !(atmRow.pe_ltp > 0)) return null;
+    // spot = C − P + K·e^(−rT). Without the discount the gap was plain cost of
+    // carry: above spot on 85% of replay snapshots, and right 49% of the time.
+    const syntheticSpot = data.atm * Math.exp(-0.07 * Math.max(0, +data.dte || 0) / 365) + atmRow.ce_ltp - atmRow.pe_ltp;
     const gap = syntheticSpot - data.underlying_value;
     return { syntheticSpot, gap, gapPct: (gap / data.underlying_value) * 100 };
   }
@@ -17947,6 +18041,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // well-documented options-flow reversal concepts. Each fires
   // independently and states exactly why; this is pattern-recognition on
   // current positioning, not a prediction.
+  function _dayBandTest(data) {
+    const dm = _dayMove(data), spot = data?.underlying_value;
+    const open = +(data?.session_ohlc?.open) || +(_chart.candles || [])[0]?.o || 0;
+    if (!dm || !spot || !open || !(dm.left > 0)) return null;
+    const move = spot - open, sig = Math.abs(move) / dm.day1s, dir = Math.sign(move);
+    return sig >= 0.9 ? { move, sig, dir, edge: open + dir * dm.day1s } : null;
+  }
   function computeReversalSignals(data, history) {
     const signals = [];
 
@@ -17969,12 +18070,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       }
     }
 
-    const expMove = computeExpectedMove(data);
-    if (expMove) {
-      const distToUpper = Math.abs(data.underlying_value - expMove.upper) / data.underlying_value * 100;
-      const distToLower = Math.abs(data.underlying_value - expMove.lower) / data.underlying_value * 100;
-      if (distToUpper < 2) signals.push({ type: 'Expected-Move Band Test', bullish: false, text: `Spot is testing the upper expected-move boundary (${fmtInt(expMove.upper)}) — edge of the option market's own implied range for this expiry` });
-      if (distToLower < 2) signals.push({ type: 'Expected-Move Band Test', bullish: true, text: `Spot is testing the lower expected-move boundary (${fmtInt(expMove.lower)}) — edge of the option market's own implied range for this expiry` });
+    // The DAY's band: the open ± one VIX day sigma. Centred on live spot (as it
+    // was) spot sits in the middle by construction and both edges "tested" on
+    // every snapshot near expiry.
+    const bandTest = _dayBandTest(data);
+    if (bandTest) {
+      signals.push({ type: 'Expected-Move Band Test', bullish: bandTest.dir < 0,
+        text: `Spot has moved ${Math.round(Math.abs(bandTest.move))} pts ${bandTest.dir > 0 ? 'up' : 'down'} from the open, ${bandTest.sig.toFixed(2)}σ of the day VIX prices — at the ${bandTest.dir > 0 ? 'upper' : 'lower'} edge (${fmtInt(Math.round(bandTest.edge))})` });
     }
 
     const imagLine = computeImaginaryLine(data);
@@ -18187,7 +18289,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     let levelsHtml = levels.map(l => `<div class="level-row"><span class="lv-label">${l.label}</span><span class="lv-value ${l.cls||''}">${l.value}</span></div>`).join('');
     if (expMove) {
       levelsHtml += `<div class="level-row"><span class="lv-label">Expected Move (±1 SD)</span><span class="lv-value">${fmtInt(expMove.lower)} – ${fmtInt(expMove.upper)}</span></div>
-        <div class="level-sub">From ATM straddle price (${fmtPrice(expMove.straddle)}) — standard approximation of the market's own 1-SD move estimate to expiry, not a directional call.</div>`;
+        <div class="level-sub">1.25 × the ATM straddle (${fmtPrice(expMove.straddle)}): the straddle prices the average move to expiry, which is 0.8 of one SD. Not a directional call.</div>`;
     }
     els.keyLevelsPanel.innerHTML = levelsHtml;
 
@@ -18206,7 +18308,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         ${imagLine ? `<div class="imaginary-line-card">
           <div class="il-title">Imaginary Reference Line (Synthetic Spot)</div>
           <div class="il-value">${fmtInt(imagLine.syntheticSpot)} <span style="font-size:11px;color:${imagLine.gap>=0?'var(--pos)':'var(--neg)'};">(${imagLine.gap>=0?'+':''}${fmtPrice(imagLine.gap)} vs actual)</span></div>
-          <div class="il-sub">Put-call parity implied spot (ATM strike + Call LTP − Put LTP). When this diverges meaningfully from actual spot, it reflects one-sided pressure between how calls and puts are being priced.</div>
+          <div class="il-sub">Put-call parity implied spot, net of carry to expiry (ATM strike discounted at 7% + Call LTP − Put LTP). When this diverges meaningfully from actual spot, it reflects one-sided pressure between how calls and puts are being priced.</div>
         </div>` : ''}
       `;
     } else {
@@ -20923,7 +21025,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // ── desk box: the numbers a desk scalper glances at, on the chart ──
   // Sits above Move quality, bottom right. Each cell answers one question:
   //   VWAP        how stretched is price - in σ of the session's own VWAP
-  //   range       how much of today's implied 1σ move is already used
+  //   range       today's range against a typical day's at this VIX (_dayMove)
   //   premium     who is paying: calls bought minus puts bought, 15 min
   //   FUT takers  share of futures prints lifting the offer, 15 min
   //   ATM IV      implied vol and its 15-minute change
@@ -20963,8 +21065,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (live && d?.underlying_value) {
       try {
         const vr = _deskVolRange(d);
-        if (vr?.used != null) cells.push([`Range ${Math.round(vr.used * 100)}% of 1σ`, vr.used >= 1 ? amb : mut,
-          `Today's range ${fmtInt(vr.rng)} pts against a 1σ day of ±${fmtInt(vr.day1s)} (from ${vr.ivSrc} ${vr.sigIv.toFixed(1)}); ${vr.left > 0 ? `about ±${fmtInt(vr.rem1s)} pts of 1σ left in ${Math.round(vr.left)} minutes` : 'session closed'}. Past 100% extensions get rarer - favour fades.`]);
+        if (vr?.used != null) cells.push([`Range ${Math.round(vr.used * 100)}% of typical`, vr.pct >= 80 ? amb : mut,
+          `Today's range ${fmtInt(vr.rng)} pts against a typical whole day's ${fmtInt(vr.typ)} at ${vr.ivSrc} ${vr.sigIv.toFixed(1)} (median since 2018): wider than ${vr.pct}% of days. ${vr.left > 0 ? `From this time two days in three closed within ±${fmtInt(vr.rem1s)} pts of here` : 'Session closed'}.`]);
       } catch (_) {}
       try {
         const tp = _deskTape(d);
@@ -21536,6 +21638,16 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const dte = d.dte ?? 9;
     if (dte < 0.6) event = { label: 'expiry today', weight: 0.8 };
     else if (dte < 1.6) event = { label: 'expiry tomorrow', weight: 0.5 };
+    // dated events from guide/events.txt, already on the page through the Pro
+    // gauge; a Monday event counts from Friday
+    const iso = k => new Date(Date.now() + 5.5 * 3600000 + k * 86400000).toISOString().slice(0, 10);
+    const next = [1, 2, 3].map(iso).find(x => ![0, 6].includes(new Date(x + 'T00:00:00Z').getUTCDay()));
+    for (const e of (globalThis._proG?.d?.clocks?.events || [])) {   // globalThis: `window` is a local name below
+      const w = e.date === iso(0) ? 0.8 : e.date === next ? 0.5 : 0;
+      if (!w) continue;
+      const lab = `${String(e.label).replace(/\s*\(.*$/, '')} ${w === 0.8 ? 'today' : 'next session'}`;
+      event = { label: event ? `${event.label}, ${lab}` : lab, weight: Math.max(w, event?.weight || 0) };
+    }
     // last hour and the first 30 minutes are structurally more volatile
     const g = new Date(Date.now() + 5.5 * 3600000);
     const mins = g.getUTCHours() * 60 + g.getUTCMinutes();
@@ -21581,11 +21693,11 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     try {
       const pm = _projectedMove(data);
       if (pm) {
-        const tip = `How far price can travel in the ${pm.minsLeft} minutes left, from ATM implied ` +
-          `volatility scaled by the U-shaped intraday variance curve` +
-          (pm.adj.length ? `, then adjusted for: ${pm.adj.join('; ')}` : '') +
+        const tip = `With ${pm.minsLeft} minutes left, two days in three since 2018 closed within this distance ` +
+          `of the price at this time (scaled to today's VIX)` +
+          (pm.adj.length ? `. Context, not in the figure: ${pm.adj.join('; ')}` : '') +
           `. Centred on spot — it says how FAR, never which way. ` +
-          `2σ ${fmtInt(Math.round(pm.low2))}-${fmtInt(Math.round(pm.high2))}.`;
+          `95% of days: ${fmtInt(Math.round(pm.low2))}-${fmtInt(Math.round(pm.high2))}.`;
         out.push(cell('MOVE', '±' + Math.round(pm.sigma),
           pm.adj.length ? 'var(--gold,#d4af37)' : 'inherit', tip,
           `${fmtInt(Math.round(pm.low))}–${fmtInt(Math.round(pm.high))}`));
@@ -23844,9 +23956,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   }
 
   // ══ SESSION BUDGET ════════════════════════════════════════════════
-  // The day's expected move is a budget, and it is published: the straddle
-  // premium at the open IS the market's forecast of how far price will travel.
-  // Nobody decides that range - it gets priced, and the price is public.
+  // The budget is the high-low range a TYPICAL day covers at this morning's VIX:
+  // the median of 2,198 sessions since 2018 (_dayMove), the same yardstick as
+  // the Desk tab, the chart strip and Trade Entries.
   //
   // What makes it tradeable is that the budget gets SPENT. By eleven o'clock
   // you can measure what fraction is gone, and that changes what the rest of
@@ -23865,9 +23977,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const cs = _chart.candles || [];
     const spot = d?.underlying_value;
     if (!cs.length || !spot) return null;
-    const iv = (d?.atm_iv || 12) / 100;
-    const open0 = cs[0].o;
-    const dayExp = open0 * iv * Math.sqrt(_volT(1));     // the budget, in points
+    const dm = _dayMove(d);
+    if (!dm) return null;
+    const dayExp = dm.typ;             // the budget: a typical day's high-low range at today's VIX
     if (!(dayExp > 0)) return null;
 
     const istMin3 = t => {
@@ -23882,30 +23994,21 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const amRange = span(am), pmRange = span(pm);
     const dayRange = span(cs);
 
-    // Variance remaining, from the same U-shaped clock the projected move
-    // uses: morning and late afternoon carry most of it, lunch very little.
-    const CLOCK = [[555, 600, 2.2], [600, 690, 1.2], [690, 810, 0.65], [810, 885, 1.0], [885, SESS.end, 1.9]];
-    const varLeft = n => {
-      let left = 0, tot = 0;
-      for (const [a, b, w] of CLOCK) { tot += (b - a) * w; if (n < b) left += (b - Math.max(a, n)) * w; }
-      return tot ? left / tot : 0;
-    };
     const nowMin = cs.length ? istMin3(cs[cs.length - 1].t) : 555;
-    const left = varLeft(nowMin);
+    const left = _sessionVarianceLeft(nowMin);      // the U-shaped clock: morning and late afternoon carry most of it
     const spent = dayRange / dayExp;          // budget used, as a fraction
 
-    // What the remaining session can reasonably still do: the unspent budget
-    // scaled by the variance still ahead.
-    const roomLeft = Math.max(0, dayExp * Math.sqrt(Math.max(0, left)));
+    // what the rest of the session did from this time of day, measured
+    const roomLeft = dm.rem1s, pct = dm.narrower(dayRange);
 
     let verdict = '', tone = 'neutral';
-    if (spent >= 1.15) { verdict = 'The day has travelled further than it was priced to. Continuation from here needs new information rather than momentum, and ranges that overshoot early often stall.'; tone = 'warn'; }
-    else if (spent >= 0.8 && left < 0.4) { verdict = 'Most of the expected move has been used and little of the session remains. The asymmetry favours the premium seller from here.'; tone = 'warn'; }
-    else if (spent < 0.4 && left < 0.35) { verdict = 'A quiet day against the move that was priced. Premium has been decaying faster than it has been earned, which is the writer\u2019s side.'; tone = 'quiet'; }
+    if (pct >= 80) { verdict = `Already wider than ${pct}% of days at this VIX. Continuation from here needs new information rather than momentum, and a range this wide this early often stalls.`; tone = 'warn'; }
+    else if (spent >= 0.8 && left < 0.4) { verdict = 'Most of a typical day\'s range has been used and little of the session remains. The asymmetry favours the premium seller from here.'; tone = 'warn'; }
+    else if (spent < 0.4 && left < 0.35) { verdict = 'A quiet day against a typical one at this VIX. Premium has been decaying faster than it has been earned, which is the writer\u2019s side.'; tone = 'quiet'; }
     else if (spent < 0.5 && left > 0.5) { verdict = 'Most of the budget is unspent with most of the session ahead. There is room for a real move.'; tone = 'open'; }
     else verdict = 'The move spent and the session remaining are roughly in proportion.';
 
-    return { dayExp, dayRange, amRange, pmRange, spent, left, roomLeft, nowMin,
+    return { dayExp, dayRange, pct, amRange, pmRange, spent, left, roomLeft, nowMin,
              verdict, tone, inPm: nowMin >= NOON, amDone: am.length > 0 };
   }
 
@@ -23919,10 +24022,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const pct = Math.min(140, b.spent * 100);
     box.innerHTML = `
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:baseline;padding:2px 4px;font-size:10.5px;">
-        <b style="color:${col};font-size:12px;">${(b.spent * 100).toFixed(0)}% of the day's move spent</b>
-        <span style="color:var(--muted);">priced ±${Math.round(b.dayExp)} · travelled ${Math.round(b.dayRange)}</span>
+        <b style="color:${col};font-size:12px;">${(b.spent * 100).toFixed(0)}% of a typical day's range used</b>
+        <span style="color:var(--muted);">typical ${Math.round(b.dayExp)} pts · today ${Math.round(b.dayRange)} (wider than ${b.pct}% of days)</span>
         <span style="color:var(--muted);">${(b.left * 100).toFixed(0)}% of the session's variance left</span>
-        <span style="color:var(--muted);">room ahead ≈ ${Math.round(b.roomLeft)} pts</span>
+        <span style="color:var(--muted);">from here ±${Math.round(b.roomLeft)} pts, two days in three</span>
       </div>
       <div style="padding:2px 4px;">
         <span style="display:block;height:9px;background:rgba(255,255,255,0.08);border-radius:5px;overflow:hidden;">
@@ -23934,7 +24037,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         <span>afternoon range <b>${b.inPm ? Math.round(b.pmRange) : '—'}</b>${b.inPm ? ` (${(b.pmRange / b.dayExp * 100).toFixed(0)}%)` : ''}</span>
       </div>
       <div style="padding:3px 4px;font-size:10.5px;">${escapeHtml(b.verdict)}</div>
-      <div class="oc-sub" style="margin-top:3px;">The day's expected move is a <b>budget, and it is published</b> — the straddle premium at the open is the market's own forecast of how far price will travel. Nobody decides that range; it gets priced, and the price is public. What makes it useful is that the budget gets <b>spent</b>: by eleven o'clock you can measure what fraction is gone, and that changes what the rest of the day can reasonably do. Most of it spent early means continuation needs fresh information rather than momentum. Little of it spent means premium has been decaying faster than it has been earned, which is the writer's side of the trade. <b>The two halves are tracked separately because they are not comparable:</b> variance is front-loaded, so the first hour carries far more of the day's movement than the lunch hour, and "half the day remains" never means "half the move remains". The room-ahead figure scales the unspent budget by the variance still to come, which is why it falls away sharply after about 2pm even when the budget looks barely touched.</div>`;
+      <div class="oc-sub" style="margin-top:3px;">The budget is the <b>high-low range a typical day covers at today's VIX</b>: the median of 2,198 sessions since 2018. What makes it useful is that the budget gets <b>spent</b>: by eleven o'clock you can measure what fraction is gone, and that changes what the rest of the day can reasonably do. Most of it spent early means continuation needs fresh information rather than momentum. Little of it spent means premium has been decaying faster than it has been earned, which is the writer's side of the trade. <b>The two halves are tracked separately because they are not comparable:</b> variance is front-loaded, so the first hour carries far more of the day's movement than the lunch hour, and "half the day remains" never means "half the move remains". The from-here figure is how far the index still closed from its price at this time of day, measured on the same sessions.</div>`;
   }
 
   // ══ BRICK PREDICTION SCORING ══════════════════════════════════════
@@ -24820,10 +24923,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const D = spot * volD / Math.sqrt(252);
     const Dsrc = useVix ? `India VIX ${vix.toFixed(1)}` : `ATM IV ${(ivFb * 100).toFixed(1)}`;
     // D is CLOSE-TO-CLOSE. The high-to-low range of a session is larger by
-    // nature - about 1.6 x for a random walk - so a 1-sigma day spans ~1.6 D
-    // from low to high. Comparing a day's range with D itself made a normal
+    // nature: the median day since 2018 covers 0.94 of a VIX sigma on Nifty and
+    // 1.26 on Bank Nifty (_dayMove). Comparing a day's range with D itself made a normal
     // day look exhausted and capped the targets just as moves got going.
-    const ER = 1.6 * D;
+    const ER = _dayMove(d)?.typ || 1.6 * D;          // shown only; the targets' room uses D
     let dayT = null, rng = null, csR0 = [];
     try {
       const hist = typeof _isHistorical === 'function' && _isHistorical();
@@ -24849,6 +24952,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     // way, is trending - including the day that chopped across VWAP early and
     // rallied in the afternoon, which the 10:15 opening-drive read calls a range.
     const expanded = !!rng && rng.range >= 1.0 * D && rng.eff >= 0.6;
+    // The opening-drive day type (dayT) is NOT evidence here: since 2018 the
+    // drive's way held on 53% of days, and as a "must" it blocked every trade
+    // against it. It decides neither the regime nor the direction.
     // BOOK + HEAVYWEIGHTS confirmed is a trend on its own evidence: size
     // stacked on the ITM calls while the heavyweight basket broadly rises
     // LATCH: a confirmation, once made, holds the trend label for 15 minutes.
@@ -24871,14 +24977,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       if (vwFail) delete _cfLatch[sym];
       else { confDir = lk.dir; latched = true; }
     }
-    const trending = dayT?.kind === 'trend' || !!confDir || (tl && Math.abs(tl.score) >= 45) || expanded;
+    const trending = !!confDir || (tl && Math.abs(tl.score) >= 45) || expanded;
     const regime = trending ? 'trend' : 'range';
-    const trendWhy = dayT?.kind === 'trend' ? 'trend day (held one side of VWAP)'
-                   : confDir ? `ITM ${confDir > 0 ? 'call' : 'put'} book + heavyweights confirm${latched ? ` (held — ${Math.ceil((_cfLatch[sym].until - Date.now()) / 60000)} min left unless reversed or VWAP fails)` : ''}`
+    const trendWhy = confDir ? `ITM ${confDir > 0 ? 'call' : 'put'} book + heavyweights confirm${latched ? ` (held — ${Math.ceil((_cfLatch[sym].until - Date.now()) / 60000)} min left unless reversed or VWAP fails)` : ''}`
                    : expanded ? `range expansion: ${Math.round(rng.range)} pts, ${Math.round(rng.eff * 100)}% one-way`
                    : tl && Math.abs(tl.score) >= 45 ? `Trend Engine ${tl.score > 0 ? '+' : ''}${tl.score}` : '';
     const trendDir = !trending ? 0
-      : (dayT?.kind === 'trend' ? dayT.dir : confDir ? confDir : expanded ? Math.sign(rng.net) : Math.sign(tl?.score || 0)) || bias;
+      : (confDir ? confDir : expanded ? Math.sign(rng.net) : Math.sign(tl?.score || 0)) || bias;
     const FR = { trend: [cfg.trendMin ?? 0.30, cfg.trendMax ?? 0.70], range: [cfg.rangeMin ?? 0.34, cfg.rangeMax ?? 0.40] }[regime];
     // room left: against the expected RANGE (1.6 D), or 2.5 D on a trend day,
     // since trend days are the ones that run past their pricing
@@ -25358,8 +25463,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     return `<div style="border:1px solid var(--border);border-radius:6px;padding:4px 6px;margin:3px 4px 5px;">
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:baseline;font-size:10px;">
         <b style="font-size:10.5px;">TRADE ENTRIES</b>
-        <b style="color:${regCol};border:1px solid ${regCol};border-radius:3px;padding:0 5px;" title="${escapeHtml(p.trendWhy || 'no trend evidence: the day-type read, the Trend Engine and the range so far all say balance')}">${regTxt} day</b>${p.trendWhy ? `<span style="color:var(--muted);font-size:9px;">${escapeHtml(p.trendWhy)}</span>` : ''}
-        <span title="Close-to-close 1σ = spot × vol ÷ √252 (vol = ${escapeHtml(p.Dsrc)}): about 2 days in 3 close inside it. The high-to-low range of a day is naturally larger, ≈1.6 × that.">close-to-close <b>±${n(p.D)}</b> <span style="color:var(--muted);">(${escapeHtml(p.Dsrc)})</span> · expected range <b>≈${n(p.ER)}</b>${p.rng ? ` · today so far <b style="color:${p.rng.range > p.ER ? 'var(--gold,#d4af37)' : 'inherit'};">${n(p.rng.range)}</b> (${(p.rng.range / p.ER).toFixed(2)}× expected)` : ''}</span>
+        <b style="color:${regCol};border:1px solid ${regCol};border-radius:3px;padding:0 5px;" title="${escapeHtml(p.trendWhy || 'no trend evidence: the book + heavyweights, the Trend Engine and the range so far all say balance (the 10:15 day type is context only and decides nothing here)')}">${regTxt} day</b>${p.trendWhy ? `<span style="color:var(--muted);font-size:9px;">${escapeHtml(p.trendWhy)}</span>` : ''}
+        <span title="Close-to-close 1σ = spot × vol ÷ √252 (vol = ${escapeHtml(p.Dsrc)}): about 2 days in 3 close inside it. The expected range is what a typical day covers high to low at this VIX (median since 2018), the same figure as the Desk tab and Session Budget.">close-to-close <b>±${n(p.D)}</b> <span style="color:var(--muted);">(${escapeHtml(p.Dsrc)})</span> · expected range <b>≈${n(p.ER)}</b>${p.rng ? ` · today so far <b style="color:${p.rng.range > p.ER ? 'var(--gold,#d4af37)' : 'inherit'};">${n(p.rng.range)}</b> (${(p.rng.range / p.ER).toFixed(2)}× expected)` : ''}</span>
         <span>target <b>T1 ${p.T1}</b> (${Math.round(p.T1 / p.D * 100)}%) · stretch <b>T2 ${p.T2}</b> (${Math.round(p.T2 / p.D * 100)}%${p.T2 < p.T2raw ? `, capped from ${p.T2raw}: ≈${n(p.roomLeft ?? 0)} pts of the day's ${p.regime === 'trend' ? '2.5σ trend' : '1.6σ'} range left` : ''})</span>
         <b style="color:${stCol};">${stTxt}</b>
         <span style="color:var(--muted);">bias: ${escapeHtml(p.biasWhy)}</span>
@@ -26189,12 +26294,15 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       prev_close: d.futures_prev_close,
     } : null;
     if (!spot || !fut || !isFinite(fut.price)) return null;
-    const dte = Math.max(1 / 365, (d.dte ?? 7) / 365);
+    // days to the FUTURE's own expiry: the weekly option's made 18 days of
+    // ordinary carry read as "paying up for longs" on 93% of snapshots
+    const fdte = d.futures_dte != null && isFinite(+d.futures_dte) ? +d.futures_dte : null;
+    const dte = Math.max(0, fdte ?? 0) / 365;
     // fair basis at a 7% cost of carry: what the future SHOULD trade at if
     // nobody had a view, so any gap beyond it is positioning rather than maths
-    const fair = spot * (Math.exp(0.07 * dte) - 1);
+    const fair = fdte == null ? null : spot * (Math.exp(0.07 * dte) - 1);
     const basis = fut.price - spot;
-    const excess = basis - fair;
+    const excess = fair == null ? null : basis - fair;
     const oiChg = isFinite(fut.oi_chg) ? fut.oi_chg : (isFinite(fut.oi) && isFinite(fut.prev_oi) ? fut.oi - fut.prev_oi : null);
     const pxUp = isFinite(fut.prev_close) ? fut.price > fut.prev_close : null;
 
@@ -26227,7 +26335,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     return {
       spot, futPrice: fut.price, basis, fair, excess, oiChg, pxUp, quad, quadNote,
       optBias, futBias, verdict, conflict,
-      carryRead: excess > spot * 0.0006 ? 'premium beyond carry — paying up for long exposure'
+      carryRead: excess == null ? 'carry unknown: the feed gave no futures expiry'
+               : excess > spot * 0.0006 ? 'premium beyond carry — paying up for long exposure'
                : excess < -spot * 0.0006 ? 'discount to carry — hedging pressure or outright shorts'
                : 'near fair carry — no strong positioning in the basis',
     };
@@ -26249,9 +26358,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:baseline;padding:2px 4px;font-size:10.5px;">
         <b style="color:${col};font-size:12px;">${p.quad ? p.quad.toUpperCase() : 'FUTURES FLAT'}</b>
         <span style="color:var(--muted);">basis ${p.basis >= 0 ? '+' : ''}${p.basis.toFixed(1)}</span>
-        <span style="color:var(--muted);">fair ${p.fair.toFixed(1)}</span>
+        <span style="color:var(--muted);">fair ${p.fair == null ? '—' : p.fair.toFixed(1)}</span>
         <span style="color:${Math.abs(p.excess) > p.spot * 0.0006 ? 'var(--gold,#d4af37)' : 'var(--muted)'};">
-          excess ${p.excess >= 0 ? '+' : ''}${p.excess.toFixed(1)}</span>
+          excess ${p.excess == null ? '—' : (p.excess >= 0 ? '+' : '') + p.excess.toFixed(1)}</span>
       </div>
       ${p.quadNote ? `<div style="padding:2px 4px;font-size:10px;color:var(--muted);">${escapeHtml(p.quadNote)}</div>` : ''}
       <div style="padding:2px 4px;font-size:10px;color:var(--muted);">${escapeHtml(p.carryRead)}</div>
@@ -26394,7 +26503,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     // ── 8. gamma: does the level ahead pin or accelerate ──
     try {
       const gx = _computeGex(d);
-      if (gx && isFinite(gx.flip)) {
+      if (gx?.flip) {                       // no flip, no vote: isFinite(null) is true and px > null always was
         if (px > gx.flip) add('gamma', 1, 6, 'above the flip, hedging damps');
         else add('gamma', -1, 6, 'below the flip, hedging amplifies');
       }
@@ -27389,12 +27498,17 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const st = (d?.strikes || []).filter(s => s.strike > 0).slice().sort((a, b) => a.strike - b.strike);
     if (st.length < 5) return null;
     const bad = { butterfly: [], vertical: [], ivJump: [] };
-    const px = (r, p) => r[p + '_ltp'] || 0;
+    // Quotes, not last prices: a deep strike's last trade can be hours old and
+    // made ten "violations" a minute. Wings are bought at the offer and bodies
+    // sold at the bid, so what is flagged is free money at prices on the screen.
+    const bid = r => +r.ce_bid || 0, ask = r => +r.ce_ask || 0;
+    const quoted = st.filter(r => bid(r) > 0 && ask(r) > 0).length;
     for (let i = 1; i < st.length - 1; i++) {
       const a = st[i - 1], b = st[i], c2 = st[i + 1];
       // butterfly on calls: convexity must hold
-      const ca = px(a, 'ce'), cb = px(b, 'ce'), cc = px(c2, 'ce');
-      if (ca > 0 && cb > 0 && cc > 0) {
+      const ca = ask(a), cb = bid(b), cc = ask(c2);
+      // the strikes must be evenly spaced for 1-2-1 to be a butterfly
+      if (ca > 0 && cb > 0 && cc > 0 && Math.abs((c2.strike - b.strike) - (b.strike - a.strike)) < 1e-6) {
         const bfly = ca - 2 * cb + cc;
         // scale the tolerance to the price: a 0.05 dip on a 200-rupee call is
         // rounding, the same dip on a 2-rupee call is not
@@ -27409,7 +27523,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         bad.ivJump.push({ k: b.strike, from: ia, to: ib });
     }
     const n = bad.butterfly.length + bad.vertical.length + bad.ivJump.length;
-    return n ? { ...bad, count: n, checked: st.length } : { ...bad, count: 0, checked: st.length };
+    return { ...bad, count: n, checked: quoted };
   }
 
   function renderSurfaceArb(d) {
@@ -27417,6 +27531,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (!box) return;
     const r = _surfaceArbCheck(d);
     if (!r) { box.innerHTML = '<div class="movers-loading">Load the option chain.</div>'; return; }
+    if (r.checked < 5) {
+      box.innerHTML = `<div class="movers-loading" style="font-size:10px;">No live bid / offer on the chain, so there is nothing to check: last prices of deep strikes can be hours apart.</div>`;
+      return;
+    }
     if (!r.count) {
       box.innerHTML = `<div style="font-size:10px;color:var(--pos,#26a69a);padding:3px 4px;">
         ✓ No arbitrage violations across ${r.checked} strikes — the surface is internally consistent.</div>`;
@@ -29571,10 +29689,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const nowMin = g.getUTCHours() * 60 + g.getUTCMinutes();
     if (nowMin >= SESS.end || nowMin < SESS.open) return null;        // outside the session
 
-    // base: one full session sigma, then the U-shaped share still ahead
-    const dayS = spot * (iv / 100) * Math.sqrt(_volT(1));
-    const share = _sessionVarianceLeft(nowMin);
-    let sigma = dayS * Math.sqrt(share);          // variance adds, so sqrt
+    // the shared, measured figure (_dayMove). The multipliers that used to follow
+    // (0.85 / 1.15 for realised vol, 0.88 / 1.18 for gamma, 0.82 / 1.12 for the
+    // range used) were guesses, and made this panel disagree with the others;
+    // what they reacted to is still listed, as context.
+    const dm = _dayMove(d);
+    if (!dm) return null;
+    const dayS = dm.day1s, share = _sessionVarianceLeft(nowMin), sigma = dm.rem1s;
     const adj = [];
 
     // 1. realized against implied
@@ -29585,8 +29706,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         const rv = _realizedVol(cs.slice(-40), bpy);
         if (rv?.vol) {
           const ratio = rv.vol / iv;
-          if (ratio < 0.75) { sigma *= 0.85; adj.push(`realized ${rv.vol.toFixed(1)}% well under implied`); }
-          else if (ratio > 1.25) { sigma *= 1.15; adj.push(`realized ${rv.vol.toFixed(1)}% above implied`); }
+          if (ratio < 0.75) { adj.push(`realized ${rv.vol.toFixed(1)}% well under implied`); }
+          else if (ratio > 1.25) { adj.push(`realized ${rv.vol.toFixed(1)}% above implied`); }
         }
       }
     } catch (_) {}
@@ -29595,8 +29716,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     try {
       const gx = _computeGex(d);
       if (gx?.flip) {
-        if (spot >= gx.flip) { sigma *= 0.88; adj.push('above the gamma flip, hedging damps'); }
-        else { sigma *= 1.18; adj.push('below the gamma flip, hedging amplifies'); }
+        if (spot >= gx.flip) { adj.push('above the gamma flip, hedging damps'); }
+        else { adj.push('below the gamma flip, hedging amplifies'); }
       }
     } catch (_) {}
 
@@ -29606,16 +29727,16 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const cs = _chart.candles || [];
       if (cs.length > 10) {
         const hi = Math.max(...cs.map(c => c.h)), lo = Math.min(...cs.map(c => c.l));
-        const used = (hi - lo) / Math.max(1, dayS);        // in sigmas
+        const used = (hi - lo) / Math.max(1, dm.typ);      // against a typical day's range
         usedNote = used;
-        if (used > 1.4) { sigma *= 0.82; adj.push(`${used.toFixed(1)}σ of range already covered`); }
-        else if (used < 0.5 && share < 0.6) { sigma *= 1.12; adj.push('range still coiled this late'); }
+        if (dm.narrower(hi - lo) >= 80) adj.push(`range already wider than ${dm.narrower(hi - lo)}% of days`);
+        else if (used < 0.5 && share < 0.6) adj.push('range still narrow this late');
       }
     } catch (_) {}
 
     return {
       sigma, low: spot - sigma, high: spot + sigma,
-      low2: spot - 2 * sigma, high2: spot + 2 * sigma,
+      low2: spot - dm.rem95, high2: spot + dm.rem95,
       share, dayS, adj, used: usedNote, minsLeft: SESS.end - nowMin,
     };
   }
@@ -29751,7 +29872,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const minsLeft = Math.max(5, SESS.end - (g.getUTCHours() * 60 + g.getUTCMinutes()));
     const dteCal = Math.max(1 / 1440, d.dte ?? 1);
     const ivF = (iv || 12) / 100;
+    const dm = _dayMove(d);                  // today and one day: the figures every other panel shows
     const sigmaFor = (h) => {
+      if (dm && h === 'rod') return dm.rem1s;
+      if (dm && h === 1) return dm.day1s;
       const days = h === 'rod' ? minsLeft / SESS.len : h === 'exp' ? dteCal : h;
       return spot * ivF * Math.sqrt(_volT(days));
     };
@@ -32035,7 +32159,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
 
         try {                       // dealer obligation
           const gx = _computeGex(state.lastData);
-          if (gx && isFinite(gx.flip))
+          if (gx?.flip)
             P.push({ k: 'gamma', u: pct(sp2 > gx.flip ? 0.4 : -0.4), why: sp2 > gx.flip ? 'above flip' : 'below flip' });
         } catch (_) {}
 
@@ -32618,19 +32742,19 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const spot = d?.underlying_value;
     if (!spot) return null;
     const rows = [];
-    const push = (lab, iv, calDays, note) => {
+    const push = (lab, iv, calDays, note, own) => {
       if (!iv || !calDays) return;
-      const sigma = spot * (iv / 100) * Math.sqrt(_volT(calDays) );
-      rows.push({ lab, iv, days: calDays, sigma,
+      const sigma = own ? own[0] : spot * (iv / 100) * Math.sqrt(_volT(calDays)), two = own ? own[1] : 2 * sigma;
+      rows.push({ lab, iv, days: calDays, sigma, src: own ? own[2] : 'IV',
                   lo: spot - sigma, hi: spot + sigma,
-                  lo2: spot - 2 * sigma, hi2: spot + 2 * sigma, note });
+                  lo2: spot - two, hi2: spot + two, note });
     };
     const nearIv = d.atm_iv;
     const nearDte = d.dte ?? 1;
-    // rest of today, from the near expiry's IV
-    const mins = (() => { const g = new Date(Date.now() + 5.5 * 3600000);
-      return Math.max(5, SESS.end - (g.getUTCHours() * 60 + g.getUTCMinutes())); })();
-    push('Rest of today', nearIv, mins / SESS.len, 'what is left of this session');
+    // rest of today: the measured figure every panel shares, only while it runs
+    const dm = _dayMove(d);
+    if (dm && dm.left > 0)
+      push('Rest of today', dm.iv, dm.left / SESS.len, 'where two days in three closed from this time, since 2018', [dm.rem1s, dm.rem95, dm.ivSrc]);
     push('Near expiry', nearIv, Math.max(nearDte, 0.02), `${Number(nearDte).toFixed(1)}d to the ${d.expiry || 'near'} expiry`);
     // other listed expiries, each with its OWN IV
     const ed = d.expiries_data || {};
@@ -32657,7 +32781,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const rows = f.rows.map(r => `
       <div style="display:flex;gap:10px;align-items:baseline;padding:3px 4px;border-bottom:1px solid rgba(255,255,255,0.05);font-size:10.5px;flex-wrap:wrap;">
         <b style="min-width:104px;">${escapeHtml(r.lab)}</b>
-        <span style="color:var(--muted);min-width:56px;">IV ${r.iv.toFixed(1)}%</span>
+        <span style="color:var(--muted);min-width:56px;">${r.src === 'VIX' ? 'VIX' : 'IV'} ${r.iv.toFixed(1)}%</span>
         <span style="min-width:132px;">±<b>${Math.round(r.sigma)}</b> pts (1σ)</span>
         <span style="color:var(--pos,#26a69a);">${fmtInt(Math.round(r.lo))}</span>
         <span style="color:var(--muted);">–</span>
@@ -32666,8 +32790,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       </div>`).join('');
     // term-structure read
     let note = '';
-    if (f.rows.length > 2) {
-      const a = f.rows[1], b = f.rows[f.rows.length - 1];
+    const exps = f.rows.filter(r => r.lab !== 'Rest of today');
+    if (exps.length > 1) {
+      const a = exps[0], b = exps[exps.length - 1];
       const slope = b.iv - a.iv;
       note = slope < -0.5
         ? `Near IV sits ${Math.abs(slope).toFixed(1)} points above the far expiry — <b>backwardation</b>, which prices a near-term event. Calendars and diagonals are favoured by that shape.`
@@ -32675,7 +32800,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         ? `Far IV sits ${slope.toFixed(1)} points above the near — the <b>normal</b> shape, so near-dated premium is comparatively cheap.`
         : 'Term structure is flat, so there is no calendar edge either way.';
     }
-    box.innerHTML = rows + `<div class="oc-sub" style="margin-top:4px;">Each horizon uses <b>its own expiry's ATM IV</b> rather than scaling one number, which is what lets a near-term event premium show up as a weekly range disproportionate to the monthly. ${note} Under a lognormal assumption about 68% of closes land inside 1σ and 95% inside 2σ — real markets have fatter tails, so treat 2σ as optimistic rather than a wall.</div>`;
+    box.innerHTML = rows + `<div class="oc-sub" style="margin-top:4px;">Rest of today is measured (2,198 sessions since 2018, scaled to VIX). Each expiry uses <b>its own ATM IV</b> rather than scaling one number, which is what lets a near-term event premium show up as a weekly range disproportionate to the monthly. ${note} Under a lognormal assumption about 68% of closes land inside 1σ and 95% inside 2σ — real markets have fatter tails, so treat 2σ as optimistic rather than a wall.</div>`;
   }
 
   // ══ End-of-day session review ═════════════════════════════════════
@@ -36719,9 +36844,9 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     let html = '<div style="display:flex;gap:8px;flex-wrap:wrap;">';
     if (cone) {
       const b68 = cone.bands[0], b90 = cone.bands[1];
-      html += tile('IV-IMPLIED · 68% (1σ)', b68.dn, b68.up,
-        `±${Math.round(cone.sigma)} pts from ${fmtInt(Math.round(spot))} · ${cone.intraday ? 'rest of today' : cone.horizonDays.toFixed(1) + 'd to expiry'} @ ${cone.iv.toFixed(1)}% IV`);
-      html += tile('IV-IMPLIED · 90%', b90.dn, b90.up, `the wider band the option market prices as likely`);
+      html += tile(cone.intraday ? 'REST OF TODAY · 2 DAYS IN 3' : 'IV-IMPLIED · 68% (1σ)', b68.dn, b68.up,
+        `±${Math.round(cone.sigma)} pts from ${fmtInt(Math.round(spot))} · ${cone.intraday ? `measured since 2018 @ ${cone.ivSrc} ${cone.iv.toFixed(1)}` : `${cone.horizonDays.toFixed(1)}d to expiry @ ${cone.iv.toFixed(1)}% IV`}`);
+      html += tile(cone.intraday ? 'REST OF TODAY · 9 DAYS IN 10' : 'IV-IMPLIED · 90%', b90.dn, b90.up, cone.intraday ? 'nine days in ten closed inside this from here' : 'the wider band the option market prices as likely');
     }
     if (w?.callWall && w?.putWall) {
       html += tile('OI WALLS (writers defending)', w.putWall, w.callWall,
@@ -36738,13 +36863,13 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         <div style="font-size:10px;font-weight:700;color:var(--gold,#d4af37);">CONSENSUS: ${agree ? fmtInt(Math.round(lo)) + ' — ' + fmtInt(Math.round(hi)) : 'views disagree'}</div>
         <div style="font-size:9.5px;color:#9ab;margin-top:2px;">${agree
           ? (wallInside
-              ? `Writers are defending INSIDE the statistical band — they expect a tighter day than IV prices. Rangebound lean; the walls are the levels that matter${d.max_pain ? `, with max pain at ${fmtInt(d.max_pain)} pulling toward the middle` : ''}.`
+              ? `Writers are defending INSIDE the statistical band — they expect a tighter day than usual. Rangebound lean; the walls are the levels that matter${d.max_pain ? `, with max pain at ${fmtInt(d.max_pain)} pulling toward the middle` : ''}.`
               : `The walls sit at or outside the 1σ band — writers are giving room. Breakouts have space to run before hitting committed defence.`)
           : `The 1σ band and the walls do not overlap — positioning and pricing disagree, which usually resolves violently. Treat neither edge as reliable support/resistance today.`}</div>
         ${w.callWall2 || w.putWall2 ? `<div style="font-size:9px;color:var(--muted);margin-top:3px;">Second line of defence: ${w.putWall2 ? 'put ' + fmtInt(w.putWall2) : '—'} below · ${w.callWall2 ? 'call ' + fmtInt(w.callWall2) : '—'} above (where price goes if the first wall breaks)</div>` : ''}
       </div>`;
     }
-    html += `<div class="oc-sub" style="margin-top:5px;">Two independent views. <b>IV-implied</b> = the option market's own probability distribution from ATM IV (lognormal, no gap/event risk — real tails are fatter, so the band is optimistic). <b>OI walls</b> = the strikes where writers have the most capital committed within ±6% of spot; these act as support/resistance because defending them is profitable, not because of any prediction. Neither is a forecast; when they agree the range is worth trading around, when they conflict the honest answer is to stand back.</div>`;
+    html += `<div class="oc-sub" style="margin-top:5px;">Two independent views. <b>Rest of today</b> = how far the index still went from this time of day since 2018, scaled to today's VIX; outside the session it is the ATM-IV move to expiry. <b>OI walls</b> = the strikes where writers have the most capital committed within ±6% of spot; these act as support/resistance because defending them is profitable, not because of any prediction. Neither is a forecast; when they agree the range is worth trading around, when they conflict the honest answer is to stand back.</div>`;
     box.innerHTML = html;
     const st2 = document.getElementById('flowRangeStamp');
     if (st2) st2.textContent = '· as of ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -37979,7 +38104,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       els.cappedLegendItem.style.display = 'none';
     }
     const expMove = computeExpectedMove(state.lastData);
-    const sigmaLevels = expMove ? { spot, oneSigma: expMove.straddle } : null;
+    const sigmaLevels = expMove ? { spot, oneSigma: expMove.sd } : null;
     if (builderState.fanView) {
       els.builderPayoffChart.innerHTML = renderPayoffSvgFan(builderState.legs, spot, dteNear, expiryDteMap, sigmaLevels, analysis.breakevens);
       // crosshair requires _chartCurves; in fan mode use the expiry and today curves
@@ -44430,7 +44555,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'level-voice':       '<strong>Speak level touches</strong>Controls the spoken announcement when price reaches a level - a pivot, a CPR band, an OI wall, a 9:20 line or a sigma edge. <b>Which</b> levels announce is set in the card above; this controls the wording and whether they are spoken at all on this browser. <b>Include the price</b> gives "Resistance 1 touched at 24542" instead of just "Resistance 1 touched" - useful when the alert reaches you away from the screen. <b>Include distance from spot</b> adds "42 points below spot", which matters when several levels sit close together and you need to know which one without looking. The test button speaks a sample phrase using your current settings, so you can hear the wording before a real touch happens, and it reports plainly if voice is off or audio is not unlocked on this machine.',
     'pnl-attrib':        '<strong>P&amp;L Attribution by Greek</strong>The single most useful thing a professional desk measures that a retail screen never shows: <b>why</b> a position made or lost money. An options P&amp;L decomposes almost exactly into four sources - <b>delta</b> (the directional call), <b>gamma</b> (whether the move being large helped), <b>vega</b> (the volatility call) and <b>theta</b> (decay paid or collected) - and the split is the difference between a repeatable process and a lucky outcome. A trader convinced he reads direction well, whose P&amp;L is actually almost all theta, will be destroyed the first time the volatility regime changes, and he will not see it coming because the equity curve looks identical either way. This panel is what tells him. <b>Model fit</b> reports how much of the real price change the four terms account for; below about 85%% something else is moving the position, usually a skew shift or a stale quote, and the split deserves less trust. Attribution follows whatever legs are loaded in the Strategy Builder and accumulates through the session.',
     'trade-stats':       '<strong>Trade Statistics</strong>A journal records what happened; these numbers tell you whether there is an edge. <b>Expectancy</b> - average rupees per trade - is the only one that decides whether the process is worth running at all, because a 70%% win rate with negative expectancy is a losing system that feels like a winning one. <b>Profit factor</b> under 1.0 is unprofitable however good the story sounds, and under about 1.2 will not survive a bad week or a rise in costs. <b>Median MAE on winners</b> is the most actionable statistic here: it shows how far underwater your winning trades typically went before working, so a stop tighter than that number is cutting trades that would have paid. <b>Median MFE on losers</b> is its mirror - how far ahead losing trades were before turning - and a large value means you are giving back open profit and need an exit rule rather than a better entry. The per-setup table shows which of your labelled setups actually pay. <b>Honest caveat:</b> statistics on fewer than about 30 trades mean very little, small samples flatter, and the panel says so rather than showing you a confident number built on five results.',
-    'range-forecast':    '<strong>Expected Range — day, week, month</strong>The option market prices a move for every expiry it lists, and reading them together shows the TERM STRUCTURE of expected movement rather than one number. Each horizon uses <b>its own expiry\'s ATM implied volatility</b> instead of scaling a single figure, which is what lets a near-term event premium show up as a weekly range disproportionate to the monthly - scale one number and that signal vanishes. <b>Rest of today</b> shrinks through the session as time runs out, which is why it is the most useful line for intraday sizing. Under a lognormal assumption roughly 68%% of closes land inside 1σ and 95%% inside 2σ, but real markets have fatter tails, so treat 2σ as optimistic rather than a wall. The term-structure note below the rows reads the shape: backwardation (near IV above far) prices a near-term event and favours calendars, contango is the normal shape and makes near-dated premium comparatively cheap.',
+    'range-forecast':    '<strong>Expected Range — day, week, month</strong>The option market prices a move for every expiry it lists, and reading them together shows the TERM STRUCTURE of expected movement rather than one number. Each horizon uses <b>its own expiry\'s ATM implied volatility</b> instead of scaling a single figure, which is what lets a near-term event premium show up as a weekly range disproportionate to the monthly - scale one number and that signal vanishes. <b>Rest of today</b> is measured instead: how far the index still closed from its price at this time of day on 2,198 sessions since 2018, scaled to today\'s VIX. It shrinks as time runs out, which is why it is the most useful line for intraday sizing. Under a lognormal assumption roughly 68%% of closes land inside 1σ and 95%% inside 2σ, but real markets have fatter tails, so treat 2σ as optimistic rather than a wall. The term-structure note below the rows reads the shape: backwardation (near IV above far) prices a near-term event and favours calendars, contango is the normal shape and makes near-dated premium comparatively cheap.',
     'eod-report':        '<strong>Session Review</strong>Scores the day against the levels the dashboard drew that morning, rebuilt from the recorded session rather than asserted. For each 9:20 line it reports one of three verdicts: <b>held</b> (touched but not broken beyond a small buffer), <b>broke</b> (price went through), or <b>never reached</b> - and that third case is information too, because a line price never approaches is neither right nor wrong, and counting it as either would flatter or damn the method unfairly. It also reports whether the day was a trend day (body at least 60%% of range) and how positioning shifted: whether the call and put walls held their strikes or migrated, and where PCR started and finished. <b>Why this matters:</b> commercial tools advertise accuracy tracking as a number you are asked to believe. This shows the working, and over enough sessions the verdicts feed Claims on Trial, where the 9:20 method becomes measurable rather than trusted.',
     'hero-zero':         '<strong>Hero/Zero candidates</strong>Expiry-day lottery tickets, ranked by <b>convexity per rupee</b> rather than by price - because the popular filter, "cheapest option", is the wrong one. The cheapest strike always shows the biggest multiple, and that multiple IS the compensation for the odds: a 23x payoff at a 1.4%% chance of finishing in the money is not a better bet than 5x at 29%%, it is the same bet with more variance and usually a worse one after costs. Every row carries the ITM probability (approximated by delta, which is what it means for a vanilla option), the breakeven move required, the multiple at half an expected move, and what a lot actually costs - so the trade can be judged rather than hoped over. <b>These are priced bets, not mispriced ones.</b> The market sets the premium so payoff and probability roughly offset, then brokerage and slippage push the balance against you. Whatever edge exists comes from being right about direction and timing, not from finding a cheap strike. <b>Sizing is the whole game:</b> a hero/zero goes to zero far more often than it becomes a hero, so size it as money already written off. Read it with the Premium Shock panel above - high gamma concentration with rising IV is the condition where these actually multiply, and a quiet tape is where they simply decay to nothing.',
     'depth-imbalance':   '<strong>Order Book Depth</strong>Level-2 data, streamed over the same socket as prices and impossible on NSE, which publishes no order book at all. It shows what price does not: how much has to be <b>consumed</b> for price to move, and which side is stacked. <b>Micro</b> is the microprice - the mid weighted by the opposite side\'s size - and it leads this panel because it predicts the next tick better than the raw mid or the bid/ask ratio; when bids are heavier it sits above the mid. <b>Read the full ladder, not the top level.</b> The best bid and ask are exactly where spoofing lives, because those orders are cheapest to place and cancel, while quantity sitting five levels deep represents real exposure. <b>Honest limits, and they matter:</b> a book shows INTENT, not commitment. Orders are pulled constantly, and a heavy bid that evaporates as price approaches was never support - it looked like support right up until it was tested. Depth works over seconds, not minutes, so it belongs to entry timing rather than direction: use it to decide WHEN to hit a level you already decided to trade, not whether to trade it. Subscribed for the index and five strikes either side of the money, since those are what actually trade.',
@@ -44459,7 +44584,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'vol-analytics':     '<strong>Volatility &amp; Higher-Order Greeks</strong>Three institutional-style reads, all computed from NSE data alone. <b>Realized vs implied</b> compares what the market CHARGES for movement (ATM IV) against what price actually did (realized volatility from today\'s candles, annualised): a positive spread means premium sellers are being overpaid relative to the movement, a negative one means buying premium is comparatively cheap and short gamma is dangerous. Load a daily CSV in the Historical Astro Lab and it also reports where today\'s realized vol sits in the long-run distribution. <b>Charm</b> is dDelta/dTime — how much dealer hedging must shift purely because a day passed. It is the mechanical explanation for expiry-week drift, far more defensible than the folk story of max-pain magnetism, and it accelerates sharply in the final two sessions. <b>Vanna</b> is dDelta/dVol: when it is large, an IV spike alone can move spot with no directional flow at all. <b>Gamma by expiry</b> splits GEX per series, because a Tuesday weekly and a month-end series can pin at different prices and the near one\'s influence vanishes the moment it settles. Caveats stated on the panel: NSE data is 3-5 minutes delayed, realized vol from one sample per minute is noisier than tick data, and charm/vanna use the same naive dealer convention (long calls, short puts) as the GEX panel — an assumption, not an observation.',
     'chain-analytics':   '<strong>Chain Analytics</strong>Three reads of the same option chain that the OI walls cannot give you. <b>Time-value S/R</b> strips intrinsic value out of each premium, leaving what writers are actually paid to carry risk, then weights it by open interest and lot size: the strike holding the most put time value below spot is where support MONEY sits, the most call time value above is resistance money. When this disagrees with the biggest OI wall, that is the useful moment — the wall has more contracts, this strike has more rupees, and rupees are what get defended. <b>Net change</b> aggregates premium movement across near strikes each minute: if call premiums firm while puts bleed, buyers are paying up for upside regardless of what OI is doing, which makes it a money-flow read independent of positioning. It feeds Market Pulse as a weight-2 directional input. <b>Reversal clusters</b> compute every near strike\'s break level (strike plus its call premium, strike minus its put premium) and bucket them: a band where several strikes\' reversals coincide is where writer pain concentrates, and it need not sit on the largest wall. Time-value levels feed the Master Ladder at weight 3.',
     'flow-range':        '<strong>Projected price range</strong>Two independent answers to "where can price go today". <b>IV-implied bands</b> come from the option market\'s own ATM IV over the remaining horizon (rest of today intraday, else days to expiry): the 68%% and 90%% bands are where the market prices price closing, assuming lognormal moves with no gap or event risk — real tails are fatter, so treat them as optimistic. <b>OI walls</b> are the strikes with the heaviest call OI above and put OI below within ±6%% of spot: they act as support and resistance because writers who sold them profit from defending them, which is a capital-commitment argument, not a prediction. The CONSENSUS line shows the overlap and interprets it: walls INSIDE the statistical band mean writers expect a tighter day than IV prices (rangebound lean); walls outside mean breakouts have room; no overlap means positioning and pricing disagree, which usually resolves violently. The second line of defence shows where price travels if the first wall breaks.',
-    'strength-rank':     '<strong>F&amp;O Strength Ranking</strong>Scores the whole F&amp;O universe and shows the strongest and weakest names, with a fully disclosed formula rather than a proprietary one: <b>60%% today\'s percent change</b>, <b>25%% where price sits inside its own day range</b>, and <b>15%% the move divided by that range</b> so a 2%% move in a habitually quiet name outranks 2%% in a wild one. The range component is what makes it more useful than a plain gainers list - two stocks both up 2%% are not equal if one is closing on its high while the other has faded to its low, and the marker on each row\'s bar shows exactly where in the day range price is sitting (right edge = holding the high). Data comes from NSE\'s index-constituent feed, so about 200 names cost a couple of requests rather than one per symbol, and results are cached 30 seconds. <b>Honest framing:</b> this ranks what has ALREADY happened today. It is a way to find where the movement is, not a prediction that it continues - momentum persistence is a real but weak effect, and a name at the top of this list has by definition already moved. Click any row to load that stock into the esoteric tabs.',
+    'strength-rank':     '<strong>F&amp;O Strength Ranking</strong>Scores the whole F&amp;O universe and shows the strongest and weakest names, with a fully disclosed formula rather than a proprietary one: <b>60%% today\'s percent change</b>, <b>25%% where price sits inside its own day range</b>, and <b>15%% the move divided by that range</b> so a 2%% move in a habitually quiet name outranks 2%% in a wild one. The range component is what makes it more useful than a plain gainers list - two stocks both up 2%% are not equal if one is closing on its high while the other has faded to its low, and the marker on each row\'s bar shows exactly where in the day range price is sitting (right edge = holding the high). With a broker feed it ranks the F&amp;O stocks already streaming (the index constituents), at no extra request; otherwise it asks NSE one quote per name and caches the answer for a minute. <b>Honest framing:</b> this ranks what has ALREADY happened today. It is a way to find where the movement is, not a prediction that it continues - momentum persistence is a real but weak effect, and a name at the top of this list has by definition already moved. Click any row to load that stock into the esoteric tabs.',
     'market-pulse':      '<strong>Market Pulse</strong>Three regime reads in one place. <b>India VIX</b> — the market\'s own 30-day implied volatility, with regime bands (below 11 complacency, 11-14 calm trend, 14-18 balanced, 18-24 nervous, above 24 stress); it sizes your risk, it does not point direction. <b>PCR (OI)</b> — put/call open-interest ratio: above 1 means put writers are building support, below 1 means call writers are capping; at extremes (roughly above 1.8 or below 0.55) the read flips contrarian, which is why the score damps it there. <b>Direction Bias</b> — a −100..+100 weighted ensemble of the measured option-market signals this dashboard already computes: PCR positioning, max-pain pull (weighted by time left), GEX gamma regime, Δ-neutral position, fresh OI buildup flags, CPR position, day change, and VIX trend. Expand "Why this reading" to see every input, its score and its weight. It is an explainable ensemble, NOT machine learning and NOT a forecast — there is no training data and no backtest behind it; it compresses positioning so you can see when inputs agree. The agreement figure matters more than the number: a big score with conflicting inputs is a coin flip wearing a suit. Confirm on price before acting, and log outcomes in the trade journal if you want to know whether it is worth anything.',
     'fresh-flow':        '<strong>What this can and cannot tell you.</strong> Open interest rising creates one long AND one short - buying and selling are the same event seen from two sides, so \'calls were bought\' describes nothing on its own. What the premium direction reveals is who was the <b>aggressor</b>: if premium rose as open interest rose, buyers had to lift the offer to get filled, so the buyer was the initiator; if premium fell, sellers had to hit the bid. That is an inference from price pressure, not an observation of intent - usually right, but not the same as knowing. The premium change is first adjusted for what the underlying already explains through delta, because an option\'s price moves with spot whether or not anyone trades it. <b>The direct answer needs trade-level bid/ask data</b> - whether each print hit the bid or lifted the offer - which the depth feed provides but this classifier does not yet use. <strong>Fresh Flow Voice</strong>Speaks fresh option positioning as it happens, classified from each strike\'s OWN premium against its OI change — the standard read: <b>OI up + premium up = fresh BUYING</b> (longs opening), <b>OI up + premium down = fresh WRITING</b> (shorts opening); OI down + premium down is long unwinding, OI down + premium up is short covering (both off by default, tick the box to hear them). Bias mapping: fresh call buying or put writing = bullish; fresh put buying or call writing = bearish. Only strikes within ±N%% of spot are watched, and a detection needs BOTH the OI and premium thresholds crossed over a full comparison window (default 120s) — that filter is what separates real positioning from quote noise. At most 2 spoken per tick, 5-minute cooldown per strike/side, everything logged below and included in 💾 backups. Requires the 🗣 voice toggle to be on. Honest note: this reports what has ALREADY been written — it is fast information, not prediction, and OI on the near expiry gets noisy on expiry day.',
     'custom-alerts':  '<strong>Custom Price Levels</strong>Add your own targets or stops; they join the same touch-detection loop as pivots and fire the same toast, notification and voice. <b>How to use them well:</b> set them on levels the Master Ladder scores highest rather than on round numbers, so the tool watches the places where several methods already agree. Alerts survive reloads and travel in the 💾 backup. <b>Across several computers,</b> detection now happens on the server and the alert is announced once per machine, so adding a level on one screen alerts every screen without three voices talking over each other.',
@@ -44472,7 +44597,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'sigma-levels':   '<strong>Expected Move Bands (1σ / 2σ)</strong>1σ = Spot × IV × √(DTE/365). Under a lognormal assumption roughly 68%% of closes land inside 1σ and 95%% inside 2σ. <b>How to use:</b> these are the option market\'s own odds, priced with real money, which makes them a better range estimate than any indicator - sell premium outside the band, buy inside it, and size stops with reference to it rather than to a round number. <b>Two honest caveats:</b> the bands compress toward zero as expiry approaches, so a 1σ move on expiry day is tiny and easily exceeded; and real markets have fatter tails than the model, so treat 2σ as optimistic rather than a wall. A useful sanity check is the Volatility panel - if realized vol is running above implied, today\'s bands are too narrow.',
     'atm-greeks':     '<strong>ATM Greeks</strong>Black-Scholes Greeks computed client-side for the ATM strike.<br><b>Δ</b> — P&L per 1-point index move (CE ≈ +0.5, PE ≈ −0.5 at ATM).<br><b>Γ</b> — rate of delta change per point.<br><b>Vega</b> — ₹ P&L per 1% IV change.<br><b>Θ</b> — daily time decay in ₹.',
     'gex':            '<strong>Gamma Exposure (GEX)</strong>Sum of (Gamma × OI × LotSize) across all strikes, weighted by CE vs PE. Positive GEX (green) → market makers are net long gamma → they buy dips/sell rips → <i>dampens</i> volatility. Negative (red) → MMs amplify moves.',
-    'synth-futures':  '<strong>Synthetic Futures</strong>CE_LTP − PE_LTP + Strike at ATM. Should equal Spot + cost of carry (basis). A diverging basis often indicates large institutional positioning. Useful for detecting when options are pricing a gap different from the cash market.',
+    'synth-futures':  '<strong>Synthetic Futures</strong>CE_LTP − PE_LTP + Strike at ATM. Should equal Spot + cost of carry (basis); the Synthetic Spot line takes that carry out (7% a year to expiry) before comparing. A diverging basis often indicates large institutional positioning. Useful for detecting when options are pricing a gap different from the cash market.',
     'theta-decay':    '<strong>Theta Decay Projection</strong>Uses the ATM straddle approximation (S × σ × √(2T/π)) to project how much premium decays by today\'s close and by tomorrow. Helps options sellers decide whether to hold overnight and buyers whether to roll.',
     'multi-expiry':   '<strong>Multi-Expiry ATM Comparison</strong>ATM Call, Put, combined straddle, and average IV across all available expiries. A steep curve (near IV >> far IV) signals near-term event risk. A flat curve suggests calm expectations. Useful for roll decisions.',
     'oi-chart':       '<strong>OI by Strike Chart</strong>Open interest bars for each strike near ATM. Orange = CE OI, green = PE OI. Large CE bars = heavy call writing (resistance). Large PE bars = heavy put writing (support). Bars from the chain response, updated every refresh.',
@@ -44494,8 +44619,8 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'constituents':   '<strong>Index Constituents</strong>Live prices for every stock in the selected index, fetched via option chain data. Pts ± shows each stock\'s contribution to the index move: (pct_change × normalized_weight × index_level). Sorted by default by absolute pts impact.',
     'max-pain':       '<strong>Max Pain</strong>The strike price where the total P&L loss for all option buyers (CE + PE combined) is maximised — i.e. where option sellers profit most. Computed by summing intrinsic value × OI at each strike. Price tends to gravitate toward max pain approaching expiry.',
     'morning-checklist': '<strong>Pre-Session Checklist</strong>A structured list to run through before market open each morning. Checks off GIFT direction, alerts, lot size, FII bias, straddle premium, max pain and journal. Saves to localStorage by date — fully reset each new day.',
-    'spot-sparkline':    '<strong>Spot Intraday Sparkline</strong>60-minute rolling chart of index spot price from today\'s session. Green = rising from first reading, red = falling. The "Range used %" compares today\'s actual H–L to the 1σ expected move — shows how much of the day\'s implied range has already been consumed.',
-    'realized-vs-implied': '<strong>Range Used vs Expected Move</strong>Today\'s session H–L as a % of the 1σ IV-implied move. ≥80% = straddle premium is nearly used up. <40% = large implied range still unused. For premium sellers, low % = more buffer remaining; high % = breakeven is close.',
+    'spot-sparkline':    '<strong>Spot Intraday Sparkline</strong>60-minute rolling chart of index spot price from today\'s session. Green = rising from first reading, red = falling. The "Range used %" compares today\'s high-low to a typical full day at this VIX.',
+    'realized-vs-implied': '<strong>Range Used</strong>Today\'s high-low range as a % of what a typical day covers at today\'s VIX (the median of 2,198 sessions since 2018). 100% is an ordinary full day, not a limit: red means already wider than four days in five. The Desk tab, the chart strip and Session Budget use the same figure.',
     'flow-timeline':     '<strong>Options Flow Timeline</strong>30-minute rolling chart of cumulative CE vs PE premium flow in ₹ Cr. CE = orange, PE = green. A consistently rising CE line means persistent call buying; divergence from PCR OI often signals a position shift in progress.',
     'session-log':       '<strong>Session Log Export (JSONL)</strong>Every chain refresh logs spot, ATM, PCR, IV, straddle, OI totals, max pain and support/resistance. Download as JSONL for post-session backtesting. Up to 2,000 entries per session — one line per refresh.',
     'confluence':        '<strong>Level Confluence Badge</strong>Shows how many independently-computed levels land within 0.2% of this one. A 3× badge means Fibonacci R1 + BE↑ + call wall all agree on the same zone — far more significant than a lone pivot level. Higher number = stronger expected reaction.',
@@ -44549,7 +44674,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'cmp-tray':          '<strong>Strategy Comparison</strong>Pin the current Builder position (up to 3) and compare POP, max profit/loss, EV and breakevens side-by-side before committing. "Load" restores a pinned strategy into the Builder. Pins live in memory only — they clear on page reload.',
     'ev-lot':            '<strong>Expected Value per Lot</strong>Probability-weighted P&amp;L at expiry: the payoff integrated over a lognormal terminal-price distribution (σ from ATM IV × √DTE). POP alone misleads — a 90% POP condor can still be negative-EV if the rare loss dwarfs the frequent win. Positive EV = statistical edge <em>if</em> the IV assumption holds; real edge also needs IV to be overpriced vs realized.',
     'post-market':       '<strong>Post-Market — participant open interest</strong>NSE publishes, after every session (usually by 7:30pm), how many index and stock futures and options contracts each participant group holds, long and short separately: <b>FII</b> (foreign institutions), <b>DII</b> (domestic institutions), <b>Pro</b> (brokers\' own proprietary desks) and <b>Client</b> (everyone else - overwhelmingly retail). It is the only public data that says WHO holds the open interest. <b>Fetch</b> runs it on demand: 20 sessions of history, each file downloaded once and then kept on disk, weekends and NSE holidays skipped. <b>The table</b>: index futures net and long %, index calls and puts net (bought − written), an options bias (calls net − puts net; contract counts, not delta-weighted) and stock futures net, each with its change since the previous session. <b>Who did what</b>: the largest leg changes in words. <b>Lean for the next session</b>: FII long % against its last 5 sessions, FII futures and options changes today, and Client crowding at the extremes of the window read contrarian; it is also added to the Market Prep card\'s bias for the next session. <b>FII vs retail</b>: where FII and Client long % sit in their own 20-session range. <b>Limits</b>: end-of-day only, contract counts ignore strike and delta, and a FII short future is often a hedge on stock they own - which is what the futures-vs-cash line checks.',
-    'desk-cockpit':      '<strong>Desk Cockpit</strong>The screen a prop desk trades from. <b>Risk governor</b>: today\'s paper trades against your rules - daily loss (₹, or the Builder\'s loss limit), maximum trades, a losing streak that locks the day, and a cooldown after a loss one short of it. LOCKED and COOLDOWN are announced once and shown on every tab in the header pill. <b>Premium tape</b>: rupees of premium bought minus sold by takers in calls and puts over 5 and 15 minutes, from prints classified tick by tick on the server - bullish premium is calls bought minus puts bought. <b>Execution</b>: spread in ticks and as a share of premium, and lots printed in 15 minutes, for the seven strikes round the money - A trade freely, B use limit orders, C the spread costs more than the edge. <b>Vol &amp; range</b>: how much of today\'s implied 1σ move is used, what is left for the rest of the session, implied against realised. <b>Clock</b>: session phase, the next window, expiry and the pin strike on expiry day.',
+    'desk-cockpit':      '<strong>Desk Cockpit</strong>The screen a prop desk trades from. <b>Risk governor</b>: today\'s paper trades against your rules - daily loss (₹, or the Builder\'s loss limit), maximum trades, a losing streak that locks the day, and a cooldown after a loss one short of it. LOCKED and COOLDOWN are announced once and shown on every tab in the header pill. <b>Premium tape</b>: rupees of premium bought minus sold by takers in calls and puts over 5 and 15 minutes, from prints classified tick by tick on the server - bullish premium is calls bought minus puts bought. <b>Execution</b>: spread in ticks and as a share of premium, and lots printed in 15 minutes, for the seven strikes round the money - A trade freely, B use limit orders, C the spread costs more than the edge. <b>Vol &amp; range</b>: today\'s range against a typical day\'s at this VIX, how far two days in three still moved from this time (both measured since 2018), implied against realised. <b>Clock</b>: session phase, the next window, expiry and the pin strike on expiry day.',
     'loss-guard':        '<strong>Daily Loss Limit</strong>Set a ₹ amount; when the Builder\'s live P&amp;L breaches it, a persistent red banner locks to the top of the page. The single most valuable risk rule for a full-time trader: the limit decided calmly in the morning beats any decision made mid-drawdown. Leave blank to disable.',
     'trail-dd':          '<strong>Trailing Drawdown Alert</strong>Tracks the peak live P&amp;L of your position this session and alerts when you\'ve given back more than this ₹ amount from the peak. Catches the classic "it was green an hour ago" failure — locking a partial win is a decision, and this makes sure you actively make it.',
     'iv-alert':          '<strong>IV Spike / Crush Alert</strong>Fires when ATM IV moves ≥5% (relative) within 15 minutes. Spikes = event fear building (long premium gains, shorts bleed vega). Crush = premium deflating faster than theta — silently lethal for long options. 10-min cooldown between alerts.',
@@ -44666,7 +44791,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'iv-rv':             '<strong>IV − Realized Vol Spread</strong>ATM IV minus intraday realized volatility (Parkinson estimator on session high/low, day-scaled, annualized). Positive spread = options are pricing MORE movement than the market is delivering — the core premium-selling edge. Negative = market moving more than options price in — short premium is negative-edge, own gamma instead. Early session readings are noisy (small sample); trust it more after 11:00.',
     'strat-wizard':      '<strong>Strategy Wizard</strong>Enter your capital, the return you want and the most you can lose. It tries every structure in the strategy library that options alone can build (46 kinds: spreads, butterflies and broken wings, condors, Batman, ratios and backspreads, ladders, straddles, strangles, guts, strap / strip, jade lizards, synthetics, calendars and diagonals) over a range of strikes and widths on the liquid strikes, and shows the best of each kind, with the most lots that fit your capital, your max loss and the liquidity of every leg.<br><br><b>Exit.</b> Hold to the near expiry, or close by 15:15 today or a few sessions on. An early exit gets its share of the expiry\'s variance on the trading clock (sessions, nights, weekends) and every leg is repriced on its smile and closed at mid less half the spread. Entries are at the ask (buys) and bid (sells), with Zerodha charges. Capital is a SPAN-style estimate, with the extra expiry-day margin when the hold reaches expiry day; check the real figure with your broker.<br><br><b>Unlimited.</b> Target unlimited: no target; trades are held to the exit (unless stopped) and ranked on finishing in profit, among those whose best case is at least the risk (1:1) or uncapped, so 99%-for-pennies trades are left out. Max loss unlimited: no limit and no stop; lots are set by the capital.<br><br><b>Max loss is my stop</b> (default): lots fill the capital, limited by liquidity and by costs (at most a quarter of the stop). The card shows the chance the target comes before the stop, with both watched continuously; gaps aside, that is exact from the option prices and sits near stop ÷ (stop + target), less costs. Gap risk is the structure\'s worst case at those lots; odds within a point of the best count as a tie and the lower gap risk ranks first.<br><br><b>Max loss is a hard cap</b>: lots are limited so the structure\'s worst case stays inside it, which with a small max loss leaves capital unused. The worst case is the worse of holding to expiry and closing at the exit, within a plausible move (±6 standard deviations, 8% to 15%).<br><br><b>Target at exit</b> is what the option prices imply. <b>Touches target before exit</b> is the chance it is there to book at some point first (flat ATM vol). They rank trades by fit and cost; neither is a win rate or an edge, and neither knows your view.<br><br><b>Liquidity.</b> A leg needs two-sided quotes, OI of 500 and volume of 100 contracts, and a spread within 4% or 0.5 points. These limits are judgement, not backtested.<br><br><b>Calendars</b> are priced against the next two expiries and the next monthly. The far leg is valued on the forward vol between the two expiries, scaled so its expected value is its price now; calendars need live quotes on both legs. The Scalping tab cannot place two-expiry trades.<br><br><b>Naked shorts</b> (Include by default): structures that sell more calls or puts than they buy have no floor on the loss. Their max loss (or gap risk) is the worst within the plausible move, not a cap; past it the loss keeps growing. Margin is the naked SPAN estimate. Leave them out to see defined risk only.<br><br><b>All strategies tried</b> lists every kind with its best trade, or why each try was dropped. Futures overlays (covered call, protective put) are a short put and a long call by parity, and a box spread has no view, so none is built.',
     'risk-sizing':       '<strong>Risk-Based Lot Sizing</strong>Enter your max acceptable loss per trade; the builder computes max lots = risk ÷ (max loss per lot) for the current structure and warns when your quantity exceeds it. For undefined-risk structures (naked strangles, ratios) it refuses to size by max loss — those must be sized by margin and delta instead. Sizing decided before entry is the discipline that compounds.',
-    'fii-score':         '<strong>FII Activity Score</strong>Directional bias from today\'s FII net flow against the 5-day average. <b>How to use:</b> a single day tells you very little - FII flow is noisy, frequently reverses, and is reported after the fact. What carries information is persistence: three or more days in the same direction has historically coincided with trend rather than noise. <b>Read it as context, never as a trigger:</b> the data reaches you after the market has already absorbed it, so its value is in framing the regime you are trading in, not in timing an entry. Cross-check against the index vs futures basis, since sustained FII buying usually shows up there first.',
+    'fii-score':         '<strong>FII Activity Score</strong>The sign of FII cash-market net flow on the latest day NSE has published (₹ crore). <b>How to use:</b> a single day tells you very little - FII flow is noisy, frequently reverses, and is reported after the fact. What carries information is persistence: three or more days in the same direction has historically coincided with trend rather than noise. <b>Read it as context, never as a trigger:</b> the data reaches you after the market has already absorbed it, so its value is in framing the regime you are trading in, not in timing an entry. Cross-check against the index vs futures basis, since sustained FII buying usually shows up there first.',
     'be-distance':       '<strong>Breakeven Distance</strong>How far the underlying must move from current spot to reach each breakeven at expiry. For premium sellers: smaller distance = more at risk. For buyers: the distance tells you how much move you need just to break even before profiting.',
     'kb-lots':           '<strong>Lot Size Reference</strong>Contract lot sizes per instrument, used everywhere the dashboard converts points into rupees - Portfolio Greeks, the stress heatmap, payoff charts and the exposure suite. <b>Why it matters:</b> get this wrong and every rupee figure on the dashboard is wrong by the same factor, which is easy to miss because the shapes still look right. SEBI has revised lot sizes several times, so verify against the exchange contract note if a P&amp;L figure ever looks off by a suspiciously round multiple.',
   };

@@ -1528,6 +1528,9 @@ def _classify_buildups(strikes, atm, gap, threshold_pct=8.0):
             flags.append({"strike": s["strike"], "side": "PE", "oi_chg": pe_chg,
                           "label": ("Fresh put writing (support building)" if pe_chg > 0 else
                                     "Put unwinding (support weakening)")})
+    # largest OI change first, as the NSE source does: readers take the first few, and in strike order
+    # those were always the lowest strikes, i.e. put writing below spot
+    flags.sort(key=lambda f: abs(f["oi_chg"]), reverse=True)
     return flags
 
 
@@ -2236,6 +2239,21 @@ def _eq_row(name: str, d: Dict[str, Any], age: Optional[float] = None) -> Option
     if age is not None:
         row["_age"] = age
     return row
+
+
+def equity_snapshot() -> Dict[str, Dict[str, Any]]:
+    """Today's row for every stock already on the tick stream. Memory only: subscribes nothing, calls nothing."""
+    now = time.time()
+    day0 = (now + 19800) // 86400 * 86400 - 19800          # 00:00 IST: a tick from an earlier day is not today's move
+    with _lock:
+        ticks = [(n, dict(_ticks[k])) for n, k in _eq_key.items() if k in _subscribed and k in _ticks]
+    out = {}
+    for n, t in ticks:
+        if t.get("prev_close") and (t.get("ts") or 0) >= day0:
+            row = _eq_row(n, t, round(now - t["ts"], 1))
+            if row:
+                out[n] = row
+    return out
 
 
 def constituent_quotes(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
