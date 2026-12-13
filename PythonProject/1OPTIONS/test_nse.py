@@ -6698,6 +6698,38 @@ vix = { india_vix: 13 }; const c = _dtVix(); vix = { india_vix: 19 }; console.lo
     check("drive: the replay buys at the ask at 10:15 and sells at the bid by 15:15, net of charges", g and g["dir"] == 1 and abs(g["net"] - want) < 1e-6, str(g))
     check("drive: no trade without quotes at 15:15, and none on a day without a drive",
           E.drive_trade("NIFTY", sn[:2], bars, [(0, "with", 1)]) is None and E.drive_trade("NIFTY", sn, [dict(b, o=25000, c=25000) for b in bars], [(0, "with", 1)]) is None)
+    # the replay reads Kite's bars next to the replay folder: real highs and lows, so a band touch between two snapshots shows
+    tmp = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tmp, "replay")); os.makedirs(os.path.join(tmp, "archive", "minutes_kite"))
+        base = [25000 + 1.6 * i for i in range(100)]; base += [base[-1] + 0.4 * i for i in range(1, 276)]       # up all day, no pullback at any close
+        def write(day, prices, dip=None):
+            t0 = int(_dt.datetime(2026, 12, day, 9, 15, tzinfo=IST).timestamp())
+            rows = [(t0 + 60 * i, p, p + 1, p - (60 if i == dip else 1), p) for i, p in enumerate(prices)]
+            with open(os.path.join(tmp, "replay", f"NIFTY_2026-12-{day:02d}.jsonl"), "w", encoding="utf-8") as fh:
+                for i, p in enumerate(prices):
+                    hh, mm = divmod(555 + i, 60)
+                    st_ = [{"strike": k, "ce_symbol": f"NFO:NIFTY{k}CE", "pe_symbol": f"NFO:NIFTY{k}PE", "ce_iv": 14, "pe_iv": 14, "ce_oi": 5000, "pe_oi": 5000,
+                            "ce_bid": max(1, p - k + 50) - 0.5, "ce_ask": max(1, p - k + 50), "ce_ltp": max(1, p - k + 50), "pe_bid": max(1, k - p + 50) - 0.5,
+                            "pe_ask": max(1, k - p + 50), "pe_ltp": max(1, k - p + 50)} for k in range(24500, 25900, 100)]
+                    fh.write(json.dumps({"timestamp": f"{day:02d}-Dec-2026 {hh:02d}:{mm:02d}:05", "underlying_value": p, "dte": 3, "atm_iv": 14, "lot_size": 65,
+                                         "expiry": "15-Dec-2026", "symbol": "NIFTY", "strikes": st_, "pad": "x" * 2000}) + "\n")
+            return rows
+        r8, r9 = write(8, base, dip=90), write(9, base); write(10, [25000.0] * 375)                            # the 10th: a holiday, never moved
+        import gzip
+        with gzip.open(os.path.join(tmp, "archive", "minutes_kite", "NIFTY_2026.csv.gz"), "wt") as fh:
+            fh.write("t,o,h,l,c\n" + "".join(",".join(map(str, x)) + "\n" for x in r8))                       # only the 8th is archived
+        run = lambda: subprocess.run([sys.executable, os.path.join(HERE, "auto_eval.py"), "--sym", "NIFTY", "--dir", os.path.join(tmp, "replay"), "--only", "VWAP"],
+                                     capture_output=True, text=True, timeout=300)
+        ent = lambda out: int(next(x for x in out.splitlines() if x.startswith("VWAP sigma")).split()[2])
+        a1 = run(); os.remove(os.path.join(tmp, "archive", "minutes_kite", "NIFTY_2026.csv.gz")); a2 = run()
+        dl = next((x for x in a1.stdout.splitlines() if x.startswith("days:")), "")
+        check("auto_eval: with Kite's bars the replay sees the pullback between two snapshots and trades it; on snapshot bars it cannot",
+              ent(a1.stdout) == 1 and ent(a2.stdout) == 0, a1.stdout[-500:] + a1.stderr[-300:] + a2.stdout[-300:])
+        check("auto_eval: days without Kite bars are marked, and a day the index never moved (holiday) is skipped",
+              dl.count("snapshot bars") == 1 and "NIFTY_2026-12-09" in dl and "NIFTY_2026-12-10" not in dl, dl)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     auto = open(os.path.join(os.path.dirname(SRV), "nse_autotrade.py"), encoding="utf-8").read()
     check("drive: DRIVE is not selectable in Auto Trade", '"DRIVE"' not in auto and "'DRIVE'" not in d)
 
@@ -6761,6 +6793,9 @@ console.log(JSON.stringify(out));""")
           "fr.bu15" in tc and "fr.buildupBias" not in tc)
     check("trend fix: the day type is context in the Trend Engine (weight 0) and mutes no other input (no edge since 2018)",
           "add(P, 'Day type', 0," in tc and "x.w = 0" not in tc and "muted: trend day" not in tc)
+    check("trend fix: the Trend Engine reads VWAP the same on every day type (no lean back on a range day), and announces at one bar",
+          tc.count("add(P, 'VWAP bands'") == 1 and "add(P, 'VWAP bands', 1, Math.max(-1, Math.min(1, z / 1.5))" in tc and "dayT?.kind === 'trend') {" not in tc
+          and "t.need = cfg.minScore || 45;" in fn("_trendCheck") and "rangeDay" not in d and "raised on a range day" not in d)
     check("trend fix: Market Pulse scores PCR, the gamma flip and delta-neutral at weight 0, and weight-0 rows do not vote",
           "add('OI positioning (PCR)', 0," in d and "add('Gamma regime (GEX flip)', 0," in d and "add('Δ-neutral position', 0," in d
           and "c.filter(x => x.w > 0 && Math.abs(x.score) > 0.08)" in d)

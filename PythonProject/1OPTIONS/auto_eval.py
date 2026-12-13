@@ -9,15 +9,17 @@ AutoTrader, so what is measured is the code that trades, not a re-implementation
     python3 auto_eval.py --only DRIVE            # the opening drive as one option trade a day (below)
 
 How a day is replayed
-  * Candles: 1-minute bars of the index price built from the snapshots (~1 a minute, so a bar is usually one
-    price: ATR and the ribbon's bands run on close-to-close ranges). The previous replay day of the same index, if
-    recorded, is loaded first as warm-up, as fetch_bars does live; without it the ribbon needs ~36 bars (~09:51).
+  * Candles: Kite's 1-minute index bars from archive/minutes_kite/ (nse_archive.py --backfill-minutes 2018-01-01; run
+    it again to add the newest sessions, 1 call per index), next to the replay folder, as live: true highs and lows, the
+    09:15 open even when the recording starts late, and the previous SESSION as warm-up. A day Kite's archive lacks falls
+    back to bars built from the snapshots (~1 a minute, so a bar is usually one price and a touch of a band never
+    shows); the "days" line marks it 'snapshot bars'. Only closed candles reach a signal, so nothing is read early.
   * Fills: the paper engine at each snapshot's option bid / ask, with its own charges. The auto loop is stepped at
     every snapshot and 4 and 8 s after it (entry retries); a signal is read up to a minute late.
   * Filters read the snapshot itself: dealer gamma (gex_total), book shift (grid_book totals, the Python twin of
     _bfZ), day type and VWAP from the candles, the other index from its own replay file of that day.
   * DRIVE is evaluated here only and is NOT an Auto Trade strategy: on a trend day (the 10:15 opening drive) one entry
-    at the 10:15 snapshot, held to 15:15, at recorded bid / ask plus charges. drive_eval.py found no edge in it over
+    once the 10:15 candle has closed, held to 15:15, at recorded bid / ask plus charges. drive_eval.py found no edge in it over
     nine years, so it stays out of the Scalping tab.
   * A file that stops before 15:15 is closed at its last snapshot ("cut short").
 
@@ -25,6 +27,7 @@ Read the numbers as a smoke test until there are dozens of full days: a handful 
 where the live loop sees ticks, many configs tried. Anything inside a few trades of zero is noise.
 """
 import argparse
+import bisect
 import calendar
 import glob
 import os
@@ -36,6 +39,7 @@ import nse_session
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import json  # noqa: E402
+import nse_archive  # noqa: E402
 import nse_autotrade as A  # noqa: E402
 import nse_trade as N  # noqa: E402
 
@@ -89,13 +93,13 @@ DRIVE_CONFIGS = [
 
 
 def drive_trade(sym, snaps, bars, legs, lots=2, vix=None):
-    """One DRIVE trade on a recorded day -> {net, dir} or None (no trend day, or no quotes at 10:15 / 15:15)."""
+    """One DRIVE trade on a recorded day -> {net, dir} or None (no trend day, or no quotes at 10:16 / 15:15)."""
     m = [A.ist_min(t) for t, _d in snaps]
-    i = next((j for j, x in enumerate(m) if A.DRIVE_END <= x <= A.DRIVE_END + 5), None)
+    i = next((j for j, x in enumerate(m) if A.DRIVE_END < x <= A.DRIVE_END + 5), None)
     z = next((j for j in range(len(m) - 1, -1, -1) if 15 * 60 + 5 <= m[j] <= 15 * 60 + 15), None)
     if i is None or z is None:
         return None
-    cs = [b for b in bars if b["t"] <= snaps[i][0]]
+    cs = A.closed_bars(bars, 1, snaps[i][0])                  # never the candle still forming
     kind, d = A.day_type_series(cs, vix=vix)[-1] if cs else ("unknown", 0)
     if kind != "trend":
         return None
@@ -148,6 +152,12 @@ def minute_bars(snaps):
         else:
             b["h"], b["l"], b["c"] = max(b["h"], p), min(b["l"], p), p
     return [bars[k] for k in sorted(bars) if A.OPEN_MIN <= A.ist_min(k) < nse_session.END_MIN]
+
+
+def kite_bars(root, sym):
+    """{'YYYY-MM-DD': 1-minute bars} from the Kite archive under `root` ({} when there is none)."""
+    return {d.isoformat(): [{"t": t, "o": o, "h": h, "l": lo, "c": c, "v": 0} for t, o, h, lo, c in rows]
+            for d, rows in nse_archive.read_minutes_kite(root, sym).items() if len(rows) >= 300}
 
 
 def resample(bars, tf):
@@ -249,12 +259,12 @@ def day_kind(bars, vix=None):
     return k if k != "trend" else ("trend up" if d > 0 else "trend down")
 
 
-def run_day(sym, snaps, warm, other, cfg, tf=1):
+def run_day(sym, snaps, warm, other, cfg, tf=1, bars=None):
     """-> (auto closes [{net, why, ...}], cut_short, entries). A scale-out is a close of its own. `warm` = previous session's 1-minute bars, `other` = the other
-    index's 1-minute bars of the day (warm-up included) for the lead filter."""
+    index's 1-minute bars of the day (warm-up included) for the lead filter. `bars` = the day's own 1-minute bars (None: built from the snapshots)."""
     clk = Clock()
     feed = ReplayFeed(clk, sym)
-    bars = resample(warm + minute_bars(snaps), tf)
+    bars = resample(warm + (bars or minute_bars(snaps)), tf)
     obars = resample(other, tf) if other else []
 
     def bars_fn(s, _tf):
@@ -304,13 +314,20 @@ def main(argv=None):
         print("no replay files")
         return 1
     snaps = {k: load(f) for k, f in files.items()}
-    snaps = {k: v for k, v in snaps.items() if len(v) >= 30}
-    mbars = {k: minute_bars(v) for k, v in snaps.items()}
+    snaps = {k: v for k, v in snaps.items() if len(v) >= 30 and len({d["underlying_value"] for _t, d in v}) > 1}   # an index that never moved: a holiday
+    root = os.path.dirname(os.path.abspath(a.dir))
+    mbars = {f"{s}_{d}": b for s in {k.split("_")[0] for k in snaps} for d, b in kite_bars(root, s).items()}
+    own = [k for k in snaps if k not in mbars]
+    mbars.update({k: minute_bars(snaps[k]) for k in own})
+    by_sym = {}
+    for k in sorted(mbars):
+        by_sym.setdefault(k.split("_")[0], []).append(k)
 
     def prev_key(k):
-        s, day = k.split("_", 1)
-        older = sorted(x for x in mbars if x.split("_")[0] == s and x.split("_", 1)[1] < day)
-        return older[-1] if older else None
+        """The session before day k, recorded or not."""
+        lst = by_sym.get(k.split("_")[0], [])
+        i = bisect.bisect_left(lst, k)
+        return lst[i - 1] if i else None
 
     days = sorted((k for k in snaps if k.split("_")[0] in a.sym), key=lambda k: (k.split("_", 1)[1], k))
     extra = {"mode": a.mode}
@@ -324,7 +341,7 @@ def main(argv=None):
         full = warm + mbars[k]
         s_, t0, t1 = snaps[k], A.ist_min(snaps[k][0][0]), A.ist_min(snaps[k][-1][0])
         info.append((k, f"{t0 // 60:02d}:{t0 % 60:02d}-{t1 // 60:02d}:{t1 % 60:02d}", len(s_), day_kind(full, day_vix(s_)),
-                     "warm" if pk else "cold"))
+                     ("warm" if pk else "cold") + (", snapshot bars" if k in own else "")))
     print("days: " + "; ".join(f"{k} {w} ({n} snaps, {kind}, {wm})" for k, w, n, kind, wm in info))
     kinds = {k: kind for k, _w, _n, kind, _wm in info}
 
@@ -338,7 +355,7 @@ def main(argv=None):
             pk = prev_key(k)
             ok_ = f"{'BANKNIFTY' if s == 'NIFTY' else 'NIFTY'}_{day}"
             other = ((mbars.get(prev_key(ok_)) or []) + mbars[ok_]) if ok_ in mbars else []
-            tr, cut, n_ent = run_day(s, snaps[k], mbars[pk] if pk else [], other, {**cfg, **extra}, a.tf)
+            tr, cut, n_ent = run_day(s, snaps[k], mbars[pk] if pk else [], other, {**cfg, **extra}, a.tf, mbars[k])
             per[k] = tr
             cut_n += cut
             ent += n_ent

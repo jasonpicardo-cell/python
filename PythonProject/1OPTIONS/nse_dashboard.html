@@ -30628,27 +30628,18 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         add(P, 'EMA 9/21', 3, Math.max(-1, Math.min(1, sep / 0.08)),
             `fast EMA ${sep >= 0 ? 'above' : 'below'} slow by ${Math.abs(sep).toFixed(3)}%`);
       }
-      // 3. VWAP, read in sigma and BY DAY TYPE. A fixed 0.15% scale said
-      //    the same thing at +2σ on a range day (stretched - a fade) as on a
-      //    trend day (a band walk - stay with it). The desk reading inverts
-      //    between the two, so the input now does too.
+      // 3. VWAP, read in sigma, the same on every day type. It used to flip
+      //    on a range day (stretched = a lean back to VWAP): those fades lost
+      //    about 2 bp a trade before costs since 2018 (drive_eval.py), and
+      //    the day type itself has no edge.
       try {
         dayT = _dayType(cs);
         const vb = _vwapBands(cs);
         const li = vb.vw.length - 1, sd = vb.sd[li];
         if (sd > 0) {
           const z = (spot - vb.vw[li]) / sd;
-          if (dayT?.kind === 'trend') {
-            add(P, 'VWAP bands', 2, Math.max(-1, Math.min(1, z / 1.5)),
-                `${z >= 0 ? '+' : ''}${z.toFixed(1)}σ on a trend day — ${Math.sign(z) === dayT.dir ? 'riding the band, with the trend' : 'on the wrong side of VWAP'}`);
-          } else if (Math.abs(z) >= 1.5) {
-            // range / broken trend: stretched far from VWAP leans back toward it
-            add(P, 'VWAP bands', 2, Math.max(-1, Math.min(1, -(z - Math.sign(z) * 1) / 1.5)),
-                `${z >= 0 ? '+' : ''}${z.toFixed(1)}σ on a range day — stretched, odds favour a return toward VWAP`);
-          } else {
-            add(P, 'VWAP bands', 1, Math.max(-1, Math.min(1, z / 1.5)),
-                `${z >= 0 ? '+' : ''}${z.toFixed(1)}σ — ${z >= 0 ? 'above' : 'below'} VWAP, inside the bands`);
-          }
+          add(P, 'VWAP bands', 1, Math.max(-1, Math.min(1, z / 1.5)),
+              `${z >= 0 ? '+' : ''}${z.toFixed(1)}σ — ${z >= 0 ? 'above' : 'below'} VWAP${Math.abs(z) >= 1.5 ? ', stretched' : ', inside the bands'}`);
         }
         // 3a. the day type itself. Weight 0: context only. The opening drive
         // held its way on 53% of days since 2018 (drive_eval.py), no edge.
@@ -30943,12 +30934,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (!cfg.on && !_enableAll()) return;
     const t = _trendCompute(d);
     if (!t) return;
-    // On a range day a trend call needs more evidence: the playbook there is
-    // fading, and a borderline "bullish trend" at +2σ is exactly the reading
-    // a range day punishes. Ten points more is enough to filter the
-    // borderline calls without silencing a genuine breakout.
-    const rangeDay = t.dayT && (t.dayT.kind === 'range' || t.dayT.kind === 'trend-broken');
-    t.need = (cfg.minScore || 45) + (rangeDay ? 10 : 0);
+    t.need = cfg.minScore || 45;      // the same on every day type (it has no edge: drive_eval.py)
     renderTrendPanel(t);
     const strong = Math.abs(t.score) >= t.need;
     const ok = strong && (!cfg.requireBoth || t.agree);
@@ -31040,7 +31026,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         <span style="font-size:10.5px;">options ${t.oScore >= 0 ? '+' : ''}${t.oScore}</span>
         <span style="font-size:10.5px;color:${t.agree ? 'var(--pos,#26a69a)' : 'var(--gold,#d4af37)'};font-weight:700;">
           ${t.agree ? '✓ both families agree' : '⚠ price and options disagree — no trade signal'}</span>
-        ${t.need ? `<span style="font-size:10px;color:var(--muted);">announces at ±${t.need}${t.need > 45 ? ' (raised on a range day)' : ''}, held 30 s</span>` : ''}
+        ${t.need ? `<span style="font-size:10px;color:var(--muted);">announces at ±${t.need}, held 30 s</span>` : ''}
       </div>
       ${t.dayT ? `<div style="padding:2px 4px;">${_dayTypeBadge(t.dayT)}</div>` : ''}
       ${_consBlock(t)}
