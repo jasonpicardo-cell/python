@@ -33621,6 +33621,22 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // What the chart is showing. A reply that comes back after this changed is for
   // the previous instrument, interval or day and must be dropped, not drawn.
   function _chartKey() { return [state.symbol, _chart.interval, window._histDate || '', _chartMode(), _chartMode() === 'index' ? '' : _chartStrikeSel()].join('|'); }
+  // Put a server reply on the chart. The reply holds closed bars only, while _chart.liveBar stayed true from the last
+  // tick, so every reader that skips the forming bar skipped the newest CLOSED one: the cross alerts, which run right
+  // after a refresh, were one bar late. The forming bar is carried over, and the flag says what the last bar really is.
+  function _chartSetBars(bars) {
+    const old = _chart.candles, lb = _chart.liveBar && _chart.barsKey === _chartKey() ? old[old.length - 1] : null;
+    const last = bars[bars.length - 1], bucket = _chart.interval * 60, nowSec = Date.now() / 1000;
+    const anchor = Math.floor((nowSec + 19800) / 86400) * 86400 - 19800 + 555 * 60;   // as _chartLiveExtend
+    const curT = anchor + Math.floor((nowSec - anchor) / bucket) * bucket;
+    _chart.candles = bars; _chart.barsKey = _chartKey(); _chart.liveBar = false;
+    if (!last) return;
+    const mine = lb && lb.t === curT;
+    if (last.t === curT) {
+      if (mine) { last.h = Math.max(last.h, lb.h); last.l = Math.min(last.l, lb.l); last.c = lb.c; }
+      last._live = _chart.liveBar = true;
+    } else if (mine && last.t < curT) { bars.push(lb); _chart.liveBar = true; }
+  }
   async function _fetchOptionCandles() {
     if (_chart.diagOpen) return;
     const key = _chartKey();
@@ -33636,7 +33652,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         if (box) box.innerHTML = `<div class="movers-loading">${escapeHtml(j.error || 'no data')} — option candles are rebuilt from the recorded chain, so they fill in as the session records.</div>`;
         _chart.candles = []; return;
       }
-      _chart.candles = _todaySessionOnly(j.candles); _chart.src = 'replay-chain';
+      _chartSetBars(_todaySessionOnly(j.candles)); _chart.src = 'replay-chain';
       _chart.optionMeta = { strike: j.strike, side: j.side, oi: j.oi || [], iv: j.iv_last };
       renderPriceChart();
       try { _emaCrossCheck(); } catch (_) {}
@@ -33713,7 +33729,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         showToast?.(`⚠ ${j.error || 'no candles returned'}`);
         return;
       }
-      _chart.candles = _todaySessionOnly(j.candles);
+      _chartSetBars(_todaySessionOnly(j.candles));
       _chart.src = j.source;
       _chart.coverage = j.coverage || null;
       _chart.gaps = j.gaps || []; _chart.gapMins = j.gap_mins || 0;
@@ -33760,8 +33776,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       // _todaySessionOnly exists to stop other days being drawn on today's
       // axis. In historical mode every candle IS another day, so applying it
       // would drop the entire series - the filter is for live only.
-      _chart.candles = window._histDate ? _dedupeSortCandles(j.candles || [])
-                                 : _todaySessionOnly(j.candles || []);
+      _chartSetBars(window._histDate ? _dedupeSortCandles(j.candles || [])
+                                 : _todaySessionOnly(j.candles || []));
       _chart.src = j.source; _chart.coverage = j.coverage || null;
       _chart.gaps = j.gaps || []; _chart.gapMins = j.gap_mins || 0;
       // trust the bars as well as the flag: an older server omitted it on

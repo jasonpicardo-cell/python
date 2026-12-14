@@ -5906,9 +5906,14 @@ def _compute_open_trade_pnl(trade: dict, marks: list | None = None) -> float | N
                 if leg.get("instrument_type") == "FUTURES":
                     cur = d.get("futures_price") or d.get("underlying_value")
                 else:
-                    row = min(d["strikes"], key=lambda r: abs(r["strike"] - leg["strike"]))
-                    cur = row.get("ce_ltp" if leg["option_type"] == "CE" else "pe_ltp")
-                if cur is None:
+                    # the leg's own strike or nothing: the nearest one on show is another contract
+                    row = next((r for r in d["strikes"] if float(r["strike"]) == float(leg["strike"])), None)
+                    if row:
+                        cur = row.get("ce_ltp" if leg["option_type"] == "CE" else "pe_ltp")
+                    else:
+                        one = getattr(_broker(), "option_ltp", None)
+                        cur = one(trade["symbol"], leg.get("expiry"), leg["strike"], leg["option_type"]) if one else None
+                if not cur:
                     raise RuntimeError("no price")
                 sign = 1 if leg["action"] == "BUY" else -1
                 total += sign * (float(cur) - leg["premium"]) * leg["qty_lots"]
@@ -5935,12 +5940,10 @@ def _compute_open_trade_pnl(trade: dict, marks: list | None = None) -> float | N
                 current_value = snap.underlying_value
             else:
                 leg_snap = parse_chain(raw, trade["symbol"], leg["expiry"])
-                strikes_by_value = {s.strike: s for s in leg_snap.strikes}
-                if not strikes_by_value:
-                    return None
-                closest = min(strikes_by_value.keys(), key=lambda k: abs(k - leg["strike"]))
-                sd = strikes_by_value[closest]
-                current_value = sd.ce_ltp if leg["option_type"] == "CE" else sd.pe_ltp
+                sd = next((x for x in leg_snap.strikes if float(x.strike) == float(leg["strike"])), None)
+                current_value = (sd.ce_ltp if leg["option_type"] == "CE" else sd.pe_ltp) if sd else None
+            if not current_value:
+                return None
             sign = 1 if leg["action"] == "BUY" else -1
             total += sign * (current_value - leg["premium"]) * leg["qty_lots"]
             marks.append((float(current_value), False))

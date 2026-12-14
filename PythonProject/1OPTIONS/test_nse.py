@@ -4955,7 +4955,7 @@ const _emaCrossCheck = () => {}, _priceMaCheck = () => {}, _warmEnsure = () => {
 const els = { serverUrl: { value: '' } }, box = { innerHTML: '' }, document = { getElementById: () => box };
 const fetch = () => new Promise(r => replies.push(p => r({ json: async () => p })));
 """
-          + "\n".join(fn(n) for n in ("_applyTicks", "_chartLiveExtend", "_chartKey")) + "\nconst _fetchOptionCandles = () => {};\nasync " + fn("fetchCandles") + """
+          + "\n".join(fn(n) for n in ("_applyTicks", "_chartLiveExtend", "_chartKey", "_chartSetBars")) + "\nconst _fetchOptionCandles = () => {};\nasync " + fn("fetchCandles") + """
 (async () => {
   const span = () => _chart.candles[0].h - _chart.candles[0].l, out = {};
   _applyTicks({ 1: { ltp: 25955 } }); out.old = span(); out.oldSpot = state.lastData.underlying_value;
@@ -4966,6 +4966,11 @@ const fetch = () => new Promise(r => replies.push(p => r({ json: async () => p }
   state.symbol = 'BANKNIFTY'; _chart.candles = []; const b = fetchCandles(true);
   replies[1]({ candles: bars(64500) }); await b; replies[0]({ candles: bars(25950) }); await a;
   out.late = _chart.candles[0].c; out.drawn = drawn;
+  const bar = (t, c) => ({ t, o: c, h: c + 1, l: c - 1, c }), shape = () => [_chart.candles.map(x => (x.t - T) / 60), _chart.liveBar];
+  _chart.candles = []; _chart.liveBar = false; _chartSetBars([bar(T - 120, 1)]); out.cold = shape();
+  _chartLiveExtend(9); _chartSetBars([bar(T - 120, 1), bar(T - 60, 2)]); out.carry = [...shape(), _chart.candles[2].c];
+  _chartSetBars([bar(T - 60, 2), bar(T, 5)]); out.merge = [...shape(), _chart.candles[1].h, _chart.candles[1].c];
+  _chart.interval = 3; _chartSetBars([bar(T - 600, 2)]); out.other = shape();
   console.log(JSON.stringify(out));
 })();""")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
@@ -4973,6 +4978,9 @@ const fetch = () => new Promise(r => replies.push(p => r({ json: async () => p }
         o = json.loads(r.stdout.strip().splitlines()[-1])
     except Exception:  # noqa: BLE001
         o = {}
+    check("chart refresh: the reply's closed bars keep the forming bar, and liveBar is true only when the last bar is forming (the cross alerts read one bar late); not carried to another interval",
+          o.get("cold") == [[-2], False] and o.get("carry") == [[-2, -1, 0], True, 9] and o.get("merge") == [[-1, 0], True, 9, 9]
+          and o.get("other") == [[-10], False] and d.count("_chartSetBars(") == 4, str(o) + r.stderr[:400])
     check("index switch: the old index's ticks do not touch the new index's bars; its own ticks do",
           o.get("old") == 20 and o.get("oldSpot") == 25950 and o.get("own") == 30, str(o) + r.stderr[:400])
     check("option chart: the index price is never written into option bars", o.get("opt") == 20, str(o))
@@ -5002,13 +5010,23 @@ def test_one_charge_table():
           abs(out - N.est_charges(20 * q, 5 * q, 2)) < 0.01 and abs(held - 50 * q * 0.0015) < 0.01
           and abs(mixed - N.est_charges(0, 50 * q, 1)) < 0.01, str((out, held, mixed)))
     keep = S._cached_chain, S.RUN_DATA_SOURCE, S._leg_settlement
+    keep2 = S._broker, S.NSESession, S.parse_chain, S._cache
     try:
         S.RUN_DATA_SOURCE = "zerodha"; S._leg_settlement = lambda *a: (False, None)
         S._cached_chain = lambda *a, **k: ({"strikes": [{"strike": 26000, "ce_ltp": 20}, {"strike": 26200, "ce_ltp": 5}]}, None)
         marks = []
         pnl = S._compute_open_trade_pnl({"id": "x", "symbol": "NIFTY", "lot_size": 65, "legs": legs}, marks)
+        # a leg outside the chain's window: its own quote, never the nearest strike's; no quote = no P&L
+        import types
+        S._broker = lambda: types.SimpleNamespace(option_ltp=lambda sym, e, k, side: {(27500, "CE"): 1.5}.get((k, side)))
+        S.NSESession = lambda: types.SimpleNamespace(get_option_chain=lambda s: {})
+        S.parse_chain = lambda *a: types.SimpleNamespace(underlying_value=26000, strikes=[types.SimpleNamespace(strike=26200, ce_ltp=5, pe_ltp=9)])
+        S._cache = {}
+        far = [S._compute_open_trade_pnl({"id": "x", "symbol": "NIFTY", "lot_size": 65, "legs": [leg("SELL", 10, k)]}) for k in (27500, 28000)]
     finally:
         S._cached_chain, S.RUN_DATA_SOURCE, S._leg_settlement = keep
+        S._broker, S.NSESession, S.parse_chain, S._cache = keep2
+    check("paper trades: a leg outside the chain's strikes is priced from its own contract, or the trade has no P&L", far == [8.5 * q, None], str(far))
     check("charges: closing a paper trade prices the exit from the same quotes as its P&L",
           pnl == (80 - 35) * q and marks == [(20.0, False), (5.0, False)]
           and "_paper_exit_cost(trade[\"legs\"], trade[\"lot_size\"], marks)" in open(SRV, encoding="utf-8").read(), str((pnl, marks)))

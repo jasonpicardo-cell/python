@@ -1674,6 +1674,24 @@ def _futures_pair(sym: str) -> List[Tuple[str, str]]:
     return live[:2]
 
 
+def option_ltp(symbol: str, expiry: str, strike: float, side: str) -> Optional[float]:
+    """Last price of one listed option, for a strike outside the chain's window. It joins the stream, so only the
+    first read needs a quote call. None when it is not listed or has no price."""
+    if not connect():
+        return None
+    spec = _INDEX_SPEC.get((symbol or "").upper())
+    if not spec:
+        return None
+    _ensure_instruments(_exchanges_for(symbol.upper()))
+    chains = _opts.get((spec[2], spec[3])) or {}
+    iso = _match_expiry(expiry, sorted(chains))
+    key = ((chains.get(iso) or {}).get(float(strike)) or {}).get(side)
+    if not key:
+        return None
+    _subscribe([key])
+    return float((_snap([key], ttl=30).get(key) or {}).get("ltp") or 0) or None
+
+
 def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]:
     """Return a chain response in the server's native shape (the same keys
     as the Fyers adapter). Raises RuntimeError when unavailable so the
