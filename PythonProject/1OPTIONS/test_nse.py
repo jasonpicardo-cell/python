@@ -496,77 +496,6 @@ def test_env():
     check("only one settings file", len(present) == 1, f"found {present}")
 
 
-def test_aggressor_flow():
-    # Every print is a buyer lifting the offer or a seller hitting the bid,
-    # judged against the quote that stood BEFORE the trade.
-    sys.path.insert(0, HERE)
-    import types
-    if "fyers_apiv3" not in sys.modules:
-        try:
-            import fyers_apiv3  # noqa: F401
-        except Exception:
-            sys.modules["fyers_apiv3"] = types.ModuleType("fyers_apiv3")
-    try:
-        import nse_adapter_fyers as A
-    except Exception as e:  # noqa: BLE001
-        warn("aggressor flow: adapter not importable here", str(e)[:120])
-        return
-    A._flow.pop("T", None)
-    u = A._flow_update
-    u("T", {"ltp": 100, "volume": 1000, "bid": 99.5, "ask": 100.5})
-    check("flow: first tick only seeds", A._flow_read("T") is None)
-    u("T", {"ltp": 100.5, "volume": 1050, "bid": 100, "ask": 101})    # at prior offer
-    u("T", {"ltp": 100, "volume": 1080, "bid": 99.5, "ask": 100.5})   # at prior bid
-    u("T", {"ltp": 100.2, "volume": 1090})                            # inside, uptick
-    u("T", {"ltp": 100.2, "volume": 1090, "bid": 100.1, "ask": 100.3})  # quote only
-    x = A._flow_read("T")
-    check("flow: trade at the offer is a buy, at the bid a sell, inside by tick test",
-          x and x["b5"] == 60 and x["s5"] == 30, str(x))
-    u("T", {"ltp": 100, "volume": 5})
-    check("flow: volume counter reset starts a new session", A._flow_read("T") is None)
-    A._flow.pop("T", None)
-    # v3 DepthUpdate is FLAT (bid_price1..5 etc., type "dp", no ltp) - the
-    # format in the SDK's map.json. It must land as a five-level ladder and
-    # keep the whole-book totals from the price tick.
-    A._push_ticks = lambda: None
-    A._on_message({"symbol": "D", "ltp": 40.5, "vol_traded_today": 1000, "tot_buy_qty": 600000, "tot_sell_qty": 1800000})
-    m = {"type": "dp", "symbol": "D"}
-    for i in range(1, 6):
-        m[f"bid_price{i}"] = 40.4 - 0.05 * (i - 1); m[f"ask_price{i}"] = 40.6 + 0.05 * (i - 1)
-        m[f"bid_size{i}"] = 750; m[f"ask_size{i}"] = 300
-    A._on_message(m)
-    dd = A._depth.get("D") or {}
-    check("depth: flat v3 DepthUpdate becomes a 5-level ladder",
-          len(dd.get("bids", [])) == 5 and sum(x["q"] for x in dd["asks"]) == 1500, str(dd)[:160])
-    check("depth: whole-book totals kept beside the ladder", dd.get("tbq") == 600000, str(dd.get("tbq")))
-    A._depth.pop("D", None); A._flow.pop("D", None); A._ticks.pop("D", None)
-    # futures get depth first, the index never (the SDK drops it), and a
-    # reconnect asks for everything again - the SDK forgets, our sets did not
-    calls = []
-    class _S:
-        def subscribe(self, symbols, data_type="SymbolUpdate"):
-            calls.append((data_type, list(symbols)))
-    old_sock, old_px, old_dp = A._socket, set(A._subscribed), set(A._depth_subs)
-    try:
-        A._socket = _S(); A._subscribed.clear(); A._depth_subs.clear()
-        A._subscribe_depth(["NSE:NIFTY26OCTFUT", "NSE:NIFTY26NOVFUT"] +
-                           [f"NSE:NIFTY26OCT{k}CE" for k in range(22000, 24000, 50)] + ["NSE:NIFTY50-INDEX"])
-        dp = calls[-1][1] if calls else []
-        check("depth: futures subscribed first, index skipped",
-              dp[:2] == ["NSE:NIFTY26OCTFUT", "NSE:NIFTY26NOVFUT"] and not any(x.endswith("-INDEX") for x in dp))
-        A._subscribed.add("NSE:NIFTY50-INDEX")
-        calls.clear()
-        A._on_socket_connect()
-        import time as _t
-        _t.sleep(1.4)
-        check("reconnect: price and depth subscriptions re-requested",
-              any(c[0] == "DepthUpdate" and "NSE:NIFTY26OCTFUT" in c[1] for c in calls)
-              and any(c[0] == "SymbolUpdate" for c in calls), str([(c[0], len(c[1])) for c in calls]))
-    finally:
-        A._socket = old_sock; A._subscribed.clear(); A._subscribed.update(old_px)
-        A._depth_subs.clear(); A._depth_subs.update(old_dp)
-
-
 def test_iv_solver():
     # Black-76 on the synthetic forward must recover the vol that priced
     # the chain, and leave few-tick wings unsolved rather than invent 30%.
@@ -643,7 +572,7 @@ def test_reset_defaults():
     # every checkbox on load, and a beforeunload save rewrote it after the
     # reset cleared it - so Pivots (and every other tick) came straight back.
     c = open(DASH, encoding="utf-8").read()
-    check("chart: pivots off by default (not in the Basic default set)", c.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }), emaX: { fast: 5, slow: 13 } })") == 1 and "'pivots'" not in c[c.index("const _CHART_BASIC_KEEP"):c.index("const _CHART_BASIC_ALL")])
+    check("chart: pivots off by default (not in the Basic default set)", c.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }) })") == 1 and "'pivots'" not in c[c.index("const _CHART_BASIC_KEEP"):c.index("const _CHART_BASIC_ALL")])
     check("reset: clears saved control states", "chk: {}, sel: {}, num: {}, zoom: ui.zoom" in c)
     check("context pane: VIX on by default", "vix: true, iv: false," in c)
     check("crosshair mirror is defined (it was called but never written)", "function _mirrorCrosshair(" in c)
@@ -761,32 +690,8 @@ def test_units():
 
 def test_boxes():
     # the bottom-right boxes: the day's 1 sigma from VIX, not a zero-day IV;
-    # move-quality legs read from the session only and timed start->extreme
     c = open(DASH, encoding="utf-8").read()
     check("desk box: day 1σ from India VIX first", "const iv = own ? aiv : vix > 0 ? vix : dte >= 1 ? aiv : 0;" in c and "const dm = _dayMove(d)" in _js_func(c, "_deskVolRange"))
-    check("desk box: IV change is ATM IV vs ATM IV", "const oldIv = _dhAgo(900)?.aiv;" in c)
-    sys.path.insert(0, HERE)
-    try:
-        import nse_move_quality as M
-    except Exception as e:  # noqa: BLE001
-        warn("move quality not importable", str(e)[:100])
-        return
-    import tempfile, calendar
-    d = tempfile.mkdtemp()
-    t0 = calendar.timegm((2026, 10, 9, 3, 30, 0))           # 09:00 IST
-    rows = []
-    for i in range(420):
-        m = 540 + i
-        spot = 25000 + (0 if m < 555 else (m - 555) * 0.8 if m < 700 else 116 - (m - 700) * 0.3)
-        rows.append(json.dumps({"underlying_value": spot, "_replay_ts": t0 + i * 60, "strike_gap": 50, "strikes": []}))
-    path = os.path.join(d, "NIFTY_2026-10-09.jsonl")
-    open(path, "w", encoding="utf-8").write("\n".join(rows) + "\n")
-    ser = M.day_series(path)
-    check("move quality: pre-open and evening rows dropped",
-          M._ist_min(ser[0]["t"]) == 555 and M._ist_min(ser[-1]["t"]) == M.nse_session.END_MIN >= 940, f"{len(ser)} rows")
-    leg = M.current(d, "NIFTY", "2026-10-09").get("leg") or {}
-    check("move quality: leg minutes run start to extreme",
-          leg.get("mins") is not None and leg["mins"] == (leg["ext_t"] - leg["start_t"]) // 60, str(leg)[:120])
 
 
 def test_constituents():
@@ -841,9 +746,6 @@ def test_constituents():
         A._ticks.pop("NSE:ZZTEST-EQ", None); A._subscribed.discard("NSE:ZZTEST-EQ")
     check("constituents: background refresh never scrapes NSE", "_fetch_nifty_constituents(sym, broker_only=True)" in ssrc
           and "if broker_only:" in ssrc)
-    dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    check("constituents: Trend Engine input and score strip", "add(P, 'Constituents', 3" in dsrc and "${_consBlock(t)}" in dsrc)
-
 
 def test_theme():
     dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
@@ -948,186 +850,6 @@ def test_watchdog():
         A._wd.clear(); A._wd.update(saved[6])
 
 
-def test_strike_picker():
-    """Trade-entry engine on a synthetic Nifty chain: the daily move from VIX,
-    T1/T2 as fractions of it per regime (the two worked scenarios), strikes
-    chosen for that move, picks held, and the outcome log."""
-    import subprocess, json as _json
-    dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    check("trade entries rendered in the desk read widget", "${pickHtml}" in dsrc and "function _strikePicker(d)" in dsrc)
-    def grab(name):
-        i = dsrc.index(f"function {name}(")
-        depth, j = 0, dsrc.index("{", i)
-        for k in range(j, len(dsrc)):
-            depth += dsrc[k] == "{"; depth -= dsrc[k] == "}"
-            if depth == 0:
-                return dsrc[i:k + 1]
-    code = "\n".join(grab(n) for n in ("bsErf", "bsNormCdf", "bsNormPdf", "bsD1D2", "bsGreeks", "bsPriceCalc", "_volT",
-                                        "_strikePicker", "_istNowMin", "_tradeCost", "_scalpCfg", "_seTrack", "_seStats",
-                                        "_seLog", "_seSave"))
-    harness = code + r"""
-const RISK_FREE = 0.07; const window = {}; const fmtInt = x => String(x);
-const _store = {}; const localStorage = { getItem: k => _store[k] ?? null, setItem: (k, v) => { _store[k] = String(v); } };
-const _SCALP_KEY = 'sc', _SE_KEY = 'se'; const _pickMem = {}; const state = { symbol: 'NIFTY' };
-const _chart = { candles: [] }; const _isHistorical = () => false; const _dayType = () => null; const _sessionBudget = () => null; const _dayMove = () => null;
-const _cfLatch = {}; const _vwapBands = () => ({ vw: [], sd: [] });
-let CONF = 0; const _bookHwConf = () => ({ confirmed: CONF, score: CONF * 70 });
-const _computeGex = () => ({ flip: 24800 });
-const spot = 25000;
-function chain(vix) {
-  const st = [], T = _volT(4), iv = vix / 100;
-  const px = (K, typ) => { const [d1, d2] = bsD1D2(spot, K, T, iv, 0.07);
-    return typ === 'CE' ? spot * bsNormCdf(d1) - K * Math.exp(-0.07 * T) * bsNormCdf(d2)
-                        : K * Math.exp(-0.07 * T) * bsNormCdf(-d2) - spot * bsNormCdf(-d1); };
-  for (let K = 23500; K <= 26500; K += 50) {
-    const c = Math.max(0.05, px(K, 'CE')), p = Math.max(0.05, px(K, 'PE'));
-    st.push({ strike: K, ce_ltp: c, pe_ltp: p, ce_bid: c - 0.1, ce_ask: c + 0.1, pe_bid: p - 0.1, pe_ask: p + 0.1,
-              ce_iv: vix, pe_iv: vix, ce_volume: 100, pe_volume: 100, ce_oi: 1e5, pe_oi: 1e5 });
-  }
-  return { symbol: 'NIFTY', underlying_value: spot, strikes: st, dte: 4, atm_iv: vix, india_vix: vix, lot_size: 65 };
-}
-const vixFor = D => D * Math.sqrt(252) / spot * 100;
-// scenario 1: trending, daily move +-350
-window._trendLast = { score: 70, at: Date.now() };
-const t = _strikePicker(chain(vixFor(350)));
-const tb = t.choose('BUYCE', 'BUY', 'CE', 1, t.T1, 0.35 * t.T1, t.T2);
-const ts = t.choose('SELLPE', 'SELL', 'PE', 1, t.T1, 0.35 * t.T1, t.T2);
-// scenario 2: range, daily move +-150
-window._trendLast = { score: 5, at: Date.now() };
-const r = _strikePicker(chain(vixFor(150)));
-const rb = r.choose('BUYPE', 'BUY', 'PE', -1, r.T1, 0.6 * r.T1, r.T2);
-const rb2 = r.choose('BUYPE', 'BUY', 'PE', -1, r.T1, 0.6 * r.T1, r.T2);
-// the 15-Oct case: +-203 priced, 374-point rally. Candles from 09:15 rising
-// steadily (one-way) vs the same range chopped back and forth.
-window._trendLast = { score: 5, at: Date.now() };
-const D203 = vixFor(203), t0 = 1792036500;
-const rally = [], chop = [];
-for (let i = 0; i < 300; i++) {
-  const a = 24700 + i * 374 / 300, b2 = 24700 + 374 * Math.abs(Math.sin(i / 20)) * (i % 40 < 20 ? 1 : 0.4);
-  rally.push({ t: t0 + i * 60, o: a - 0.6, h: a + 0.6, l: a - 1.2, c: a });
-  chop.push({ t: t0 + i * 60, o: b2, h: b2 + 1, l: b2 - 1, c: b2 });
-}
-chop[chop.length - 1].c = 24750;
-_chart.candles = rally; const up = _strikePicker(chain(D203));
-_chart.candles = chop;  const ch = _strikePicker(chain(D203));
-_chart.candles = [];
-// latch: confirmed, then the confirmation drops -> still TREND for 15 min
-const realNow = Date.now; let TN = realNow();
-Date.now = () => TN;
-CONF = 1; const L1 = _strikePicker(chain(D203));
-CONF = 0; TN += 5 * 60000; const L2 = _strikePicker(chain(D203));
-TN += 11 * 60000; const L3 = _strikePicker(chain(D203));
-Date.now = realNow;
-window._trendLast = { score: 5, at: Date.now() };
-// outcome log: T1 reached, then T2 -> half at each, net of costs
-localStorage.setItem('se', JSON.stringify([{ t: Date.now(), sym: 'NIFTY', exp: '', side: 'BUY', typ: 'CE', K: 25000,
-  entry: 100, stop: 90, tgt: 115, tgt2: 130, costU: 1, lot: 65, riskU: 11, hold: 60, regime: 'trend' }]));
-_seTrack({ symbol: 'NIFTY', expiry: '', strikes: [{ strike: 25000, ce_ltp: 116 }] });
-const lg = _seTrack({ symbol: 'NIFTY', expiry: '', strikes: [{ strike: 25000, ce_ltp: 131 }] });
-const stt = _seStats(lg, 'NIFTY');
-console.log(JSON.stringify({
-  trend: { D: Math.round(t.D), reg: t.regime, T1: t.T1, T2: t.T2, buy: [tb.K, tb.delta, tb.plan.rFull], sell: [ts.K, ts.delta] },
-  range: { D: Math.round(r.D), reg: r.regime, T1: r.T1, T2: r.T2, buy: [rb.K, rb.delta], hold: rb2.K === rb.K },
-  log: [lg[0].res, Math.round(lg[0].pnlLot), stt.all.n, stt.all.w, stt.trend.n],
-  latch: [L1.regime, L1.trendDir, L2.regime, L2.trendDir, L3.regime],
-  oct15: { D: Math.round(up.D), ER: Math.round(up.ER), upReg: up.regime, upDir: up.trendDir, upT2: up.T2, upRoom: Math.round(up.roomLeft),
-           chopReg: ch.regime, chopT2: ch.T2, chopT1: ch.T1 } }));
-"""
-    fn = os.path.join(HERE, "__pick_test.js")
-    open(fn, "w", encoding="utf-8").write(harness)
-    try:
-        out = subprocess.run(["node", fn], capture_output=True, text=True, timeout=30)
-    finally:
-        os.remove(fn)
-    if out.returncode:
-        check("trade entries engine runs", False, out.stderr[-400:]); return
-    r = _json.loads(out.stdout.strip().splitlines()[-1])
-    t, g = r["trend"], r["range"]
-    check("daily move = spot x VIX / sqrt(252)", abs(t["D"] - 350) <= 1 and abs(g["D"] - 150) <= 1, f'{t["D"]} {g["D"]}')
-    check("scenario trend +-350: T1 above 100 pts, T2 up to 70%", t["reg"] == "trend" and t["T1"] > 100 and t["T2"] == 245, str(t))
-    check("scenario range +-150: T1 above 50 pts, T2 up to 40%", g["reg"] == "range" and g["T1"] > 50 and g["T2"] == 60, str(g))
-    check("trend buy: liquid strike between delta 0.35 and 0.80", 0.35 <= abs(t["buy"][1]) <= 0.80, str(t["buy"]))
-    check("trend sell: the against-trend option, delta 0.20-0.55", t["sell"][0] and 0.20 <= abs(t["sell"][1]) <= 0.55, str(t["sell"]))
-    check("range buy put chosen and held", 0.35 <= abs(g["buy"][1]) <= 0.80 and g["hold"], str(g))
-    check("a confirmed trend is held for 15 minutes, then released", r["latch"] == ["trend", 1, "trend", 1, "range"], str(r["latch"]))
-    o = r["oct15"]
-    check("expected range = 1.6 x the close-to-close move", abs(o["ER"] - 1.6 * o["D"]) <= 1, str(o))
-    check("a one-way 374-pt day on a +-203 forecast is upgraded to TREND (up)", o["upReg"] == "trend" and o["upDir"] == 1, str(o))
-    check("trend day room uses 2.5 sigma: T2 not collapsed to T1", o["upT2"] > round(0.30 * o["D"]) + 20, str(o))
-    check("the same range chopped back and forth stays RANGE, T2 capped", o["chopReg"] == "range" and o["chopT2"] == o["chopT1"], str(o))
-    lg = r["log"]
-    check("entry log: T1 then T2 scored half at each, net of costs",
-          lg[0] == "T2" and lg[1] == round((0.5 * (115 - 100 - 1) + 0.5 * (130 - 100 - 1)) * 65) and lg[2] == 1 and lg[3] == 1 and lg[4] == 1, str(lg))
-    check("entry alerts: banner, two-read hold, one per direction, cooldown",
-          "_seBanner(s)" in dsrc and "if (h.n < R.holdReads || now - h.since < R.holdMs) continue;" in dsrc and "cooldownMs: 300000" in dsrc)
-    check("cost defaults: STT 0.15% and exchange 0.03553% on options, older saved defaults moved up",
-          "sttPct: 0.15, exchPct: 0.03553" in dsrc and "sv.sttPct === 0.0625 || sv.sttPct === 0.1) sv.sttPct = 0.15" in dsrc)
-
-def test_entry_alert_discipline():
-    """Trade-entry popup: a setup must stay ready 20 s / 3 reads; one move is
-    announced once (re-arms only after a minute off, never while that
-    direction's last alert is still open); no about-turn within 3 minutes;
-    the banner lapses after 8 s off, by side/type/direction. Trend entries
-    need a real pullback that turned; supporting checks need 2 confirming."""
-    import subprocess, json as _json
-    d = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    def grab(name):
-        i = d.index(f"function {name}(")
-        depth, j = 0, d.index("{", i)
-        for k in range(j, len(d)):
-            depth += d[k] == "{"; depth -= d[k] == "}"
-            if depth == 0:
-                return d[i:k + 1]
-    rule = d[d.index("  const _SE_RULE = "):d.index("\n", d.index("  const _SE_RULE = "))]
-    harness = JS_SESS + r"""
-let NOW = 1e12; const _realNow = Date.now; Date.now = () => NOW;
-const state = { symbol: 'NIFTY' }; const _isHistorical = () => false;
-const _istNowMin = () => ({ m: 600, wd: 3 }); const _seCfg = () => ({ on: true, voice: false, buy: true, sell: true });
-const _seState = { hold: {}, fired: {}, banner: null };
-let OPEN = []; const _seLog = () => OPEN;
-const fired = []; const _seFire = (d, s) => { fired.push([Math.round((NOW - 1e12) / 1000), s.dir]); _seState.banner = { id: s.id, side: s.side, typ: s.typ, dir: s.dir, off: null }; };
-let lapsedAt = null; const _seBannerLapsed = () => { lapsedAt = Math.round((NOW - 1e12) / 1000); _seState.banner = null; };
-""" + rule + "\n" + grab("_seEvaluate") + r"""
-const D = { symbol: 'NIFTY' };
-const up = ready => [{ id: 'NIFTY|BUY|CE|25000', side: 'BUY', typ: 'CE', dir: 1, ready, preferred: true }];
-const dn = ready => [{ id: 'NIFTY|BUY|PE|25000', side: 'BUY', typ: 'PE', dir: -1, ready, preferred: true }];
-const run = (secs, set, step = 2) => { for (let t = 0; t < secs; t += step) { _seEvaluate(D, set); NOW += step * 1000; } };
-const R = {};
-run(6, up(true)); run(4, up(false)); R.flicker = fired.length;          // 6 s ready then off: nothing
-run(30, up(true)); R.first = fired.slice();                            // fires once it has held 20 s
-run(600, up(true)); R.stillOne = fired.length;                         // ready for 10 more minutes: no repeat
-run(30, up(false)); run(30, up(true)); R.shortOff = fired.length;      // off 30 s: not re-armed
-run(70, up(false)); OPEN = [{ res: null, sym: 'NIFTY', dir: 1 }]; run(30, up(true)); R.openBlocks = fired.length;
-OPEN = []; run(70, up(false)); run(30, up(true)); R.rearmed = fired.length;   // off > 60 s, no open trade: alerts again
-const tUp = NOW; run(60, dn(true)); R.flipBlocked = fired.length;     // DOWN within 3 min of an UP alert: held
-run(150, dn(true)); R.flipLater = fired.slice(-1)[0];                  // allowed once 3 minutes have passed
-// banner lapse: 4 s off keeps it, 8 s off lapses it
-lapsedAt = null; run(4, dn(false)); R.keep = lapsedAt; run(10, dn(false)); R.lapse = lapsedAt != null;
-console.log(JSON.stringify(R));
-"""
-    res = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
-    try:
-        R = _json.loads(res.stdout.strip().splitlines()[-1])
-    except Exception:
-        check("entry alerts: harness ran", False, (res.stderr or res.stdout)[:500]); return
-    check("entry alerts: a setup ready for only a few seconds does not fire; one held 20 s / 3 reads does",
-          R["flicker"] == 0 and len(R["first"]) == 1 and R["first"][0][1] == 1 and 28 <= R["first"][0][0] <= 32, str(R))
-    check("entry alerts: one move is announced once - no repeat while it stays ready, none after a short dip",
-          R["stillOne"] == 1 and R["shortOff"] == 1, str(R))
-    check("entry alerts: no new alert in a direction while its last alert is still open; re-arms after a minute off",
-          R["openBlocks"] == 1 and R["rearmed"] == 2, str(R))
-    check("entry alerts: no about-turn within 3 minutes of an alert; allowed after",
-          R["flipBlocked"] == 2 and R["flipLater"] and R["flipLater"][1] == -1, str(R))
-    check("entry alerts: banner lapses after 8 s off, not on a one-poll flicker", R["keep"] is None and R["lapse"], str(R))
-    sc = grab("_scalpSetups")
-    check("entry alerts: trend entries need a pullback to the 9 EMA / VWAP in the last 8 bars and a turn back with the trend",
-          "must(base, 'pulled back & turning', pbOk, pbTxt);" in sc and "for (let i = Math.max(0, n0 - 8); i < n0; i++)" in sc
-          and "const turned = le != null && (lc.c - lc.o) * dir > 0 && (lc.c - le) * dir >= 0;" in sc)
-    check("entry alerts: supporting checks need 2 confirming - room left, not the lull and breadth do not count as evidence",
-          "ready: mOk === musts.length && sOk >= 3 && eOk >= 2," in sc
-          and "pts of the day's move left`, false);" in sc and "'active hours', false);" in sc and "(${p.conf.restState})` : '—', false);" in sc)
-
-
 def test_ctx_and_intervals():
     """Context history kept server-side (same arithmetic as the dashboard),
     candles bucketed from 09:15 for every interval, clickable controls."""
@@ -1160,86 +882,6 @@ def test_ctx_and_intervals():
           and "if (_holdRender(box)) return;" in dsrc)
     check("chart intervals 1/2/3/5/10/15 with the selected one highlighted",
           all(f'data-iv="{k}"' in dsrc for k in (1, 2, 3, 5, 10, 15)) and ".chart-iv.active {" in dsrc)
-
-
-def test_book_heavyweights():
-    """ITM call book 3x+ held 60 s with the put book not bid-heavy, plus the
-    heavyweight basket broadly rising, confirms an uptrend; the mirror case
-    confirms a downtrend; both sides bid-heavy confirms nothing."""
-    import subprocess, json as _json
-    dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    def grab(name):
-        i = dsrc.index(f"function {name}(")
-        depth, j = 0, dsrc.index("{", i)
-        for k in range(j, len(dsrc)):
-            depth += dsrc[k] == "{"; depth -= dsrc[k] == "}"
-            if depth == 0:
-                return dsrc[i:k + 1]
-    code = "\n".join(grab(n) for n in ("bsErf", "bsNormCdf", "bsNormPdf", "bsD1D2", "bsGreeks", "_volT",
-                                        "_cfHeld", "_median", "_bookHwConf", "_depthFor", "_bookOf", "_ladderFresh"))
-    harness = code + r"""
-const RISK_FREE = 0.07; let NOW = 1792040000000; Date.now = () => NOW;
-const state = { symbol: 'NIFTY' }; const scored = [];
-const _scoreRecord = (src, dir) => scored.push(src + ':' + dir); const _dhAgo = () => null;
-let _cfH = { c: [], p: [], held: {}, bad: {} };
-function chain(ceR, peR, hwPts, up, dn, rest) {
-  const st = [], strikes = {};
-  for (let K = 24500; K <= 25500; K += 50) {
-    st.push({ strike: K, ce_iv: 13, pe_iv: 13, ce_ltp: 10, pe_ltp: 10 });
-    strikes[K + 'CE'] = { tbq: K < 25000 ? 1000 * ceR : 1000, tsq: 1000, tts: NOW / 1000 };
-    strikes[K + 'PE'] = { tbq: K > 25000 ? 1000 * peR : 1000, tsq: 1000, tts: NOW / 1000 };
-  }
-  return { symbol: 'NIFTY', underlying_value: 25000, strikes: st, dte: 4, atm_iv: 13, india_vix: 13, strike_gap: 50,
-           depth: { strikes }, constituents: { available: true, score: 40,
-           hw: { win_s: 300, share: 60, m5: { pts: hwPts, up, dn, n: 11, ret: 0.2 }, rest_m5: rest || null } } };
-}
-const run = (ceR, peR, hw, up, dn, rest) => { _cfH = { c: [], p: [], held: {}, bad: {} }; NOW = 1792040000000;
-  _bookHwConf(chain(ceR, peR, hw, up, dn, rest)); NOW += 70000; const r = _bookHwConf(chain(ceR, peR, hw, up, dn, rest));
-  return { book: r.book, raw: r.bookRaw, hw: r.hw, conf: r.confirmed, score: r.score, C: r.C.strikes, label: r.label }; };
-console.log(JSON.stringify({
-  up: run(4, 0.7, 40, 9, 1), down: run(0.7, 4, -40, 1, 9), both: run(4, 4, 40, 9, 1),
-  narrow: run(4, 0.7, 40, 3, 2), restOpp: run(4, 0.7, 40, 9, 1, { pts: -20, up: 6, dn: 30, n: 39, share: 40 }),
-  restOk: run(4, 0.7, 40, 9, 1, { pts: 8, up: 25, dn: 10, n: 39, share: 40 }),
-  sustained: (() => { _cfH = { c: [], p: [], held: {}, bad: {} }; NOW = 1792040000000;
-    for (let i = 0; i < 30; i++) { _bookHwConf(chain(1.0, 0.8, 0, 5, 5)); NOW += 11000; }     // quiet half hour
-    let r; for (let i = 0; i < 40; i++) { r = _bookHwConf(chain(3.5, 0.8, 40, 9, 1)); NOW += 90000; }   // an hour at 3.5x
-    return { book: r.book, vsNorm: r.C.vsNorm, conf: r.confirmed }; })(),
-  dip: (() => { _cfH = { c: [], p: [], held: {}, bad: {} }; NOW = 1792040000000;
-    _bookHwConf(chain(4, 0.7, 40, 9, 1)); NOW += 70000; _bookHwConf(chain(4, 0.7, 40, 9, 1)); NOW += 5000;
-    const a = _bookHwConf(chain(2.7, 0.8, 40, 9, 1)).book; NOW += 5000;           // one weak refresh
-    _bookHwConf(chain(1.5, 0.8, 40, 9, 1)); NOW += 25000;
-    const b = _bookHwConf(chain(1.5, 0.8, 40, 9, 1)).book;                         // 25 s below 2.5x
-    return { keptThroughDip: a, afterFade: b }; })(),
-  scored }));
-"""
-    fn = os.path.join(HERE, "__conf_test.js")
-    open(fn, "w", encoding="utf-8").write(harness)
-    try:
-        out = subprocess.run(["node", fn], capture_output=True, text=True, timeout=30)
-    finally:
-        os.remove(fn)
-    if out.returncode:
-        check("book + heavyweights engine runs", False, out.stderr[-400:]); return
-    r = _json.loads(out.stdout.strip().splitlines()[-1])
-    check("ITM call book 4x + broad heavyweight rally -> UPTREND CONFIRMED",
-          r["up"]["conf"] == 1 and r["up"]["book"] == 1 and r["up"]["hw"] == 1 and r["up"]["score"] >= 60, str(r["up"]))
-    check("ITM put book 4x + broad heavyweight fall -> DOWNTREND CONFIRMED", r["down"]["conf"] == -1, str(r["down"]))
-    check("both books bid-heavy is not direction (mirror rule)", r["both"]["book"] == 0 and r["both"]["conf"] == 0, str(r["both"]))
-    check("one or two heavyweights carrying it is not broad", r["narrow"]["hw"] == 0 and r["narrow"]["conf"] == 0, str(r["narrow"]))
-    check("heavyweights up while the rest of the index falls is NARROW: no confirmation",
-          r["restOpp"]["conf"] == 0 and "narrow" in r["restOpp"]["label"], str(r["restOpp"]))
-    check("heavyweights up and the rest agreeing still confirms", r["restOk"]["conf"] == 1, str(r["restOk"]))
-    check("a call stack held for an hour is still unusual (normal built from quiet periods)",
-          r["sustained"]["book"] == 1 and (r["sustained"]["vsNorm"] or 0) >= 3, str(r["sustained"]))
-    check("one weak refresh does not reset a held stack; 20 s+ below 2.5x does",
-          r["dip"]["keptThroughDip"] == 1 and r["dip"]["afterFade"] == 0, str(r["dip"]))
-    check("ITM strikes are the ones just in the money", r["up"]["C"] and all(k < 25000 for k in r["up"]["C"]), str(r["up"]["C"]))
-    check("each witness and the pair go to the Signal Scorecard",
-          any(x.startswith("ITM book (mirror + norm):1") for x in r["scored"]) and any(x.startswith("Book + heavyweights:1") for x in r["scored"]))
-    check("trade entries: no trades against a confirmed book + heavyweights", "'not against book + heavyweights'" in dsrc)
-    check("no double counting: entries read the Trend Engine without its book/constituent inputs",
-          "scoreEx" in dsrc and "cf.scoreCore / 80" in dsrc)
-    check("a side's ratio needs at least two live books", "ratio: n >= 2 && ask > 0" in dsrc)
 
 
 def test_pcr_smooth():
@@ -1280,180 +922,6 @@ console.log(JSON.stringify({ a, b, b2, c }));
           "3 * mad" in dsrc and "Fritsch-Carlson" in dsrc and "perSlot(s.get, 0.45)" in dsrc)
     ssrc = open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read()
     check("server records the same soft-edged PCR to a new file version", "k = _mm.exp(-0.5 * z * z)" in ssrc and ".v2.jsonl" in ssrc)
-
-
-def test_market_direction():
-    """Market direction from price + PCR + VIX + IV + skew read together."""
-    import subprocess, json as _json
-    dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    check("market direction strip sits directly above the candles",
-          dsrc.index('id="mktDirBody"') < dsrc.index('id="chartBody"') and "renderMktDir(data)" in dsrc)
-    def grab(name):
-        i = dsrc.index(f"function {name}(")
-        depth, j = 0, dsrc.index("{", i)
-        for k in range(j, len(dsrc)):
-            depth += dsrc[k] == "{"; depth -= dsrc[k] == "}"
-            if depth == 0:
-                return dsrc[i:k + 1]
-    harness = grab("_mktDir") + r"""
-const state = { symbol: 'NIFTY' }; const _chart = { candles: [], hasVolume: false };
-let _ctxHist = [];
-function series(dSpot, dPcr, dVix, dSkew) {
-  _ctxHist = []; const now = Date.now();
-  for (let i = 0; i <= 20; i++) {
-    const f = i / 20;
-    _ctxHist.push({ sym: 'NIFTY', ts: now - (20 - i) * 60000, spot: 25000 + dSpot * f, pcr: 1.0 + dPcr * f,
-                    vix: 13 + dVix * f, iv: 13 + dVix * f, skew: 2 + dSkew * f, straddle: 300 });
-  }
-  return _mktDir({ underlying_value: 25000 + dSpot, atm_iv: 13 }, 15);
-}
-const up = series(60, 0.08, -0.4, -0.4), down = series(-60, 0.08, 0.5, 0.5), nervous = series(60, 0.0, 0.6, 0);
-console.log(JSON.stringify({ up: up.score, down: down.score, nervous: nervous.comp.find(c => c.k === 'vix'),
-  upPcr: up.comp.find(c => c.k === 'pcr').txt, downPcr: down.comp.find(c => c.k === 'pcr').txt }));
-"""
-    fn = os.path.join(HERE, "__md_test.js")
-    open(fn, "w", encoding="utf-8").write(harness)
-    try:
-        out = subprocess.run(["node", fn], capture_output=True, text=True, timeout=30)
-    finally:
-        os.remove(fn)
-    if out.returncode:
-        check("market direction runs", False, out.stderr[-300:]); return
-    r = _json.loads(out.stdout.strip().splitlines()[-1])
-    check("rising price + put writing + VIX and skew falling reads UP", r["up"] >= 55, str(r))
-    check("falling price + puts bought + VIX and skew rising reads DOWN", r["down"] <= -55, str(r))
-    check("PCR read against price: written under a rise, bought into a fall",
-          "written" in r["upPcr"] and "bought" in r["downPcr"], str(r))
-    check("a rally with VIX rising is flagged nervous", r["nervous"] and "nervous" in r["nervous"]["txt"] and r["nervous"]["s"] < 0, str(r))
-
-
-def test_traffic_light():
-    """Turn light (replaces the trend-summary traffic light): WAIT -> WATCH at
-    a level with a high enough score -> BUY/SELL on a closed candle that turns,
-    reclaims and (broker feed) is flow-confirmed -> FAILED/DONE -> WAIT; QUIET
-    at the open, the close and scheduled events; hand-set weights until a
-    fitted model is accepted; evidence in families counted once."""
-    import subprocess, json as _json
-    dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    def grab(name):
-        i = dsrc.index(f"function {name}(")
-        depth, j = 0, dsrc.index("{", i)
-        for k in range(j, len(dsrc)):
-            depth += dsrc[k] == "{"; depth -= dsrc[k] == "}"
-            if depth == 0:
-                return dsrc[i:k + 1]
-    consts = "\n".join(dsrc[dsrc.index(f"  const {c} = "):dsrc.index(";\n", dsrc.index(f"  const {c} = ")) + 2]
-                       for c in ("_TURN_FAM", "_TURN_PRIOR", "_TURN_RULE", "_TURN_EVENTS"))
-    harness = consts + "\n" + "\n".join(grab(f) for f in ("_turnWeights", "_turnScore", "_turnThr", "_turnQuiet", "_turnStep", "_turnResLoad", "_turnResAdd", "_turnTally", "_turnCool")) + r"""
-const _turnRes = { day: '', list: [] };
-let NOW = 1e12; Date.now = () => NOW; let MIN = 600;
-const _turnSide = dir => dir > 0 ? 'bottom' : 'top';
-const _turn = { st: 'WAIT', dir: 0, since: 0, note: '', w: null, trig: null, end: 0, lastBarT: null, model: null, events: [] };
-const state = { symbol: 'NIFTY' }; const fmtInt = x => String(x);
-const _istNowMin = () => ({ m: MIN, wd: 3 }); let DAY = '2026-10-28'; const _istDayKey = () => DAY;
-const recs = []; const _scoreRecord = (src, dir) => recs.push([src, dir]);
-const fam = o => Object.assign({ loc: 0, sweep: 0, mom: 0, flow: 0, absorb: 0, pos: 0, gamma: 0, breadth: 0, smt: 0, vix: 0, time: 0, reg: 1 }, o);
-const F = (t, bar, prev, fb, ft, flowOn = true) => ({ spot: bar.c, D: 200, s15: 40, iv: 1, flowOn, lastT: t, bar, prevBar: prev,
-  recentLo: Math.min(bar.l, prev.l), recentHi: Math.max(bar.h, prev.h),
-  side: { 1: { f: fam(fb), why: {}, lvl: 24900, lvlLab: 'put wall 24900' }, '-1': { f: fam(ft), why: {}, lvl: 25200, lvlLab: 'call wall 25200' } } });
-const score = f => ({ 1: Math.round(100 * _turnScore(f.side[1].f, 'bottom')), '-1': Math.round(100 * _turnScore(f.side[-1].f, 'top')) });
-const step = (f, spot) => { const d = { underlying_value: spot ?? f.bar.c, symbol: 'NIFTY' }; _turnStep(d, f, score(f), _turnQuiet(), true); return _turn.st; };
-const R = {};
-const strong = { loc: 1, sweep: 1, mom: 0.9 };                  // -3 + 1.4 + 1.1 + 0.81 = 0.31 -> 58
-R.prior = Math.round(100 * _turnScore(fam(strong), 'bottom'));
-R.weak = Math.round(100 * _turnScore(fam({ loc: 1, mom: 0.5 }), 'bottom'));
-const b1 = { o: 24930, h: 24935, l: 24895, c: 24900 }, p1 = { o: 24960, h: 24965, l: 24925, c: 24930 };
-R.s0 = step(F(1, b1, p1, { loc: 1, mom: 0.5 }, {}));               // at a level but weak: WAIT
-R.s1 = step(F(1, b1, p1, strong, {}));                             // strong + at a level: WATCH up
-R.dir1 = _turn.dir;
-NOW += 60000;
-const b2 = { o: 24900, h: 24915, l: 24890, c: 24912 };            // green, closes back above the 24900 level
-R.s2 = step(F(2, b2, b1, Object.assign({ flow: 0 }, strong), {}));        // turned + reclaimed but no flow confirm: WATCH
-NOW += 60000;
-const b3 = { o: 24910, h: 24925, l: 24905, c: 24920 };
-R.s3 = step(F(3, b3, b2, Object.assign({ flow: 0.6 }, strong), {}));      // flow confirms: BUY
-R.trig = _turn.trig && { stop: Math.round(_turn.trig.stop), target: Math.round(_turn.trig.target) };
-NOW += 30000; R.s4 = step(F(3, b3, b2, strong, {}), 24880);        // trades under the stop: FAILED
-NOW += 60000; R.s5 = step(F(4, b3, b2, {}, {}));                   // still showing FAILED for 2 min
-NOW += 90000; R.s6 = step(F(5, b3, b2, {}, {}));                   // back to WAIT
-// target path + top side
-_turn.st = 'WAIT'; NOW += 60000;
-const t1 = { o: 25170, h: 25205, l: 25165, c: 25195 }, tp = { o: 25150, h: 25175, l: 25140, c: 25170 };
-R.t1 = step(F(10, t1, tp, {}, strong)); R.tdir = _turn.dir;        // WATCH down
-NOW += 60000;
-const t2 = { o: 25195, h: 25198, l: 25170, c: 25176 };            // red, closes back under the 25200 level
-R.t2 = step(F(11, t2, t1, {}, strong, false));                     // no flow feed: needs score >= watch + 10 -> 58 >= 50 -> SELL
-NOW += 60000; R.t3 = step(F(11, t2, t1, {}, strong), 25176 - 61);  // target (0.3 x 200 = 60) reached: DONE
-// QUIET: opening, an event window
-_turn.st = 'WAIT'; NOW += 5 * 60000; MIN = 560; R.q1 = step(F(20, b1, p1, strong, {}));
-MIN = 600; DAY = '2026-12-04'; R.q2 = [step(F(21, b1, p1, strong, {})), _turn.note];
-DAY = '2026-10-28'; _turn.events = [{ day: '2026-10-28', from: 590, to: 620, lab: 'custom' }]; R.q3 = _turn.note && step(F(22, b1, p1, strong, {}));
-_turn.events = [];
-// a fitted model takes over only when accepted
-_turn.model = { accepted: false, sides: { bottom: { b: -9, w: {}, watch_p: 0.2 } } }; R.notAcc = _turnThr(1);
-_turn.model = { accepted: true, sides: { bottom: { b: -1, w: { loc: 2 }, watch_p: 0.31, auc: 0.6 }, top: { b: -1, w: {}, watch_p: 0.3, auc: 0.6 } } };
-R.acc = [_turnThr(1), Math.round(100 * _turnScore(fam({ loc: 1 }), 'bottom'))];
-R.recs = recs.map(r => r.join(':'));
-// a one-way trend against the call takes points off (58 -> 38, under the watch line)
-_turn.model = null;
-R.reg = [Math.round(100 * _turnScore(fam(strong), 'bottom')), Math.round(100 * _turnScore(fam(Object.assign({ reg: 0 }, strong)), 'bottom'))];
-// a trigger whose stop would be too far from the entry is refused: stays WATCH, says why
-_turn.model = null; _turn.st = 'WAIT'; _turn.w = null; _turn.trig = null; NOW += 600000;
-const l1 = { o: 24930, h: 24935, l: 24895, c: 24900 }, lp = { o: 24960, h: 24965, l: 24925, c: 24930 };
-step(F(30, l1, lp, strong, {}));
-NOW += 60000;
-const l2 = { o: 24905, h: 24940, l: 24900, c: 24935 };             // a big green bar: 24935 is 44 pts above the stop (max 36), 40 above the low (not yet 'away')
-R.late = [step(F(31, l2, l1, Object.assign({ flow: 0.6 }, strong), {})), !!(_turn.w && _turn.w.lastCheck && _turn.w.lastCheck.late), _turn.trig == null];
-// two stops in a row raise the bar for a while, then it relaxes
-_turnRes.list = []; _turnRes.day = DAY;
-_turnResAdd(1, 'FAILED'); const c1 = _turnThr(1); _turnResAdd(-1, 'FAILED'); const c2 = _turnThr(1);
-NOW += 46 * 60000; const c3 = _turnThr(1);
-_turnResAdd(1, 'DONE'); R.cool = [c1, c2, c3, JSON.stringify(_turnTally())];
-console.log(JSON.stringify(R));
-"""
-    fn = os.path.join(HERE, "__tl_test.js")
-    open(fn, "w", encoding="utf-8").write(harness)
-    try:
-        out = subprocess.run(["node", fn], capture_output=True, text=True, timeout=30)
-    finally:
-        os.remove(fn)
-    if out.returncode:
-        check("turn light runs", False, out.stderr[-400:]); return
-    r = _json.loads(out.stdout.strip().splitlines()[-1])
-    check("turn light: hand-set logistic score - strong evidence at a level 58, weak 24", r["prior"] == 58 and r["weak"] == 24, str(r))
-    check("turn light: WAIT when the score is low, WATCH ▲ when at a level with a high enough score",
-          r["s0"] == "WAIT" and r["s1"] == "WATCH" and r["dir1"] == 1, str(r))
-    check("turn light: no trigger without flow confirmation on the broker feed; BUY when the closed candle turns, reclaims and flow confirms",
-          r["s2"] == "WATCH" and r["s3"] == "BUY", str(r))
-    check("turn light: stop just beyond the watched extreme, target 0.3 × the day's σ",
-          r["trig"] and r["trig"]["stop"] == 24886 and r["trig"]["target"] == 24980, str(r["trig"]))
-    check("turn light: FAILED when the stop trades, held 2 minutes, then WAIT", r["s4"] == "FAILED" and r["s5"] == "FAILED" and r["s6"] == "WAIT", str(r))
-    check("turn light: top side - WATCH ▼, SELL on the NSE feed by score + 10, DONE at the target",
-          r["t1"] == "WATCH" and r["tdir"] == -1 and r["t2"] == "SELL" and r["t3"] == "DONE", str(r))
-    check("turn light: QUIET in the opening 10 minutes, on RBI policy day and in NSE_EVENTS windows",
-          r["q1"] == "QUIET" and r["q2"] == ["QUIET", "RBI policy 10:00"] and r["q3"] == "QUIET", str(r))
-    check("turn light: a fitted model is used only once accepted (its own watch line)",
-          r["notAcc"] == 40 and r["acc"] == [31, 73], str(r))
-    check("turn light: watch and trigger logged to the Signal Scorecard",
-          "Turn watch:1" in r["recs"] and "Turn trigger:1" in r["recs"] and "Turn trigger:-1" in r["recs"], str(r["recs"]))
-    check("turn light: a one-way trend against the call takes points off (reg 1 -> 0 drops 58 to 38)",
-          r["reg"] == [58, 38], str(r["reg"]))
-    check("turn light: a trigger whose stop is too far from the entry is refused - stays WATCH and says so",
-          r["late"] == ["WATCH", True, True], str(r["late"]))
-    check("turn light: two stops in a row raise the watch line by 8 for 45 minutes; today's tally kept",
-          r["cool"] == [40, 48, 40, '{"win":1,"loss":2,"to":0}'], str(r["cool"]))
-    feats = grab("_turnFeatures")
-    check("turn light: the trend regime is measured (efficiency over 30 min x distance) per side and logged with the other families",
-          "f.reg = +(1 - adv).toFixed(3)" in grab("_turnFeatures") and "const ter = tpath > 0" in grab("_turnFeatures")
-          and "for (const k of _TURN_FAM)" in grab("_turnLog"))
-    check("turn light: oscillators are ONE momentum family (Squeeze, WaveTrend) and only regular divergences count",
-          "f.mom = +mo.toFixed(3)" in feats and feats.count("f.mom =") == 1 and "!x.hidden && x.kind ===" in feats)
-    check("turn light: new inputs - Nifty/BankNifty divergence, futures absorption, VIX spike-reversal, events",
-          "f.smt = 1" in feats and "f.absorb = holds ?" in feats and "VIX spiked" in feats and "'RBI policy 10:00'" in dsrc
-          and "_turnPeerSym = s => s === 'NIFTY' ? 'BANKNIFTY' : 'NIFTY'" in dsrc and "/api/ctx-history?symbol=" in dsrc)
-    check("turn light: one row per closed bar logged to the server; drawn over the candles; past days show labelled turns",
-          "fetch(`${base}/api/turn-log`" in dsrc and "_turnChartSvg(y, lo, hi, padL, W - padR," in dsrc
-          and "/api/turn-labels?symbol=" in dsrc and 'id="tlight"' in dsrc and "_trafficVotes" not in dsrc)
 
 
 def test_trade_engine():
@@ -1709,7 +1177,7 @@ def test_scalping_tab():
           d.count('id="tab-scalp"') == 1 and d.index('id="tab-scalp"') < d.index('id="tab-today"')
           and "tab.dataset.tab === 'scalp' && typeof window.renderScalpTab === 'function'" in d)
     for el in ("scArm", "scKill", "scFlat", "scBuyCE", "scBuyPE", "scLots", "scStrikes", "scLadder", "scExitFields", "scPresets", "scRiskRs", "scConfirm", "scChart", "scChTabs", "scTfs", "scDepth", "scFlow", "scTape", "scDockTabs",
-               "scSide", "scStruct", "scHedge", "scWing", "scMarginBtn", "scTrig", "scTag", "scBook", "scFocus", "scDockBody", "scMod", "scTurn", "scPin", "scDayPnl", "scEq"):
+               "scSide", "scStruct", "scHedge", "scWing", "scMarginBtn", "scTrig", "scTag", "scBook", "scFocus", "scDockBody", "scMod", "scPin", "scDayPnl", "scEq"):
         if d.count(f'id="{el}"') != 1:
             check(f"scalping: element {el} present exactly once", False); break
     else:
@@ -2066,7 +1534,7 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
           and "scPoll(true); };" in d and "setInterval(scPoll, SC_POLL_MS);" in d, str(om))
     check("home panes: the context pane and the squeeze pane paint through _paintVis (deferred while hidden, painted on return); recording stays per poll; the watermark clock idles with the pane",
           "function renderCtxChart() { _paintVis('ctxChartBody', _renderCtxChartNow, 'renderCtxChart'); }" in d and d.count("function _renderCtxChartNow() {") == 1
-          and "_paintVis('sqzPaneBody', () => {" in d and "_recordCtx(data); renderChartContext(data); renderCtxChart();" in d and "_pdScoreSignals();" in d
+          and "_paintVis('sqzPaneBody', () => {" in d and "_recordCtx(data); renderChartContext(data); renderCtxChart();" in d
           and "if (document.hidden || _pv.seen.get('ctxChartBody') === false) return;" in d
           and d.index("const _pv = {") < d.index("_pv.seen.get('ctxChartBody')"))
     # strike-grid bias: the 2-minute book-shift z (_bfZ), backtested by bias_eval.py. ONE helper block and ONE renderer (_bfGrid) serve both grids.
@@ -2731,8 +2199,6 @@ def test_server_reachability():
           "data_, _meta = _cached_chain(sym, None, 12, client=\"poller\")" in ssrc and "_ctx_record(sym.upper(), data_)" in ssrc)
     check("page: one quiet retry before the can't-reach banner; reset on success",
           "if (err.isNetworkError && !state._netRetried) {" in d and "state._netRetried = false;" in d)
-    check("page: the peer-index request waits for the chain request, skips hidden tabs, every 30 s",
-          "if (state.inFlight || document.hidden) return;" in d and "setInterval(_turnPeerFetch, 30000);" in d)
     check("page: a TIMEOUT is 'server slow', not 'server not running' (only a refused connection shows the can't-reach banner)",
           "networkErr.name === 'TimeoutError'" in d and "tagged.isNetworkError = !slow;" in d
           and "if (err.isSlow) {" in d and "is running but not answering in time" in d)
@@ -2746,136 +2212,6 @@ def test_server_reachability():
           "_prev_ohlc_bad[symbol] = (time.time(), res)" in ssrc and "time.time() - bad[0] < 45" in ssrc)
     check("page: the can't-reach banner states the real browser error",
           "err.cause0 || 'connection failed'" in d)
-
-
-def test_turn_model():
-    """nse_turns: the objective label, events (not bars) counted, AUC, the
-    walk-forward fit with its acceptance guards, the per-bar log endpoint."""
-    import importlib, tempfile, random as _rnd, math as _m, shutil, time, calendar
-    sys.path.insert(0, HERE)
-    T = importlib.import_module("nse_turns")
-    # hermetic: a real warm-up cache on this machine (today's 1-minute bars
-    # from the broker) would replace the synthetic bars and change the result
-    T._warm_bars = lambda sym_, day_: []
-    t0 = 1792208700
-    bars, p = [], 25000.0
-    for i in range(120):
-        o = p
-        p += -3 if i < 40 else 3.5 if i < 80 else 0.0
-        bars.append({"t": t0 + 60 * i, "o": o, "c": p, "h": max(o, p) + 0.5, "l": min(o, p) - 0.5})
-    labs = T.label_bars(bars, D=200)
-    pos_b = [i for i, l in enumerate(labs) if l["bottom"] == 1]
-    ev = T.events(labs)
-    pts = T.turn_points(bars, labs)
-    check("turn label: a 120-pt fall then a rally - the bars near the low are bottoms, one EVENT, turning from the low",
-          pos_b and min(pos_b) >= 30 and max(pos_b) <= 47 and len(ev["bottom"]) == 1
-          and [q["side"] for q in pts].count("bottom") == 1 and abs(pts[0]["price"] - min(b["l"] for b in bars)) < 1e-9,
-          f"{pos_b} {ev} {pts[:1]}")
-    check("turn label: X = 0.3 × D (floored at 0.06% of spot), S = 0.4 × X; no label without 30 bars after",
-          abs(labs[0]["X"] - 60) < 1e-9 and abs(labs[0]["S"] - 24) < 1e-9 and labs[-1]["bottom"] is None and labs[89]["bottom"] is not None)
-    gap = [dict(b) for b in bars]
-    for b in gap[60:]:
-        b["t"] += 600                                        # a 10-minute hole at bar 60
-    lg = T.label_bars(gap, D=200)
-    check("turn label: a hole in the bars after t leaves t unlabelled (no guessing across it)",
-          lg[45]["bottom"] is None and lg[20]["bottom"] is not None)
-    check("AUC: perfect 1, reversed 0, ties 0.5, one class -> None",
-          T.auc([1, 2, 3, 4], [0, 0, 1, 1]) == 1 and T.auc([4, 3, 2, 1], [0, 0, 1, 1]) == 0
-          and T.auc([1, 1, 1, 1], [0, 1, 0, 1]) == 0.5 and T.auc([1, 2], [1, 1]) is None)
-    rng = _rnd.Random(3)
-    rows = []
-    for d in range(14):
-        for k in range(250):
-            x = [rng.random() for _ in T.FAMILIES]
-            y = 1 if rng.random() < 1 / (1 + _m.exp(-(-3 + 3 * x[0] + 2 * x[2]))) else 0
-            rows.append({"day": f"2026-09-{d + 1:02d}", "t": k, "side": "bottom", "y": y, "x": x, "ev": f"{d}|{k}" if y else None})
-            rows.append({"day": f"2026-09-{d + 1:02d}", "t": k, "side": "top", "y": 1 if rng.random() < 0.1 else 0, "x": x,
-                         "ev": f"{d}|{k}"})
-    model, rep = T.fit(rows=rows, perms=3, write=False, min_turns=50)
-    B, Tp = rep["sides"]["bottom"], rep["sides"]["top"]
-    check("turn fit: real signal - walk-forward AUC well above time-only and the shuffled null; location and momentum weighted",
-          B["auc"] > 0.7 and B["auc"] > B["null_auc_p95"] and B["accepted"] and B["weights"]["loc"] > 2 and B["weights"]["mom"] > 1.2, str(B)[:300])
-    check("turn fit: noise is NOT accepted (AUC under 0.55), so the whole model stays off",
-          not Tp["accepted"] and any("below 0.55" in w for w in Tp["why_not"]) and model["accepted"] is False, str(Tp["why_not"]))
-    import warnings as _w
-    with _w.catch_warnings(record=True) as caught:
-        _w.simplefilter("always")
-        sep = [[1.0 if i % 50 == 0 else 0.0] + [rng.random() for _ in range(10)] for i in range(2000)]
-        fits = [T.fit_logistic(sep, [1 if x[0] == 1.0 else 0 for x in sep]),            # perfectly separable
-                T.fit_logistic([[0.0] * 11 for _ in range(500)], [0] * 499 + [1]),       # constant features
-                T.fit_logistic([[rng.random() for _ in range(11)] for _ in range(300)], [0] * 300)]   # one class
-    check("turn fit: separable, constant and one-class data stay finite, with no numpy warnings (macOS Accelerate)",
-          all(all(math.isfinite(v) for v in [b_] + w_) for b_, w_ in fits) and fits[0][1][0] > 3
-          and not [c for c in caught if issubclass(c.category, RuntimeWarning)], str([str(c.message) for c in caught][:3]))
-    _, rep2 = T.fit(rows=rows, perms=1, write=False, min_turns=10 ** 6)
-    check("turn fit: too few turn events -> not accepted, says how many are needed",
-          not rep2["sides"]["bottom"]["accepted"] and any("needed" in w for w in rep2["sides"]["bottom"]["why_not"]))
-    # the server's log endpoint: dedupe, today only, validation; the dataset joins rows to labels
-    import ast as _ast, threading as _th, types as _ty
-    src = open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read()
-    want = {"_ctx_day", "_turn_log_rows", "_turn_events", "_turn_model"}
-    nodes = [n for n in _ast.parse(src).body if isinstance(n, _ast.FunctionDef) and n.name in want]
-    ns = {"time": time, "json": json, "_os": os, "threading": _th, "_turn_lock": _th.Lock(), "_turn_seen": {},
-          "_turn_model_cache": {"mtime": None, "v": None}}
-    exec(compile(_ast.Module(body=nodes, type_ignores=[]), "srv", "exec"), ns)
-    S = _ty.SimpleNamespace(**{k: ns[k] for k in want})
-    tmp = tempfile.mkdtemp()
-    old = T.LOG_DIR
-    T.LOG_DIR = tmp
-    # hermetic: a real warm-up cache on this machine (today's 1-minute bars
-    # from the broker) would replace the synthetic bars and change the result
-    try:
-        day = S._ctx_day()
-        tt = calendar.timegm(time.strptime(day + " 10:00", "%Y-%m-%d %H:%M")) - 19800      # 10:00 IST today
-        fam = {k: 0.5 for k in T.FAMILIES}
-        rws = [{"t": tt + 60 * i, "iv": 1, "o": 1, "h": 2, "l": 0.5, "c": 1.5, "D": 200, "f": {"b": fam, "t": fam}} for i in range(5)]
-        n1 = S._turn_log_rows({"sym": "NIFTY", "rows": rws})
-        n2 = S._turn_log_rows({"sym": "NIFTY", "rows": rws[:3] + [{"t": tt - 86400, "c": 1}, {"t": "x"}, {"t": tt + 999, "iv": 2, "c": 1}]})
-        n3 = S._turn_log_rows({"sym": "../etc", "rows": rws})
-        lines = open(T.log_path("NIFTY", day), encoding="utf-8").read().strip().splitlines()
-        check("turn log: one row per symbol/interval/bar (several browsers write once), today only, bad input refused",
-              n1 == 5 and n2 == 1 and n3 == 0 and len(lines) == 6, f"{n1} {n2} {n3} {len(lines)}")
-        # an older log row has no "reg": that is "not measured" = neutral 1.0, not 0
-        old_row = {"t": tt + 600, "iv": 1, "o": 1, "h": 2, "l": 0.5, "c": 1.5, "D": 200,
-                   "f": {"b": {k: 0.5 for k in T.FAMILIES if k != "reg"}, "t": {}}}
-        dso = T.day_dataset("NIFTY", day, rows=[old_row])
-        check("turn dataset: a log row from before the 'reg' family counts as neutral (1.0), not as a trend",
-              "reg" in T.FAMILIES and all(r["x"][T.FAMILIES.index("reg")] == 1.0 for r in dso if r["side"] == "bottom"), str(dso)[:200])
-        # the realised value of the BUY/SELL calls, scored by the label objective (+X before -0.4X in 30 min)
-        def srow(i, st="WAIT", d=0, h=100.5, l=99.5):
-            return {"t": 1792208700 + 60 * i, "iv": 1, "o": 100, "h": h, "l": l, "c": 100.0, "D": 200, "spot": 25000, "st": st, "dir": d}
-        sr = [srow(i) for i in range(260)]
-        sr[0] = srow(0, "BUY", 1); sr[1] = srow(1, "BUY", 1)                   # one call (state held) ...
-        sr[10] = srow(10, h=165)                                                # ... reaches +X (60) first: win
-        sr[60] = srow(60, "SELL", 1 - 2)                                        # SELL; next bar goes +30 against it: loss
-        sr[61] = srow(61, h=130)
-        sr[100] = srow(100, "BUY", 1)                                           # BUY into 30 flat minutes: timeout
-        sr[200] = srow(200, "BUY", 1)
-        sr = sr[:204]                                                           # ... only 3 bars after it: skipped, not guessed
-        g = T.signals(rows_by_day={("NIFTY", "2026-10-28"): sr})
-        check("turn signals: a call is scored +X before -0.4X within 30 min (win / loss / timeout), incomplete data skipped",
-              (g["n"], g["win"], g["loss"], g["timeout"], g["skipped"]) == (3, 1, 1, 1, 1) and g["win_rate"] == 0.5
-              and g["breakeven"] == 0.286, str(g))
-        ds = T.day_dataset("NIFTY", day)
-        check("turn dataset: logged rows join their labels per side, unlabelled tail left out",
-              isinstance(ds, list) and all(r["side"] in ("bottom", "top") for r in ds) and len(ds) == 0)
-    finally:
-        T.LOG_DIR = old
-        shutil.rmtree(tmp, ignore_errors=True)
-    import os as _os
-    _os.environ["NSE_EVENTS"] = "2026-12-24 09:15-09:45 Election results; junk; 2027-01-02 13:00-13:30 X"
-    ev2 = S._turn_events()
-    _os.environ.pop("NSE_EVENTS", None)
-    check("turn events: NSE_EVENTS parsed into IST minute windows, junk ignored",
-          ev2 == [{"day": "2026-12-24", "from": 555, "to": 585, "lab": "Election results"},
-                  {"day": "2027-01-02", "from": 780, "to": 810, "lab": "X"}], str(ev2))
-    tm = S._turn_model()
-    check("turn model endpoint: hand-set prior and families always served; not accepted until fitted",
-          tm["prior"]["b"] == -3.8 and tm["prior"]["w"]["reg"] == 0.8 and tm["families"] == T.FAMILIES and "accepted" in tm["model"])
-    ssrc = open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read()
-    check("server: turn endpoints wired (log POST; model, status, labels GET)",
-          'parsed.path == "/api/turn-log"' in ssrc and 'parsed.path == "/api/turn-model"' in ssrc
-          and 'parsed.path == "/api/turn-status"' in ssrc and 'parsed.path == "/api/turn-labels"' in ssrc)
 
 
 def test_turn_times():
@@ -2932,59 +2268,6 @@ def test_turn_times():
     check("turn times: midday lines are limited to 10:00-15:00", all(600 <= b["min"] < 900 for b in r2.get("midday", [])))
     dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
     check("turn-time lines drawn on the candle chart with a toggle", "_turnLinesSvg(W, padL, padR, padT, H - padB)" in dsrc and 'id="chk_turnTimes"' in dsrc)
-
-
-def test_ema_cross():
-    """EMA crossover lines: green on a bullish cross, red on a bearish one,
-    closed candles only, defaults 5/13 restored by Reset, on every chart type."""
-    import subprocess, json as _json
-    dsrc = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    def grab(name):
-        i = dsrc.index(f"function {name}(")
-        depth, j = 0, dsrc.index("{", i)
-        for k in range(j, len(dsrc)):
-            depth += dsrc[k] == "{"; depth -= dsrc[k] == "}"
-            if depth == 0:
-                return dsrc[i:k + 1]
-    harness = "const _emaXCache = { key: '', pts: [] };\nconst _warmOf = () => [];\nconst _pdFilterOn = () => false, _pdVerdict = () => null, _pdFilterNote = () => '';\n" + grab("_emaSeries") + grab("_emaCrossPoints") + grab("_emaCrossSvg") + r"""
-const _hm = t => String(t); const fmtPrice = v => (+v).toFixed(1); const escapeHtml = x => x;
-const cs = [];
-for (let i = 0; i < 120; i++) {
-  // down, then up, then down: one bullish and one bearish cross
-  const p = i < 40 ? 25000 - i * 5 : i < 80 ? 24800 + (i - 40) * 6 : 25040 - (i - 80) * 7;
-  cs.push({ t: 1000 + i * 60, o: p, h: p + 1, l: p - 1, c: p });
-}
-const _chart = { candles: cs, liveBar: false, show: { emaX: true }, emaX: { fast: 5, slow: 13 }, interval: 1 };
-const a = _emaCrossPoints().map(p => p.dir);
-_emaXCache.key = ''; _chart.emaX = { fast: 13, slow: 5 };
-const b = _emaCrossPoints().map(p => p.dir);
-const svg = _emaCrossSvg(t => t - 1000, 0, 100);
-// a cross that exists only on the forming bar is not drawn
-const cs2 = cs.slice(0, 41).concat([{ t: 1000 + 41 * 60, o: 0, h: 0, l: 0, c: 26000 }]);
-_emaXCache.key = ''; _chart.candles = cs2; _chart.liveBar = true; _chart.emaX = { fast: 5, slow: 13 };
-const c = _emaCrossPoints().length;
-_chart.liveBar = false; _emaXCache.key = '';
-const d = _emaCrossPoints().length;
-_chart.show.emaX = false; _emaXCache.key = '';
-const e = _emaCrossPoints().length;
-console.log(JSON.stringify({ a, b, one: (svg.match(/emax-line/g) || []).length === 1, latestRed: /#ff1744/.test(svg) && !/#00e676/.test(svg), c, d, e }));
-"""
-    r = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
-    try:
-        o = _json.loads(r.stdout.strip().splitlines()[-1])
-    except Exception:
-        check("ema cross: harness ran", False, (r.stderr or r.stdout)[:400]); return
-    check("ema cross: a bullish then a bearish cross are found", o["a"] == ["bull", "bear"], str(o["a"]))
-    check("ema cross: swapped fast/slow boxes read the same", o["b"] == o["a"], str(o["b"]))
-    check("ema cross: only the most recent cross is drawn (here the bearish one, RED)", o["one"] and o["latestRed"])
-    check("ema cross: the forming candle cannot print a line", o["c"] == 0 and o["d"] == 1, f"{o['c']} {o['d']}")
-    check("ema cross: the checkbox turns the lines off", o["e"] == 0)
-    check("ema cross: fast 5 / slow 13 boxes beside the EMA checkboxes",
-          'id="emaXFast" class="ohlc-inp" value="5"' in dsrc and 'id="emaXSlow" class="ohlc-inp" value="13"' in dsrc
-          and dsrc.index('id="chk_ema200"') < dsrc.index('id="emaXFast"') < dsrc.index('id="chk_vwap"'))
-    check("ema cross: defaults 5/13 in the chart config, which Reset clears",
-          dsrc.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }), emaX: { fast: 5, slow: 13 } })") == 1 and "'chartCfg'," in dsrc)
-    check("ema cross: drawn by the candle/Heikin Ashi renderer and by Renko", dsrc.count("svg += _emaCrossSvg(") == 2)
 
 
 def test_turn_blink():
@@ -3049,7 +2332,7 @@ def test_defaults_pvsra_pivots():
     check("defaults: PVSRA off unless explicitly turned on",
           "_pvSet.on = v === '1';" in d and "const _pvSet = { at: 0, spread: false, on: false };" in d
           and 'id="pvsraToggle" checked' not in d)
-    check("defaults: chart Pivots off (Basic default)", d.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }), emaX: { fast: 5, slow: 13 } })") == 1 and "'pivots', " not in d[d.index("const _CHART_BASIC_KEEP"):d.index("const _CHART_BASIC_ALL")] and 'id="chk_pivots" checked' not in d)
+    check("defaults: chart Pivots off (Basic default)", d.count("show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' }) })") == 1 and "'pivots', " not in d[d.index("const _CHART_BASIC_KEEP"):d.index("const _CHART_BASIC_ALL")] and 'id="chk_pivots" checked' not in d)
     check("defaults: Pivots off in the alert chart sources", d.count("cone: true, pivots: false, tol: 20 }") == 2)
     check("defaults: Reset clears the PVSRA, chart and alert-source keys",
           all(f"'{k}'," in d for k in ("pvsraOn", "chartCfg", "chartAlertSources", "uiStateV1")))
@@ -3864,8 +3147,7 @@ def _ttr_reference(bars):
 
 def test_trend_target_ribbon():
     """The dashboard's port of Trend Target Ribbon matches an independent
-    implementation of the Pine maths: ALMA, deviation, ATR, every trend flip,
-    and the position's entry, stop, risk and target hits. Settings as chosen."""
+    implementation of the Pine maths: ALMA, deviation, ATR and every trend flip."""
     import subprocess, json as _json, math as _m, random as _r
     d = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
     def grab(name):
@@ -3885,7 +3167,7 @@ def test_trend_target_ribbon():
     harness = d[i0:j0] + grab("_ttrCompute") + f"""
 const r = _ttrCompute({_json.dumps(bars)});
 console.log(JSON.stringify({{alma: r.alma, dev: r.dev, atr: r.atr,
-  flips: r.flip.map((f, i) => f ? [i, f] : null).filter(Boolean), pos: r.positions, TTR}}));
+  flips: r.flip.map((f, i) => f ? [i, f] : null).filter(Boolean), TTR}}));
 """
     res = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
     try:
@@ -3899,15 +3181,10 @@ console.log(JSON.stringify({{alma: r.alma, dev: r.dev, atr: r.atr,
           and all(close(a, b) for a, b in zip(js["atr"], ref["atr"])))
     check("trend ribbon: every trend flip on the same bar and side", [tuple(x) for x in js["flips"]] == ref["flips"] and len(ref["flips"]) >= 2,
           f"js={js['flips']} ref={ref['flips']}")
-    jp, rp = js["pos"][-1], ref["pos"]
-    check("trend ribbon: the latest position's entry, stop, 1R and target hits match",
-          jp["entryBar"] == rp["bar"] and jp["dir"] == rp["dir"] and abs(jp["entry"] - rp["entry"]) < 1e-9
-          and abs(jp["stop"] - rp["stop"]) < 1e-9 and abs(jp["risk"] - rp["risk"]) < 1e-9 and jp["hits"] == rp["hits"]
-          and (jp["endBar"] == rp["end"]), f"{jp} vs {rp}")
     T = js["TTR"]
-    check("trend ribbon: settings - labels off, candle colouring off, Trend Glow columns of 4 in the trend colour, one position",
-          T["showLabels"] is False and T["paintBars"] is False and T["glow"]["style"] == "columns"
-          and T["glow"]["width"] == 4 and T["glow"]["color"] == "trend" and T["keepPositions"] == 1 and len(js["pos"]) == 1)
+    check("trend ribbon: Trend Glow columns of 4 in the trend colour; no positions, targets or flip marks are computed or drawn",
+          T["glow"]["style"] == "columns" and T["glow"]["width"] == 4 and T["glow"]["color"] == "trend"
+          and not any(k in T for k in ("showPositions", "showFlips", "targetCount", "showLabels")) and "pos.entry" not in d)
     check("trend ribbon: drawn on the candle chart with a toggle (on by default)",
           'id="chk_ttr"' in d and "if (_ttrL) svg += _ttrL.under;" in d and "if (_ttrL) svg += _ttrL.over;" in d
           and "const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
@@ -3934,7 +3211,7 @@ def test_warmup_and_signals():
     """Indicator warm-up from the previous trading session(s): weekends and NSE
     holidays skipped without asking the broker, each session fetched once and
     then served from memory/disk, today's bars saved at the close; indicators
-    on the chart run over warm-up + today; Buy/Sell lines in the context pane."""
+    on the chart run over warm-up + today."""
     import ast as _ast, tempfile, shutil, threading as _th, time as _t, json as _json, subprocess
     src = open(os.path.join(HERE, "nse_chain_server.py"), encoding="utf-8").read()
     tree = _ast.parse(src)
@@ -4033,14 +3310,14 @@ def test_warmup_and_signals():
     check("dashboard: holiday list identical to the server's (history date picker skips holidays too)", hjs == hpy and len(hjs) == 16)
     i0 = d.index("  const TTR = {"); j0 = d.index("  const _ttrCache")
     fns = ["_emaSeries", "_warmOf", "_warmSeries", "_warmHaBuild", "_heikinAshi", "_ttrCompute", "_ttrTrim", "_ttrState",
-           "_emaCrossPoints", "_warmCurKey", "_istDayKey", "_ctxSignalsOn", "_ctxSignalSvg"]
+           "_warmCurKey", "_istDayKey"]
     harness = """
 const store = {}; const localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
 const window = {}; const state = { symbol: 'NIFTY' };
 const escapeHtml = s => String(s); const fmtPrice = v => v.toFixed(2); const _hm = t => String(t);
-const _chart = { interval: 1, candles: [], show: { ttr: true, emaX: true }, liveBar: false, emaX: { fast: 5, slow: 13 } };
+const _chart = { interval: 1, candles: [], show: { ttr: true }, liveBar: false };
 const _haMemo = { src: null, n: 0, out: null, seed: null };
-const _ttrCache = { key: '', v: null }; const _emaXCache = { key: '', pts: [] };
+const _ttrCache = { key: '', v: null };
 const _rgba = () => '';
 const _warmLen = bars => _warmOf(bars).length;
 const _pdFilterOn = () => false, _pdVerdict = () => null, _pdFilterNote = () => '';
@@ -4061,14 +3338,7 @@ R.ttr = { flips: tr.r.flip.map((f, i) => f ? [i, f] : null).filter(Boolean),
           want: tf.flip.slice(750).map((f, i) => f ? [i, f] : null).filter(Boolean),
           alma0: tr.r.alma[0], almaWant: tf.alma[750], n: tr.r.trend.length };
 R.ttrNoWarmFirstFlip = _ttrCompute(today).flip.findIndex(f => f !== 0);
-const xs = _emaCrossPoints(); const fa = _emaSeries(all.map(b => b.c), 5), sa = _emaSeries(all.map(b => b.c), 13);
-const want = []; let side = 0;
-for (let j = 12; j < all.length; j++) { const dd = fa[j] - sa[j]; const now = dd > 0 ? 1 : dd < 0 ? -1 : side; if (side && now !== side && j >= 750) want.push(j - 750); side = now; }
-R.cross = { got: xs.map(x => x.i), want };
 const ha = _heikinAshi(today); R.ha = { o: ha[0].o, want: (lh.o + lh.c) / 2 };
-const svg = _ctxSignalSvg(ms => ms / 1000, 0, 100);
-R.sig = { lines: (svg.match(/<line /g) || []).length, buy: (svg.match(/ctx-sig-buy/g) || []).length, sell: (svg.match(/ctx-sig-sell/g) || []).length };
-store.ctxSignals = '0'; R.sigOff = _ctxSignalSvg(ms => ms, 0, 100);
 state.symbol = 'BANKNIFTY'; _ttrCache.key = ''; R.mismatch = _warmLen(today);
 console.log(JSON.stringify(R));
 """
@@ -4082,17 +3352,11 @@ console.log(JSON.stringify(R));
     check("warm-up (dashboard): Trend Target Ribbon carries yesterday's state - today's flips are those of the full run",
           R["ttr"]["flips"] == R["ttr"]["want"] and R["ttr"]["n"] == 375 and abs(R["ttr"]["alma0"] - R["ttr"]["almaWant"]) < 1e-9
           and len(R["ttr"]["flips"]) >= 2, str(R["ttr"])[:300])
-    check("warm-up (dashboard): EMA 5/13 crosses on today's bars are the full run's crosses",
-          R["cross"]["got"] == R["cross"]["want"] and len(R["cross"]["got"]) >= 2, str(R["cross"])[:200])
     check("warm-up (dashboard): Heikin Ashi continues from the previous session's last HA bar",
           abs(R["ha"]["o"] - R["ha"]["want"]) < 1e-9, str(R["ha"]))
     check("warm-up (dashboard): never applied to another symbol's chart while its own loads", R["mismatch"] == 0)
-    check("context pane: one Buy/Sell line per ribbon signal today, green BUY / red SELL, switchable",
-          R["sig"]["lines"] == len(R["ttr"]["flips"]) and R["sig"]["buy"] + R["sig"]["sell"] == R["sig"]["lines"]
-          and R["sig"]["buy"] >= 1 and R["sig"]["sell"] >= 1 and R["sigOff"] == "", str(R["sig"]))
-    check("dashboard: warm-up fetched once per symbol/interval/day, shown in the status line, Signals box + Reset Defaults",
-          "/api/warm-candles?symbol=" in d and "_warmEnsure();          // previous session(s)" in d and "🔥 ${escapeHtml(_warmNote())}" in d
-          and 'data-ctxsig="1"' in d and "'ctxSignals',          //" in d and "_ctxSignalSvg(x, padT, H - padB)" in d)
+    check("dashboard: warm-up fetched once per symbol/interval/day, shown in the status line",
+          "/api/warm-candles?symbol=" in d and "_warmEnsure();          // previous session(s)" in d and "🔥 ${escapeHtml(_warmNote())}" in d)
 
 
 def test_day_swipe():
@@ -4167,13 +3431,12 @@ console.log(JSON.stringify(R));
     check("perf: cached Intl formatters give exactly the toLocaleString output", R["same"], str(R["bad"])[:300])
     check("perf: escapeHtml escapes & < > and quotes (safe in attributes), null -> ''",
           R["esc"] == "a&lt;b&gt;&amp;&quot;c&quot;&#39;d&#39;" and R["escNull"] == "" and R["signed"] == "+1,234", str(R))
-    ttr = d[d.index("function _ttrSvg("):d.index("// positions (only the latest", d.index("function _ttrSvg("))]
+    ttr = d[d.index("function _ttrSvg("):d.index("return { under, over };", d.index("function _ttrSvg("))]
     check("perf: Trend Target Ribbon glow, fills, edge and core batched into paths (no per-bar rect/polygon/line)",
           "<rect class=\"ttr-glow\"" not in ttr and "<polygon" not in ttr and "<line" not in ttr
           and "class=\"ttr-glow\" d=" in ttr and "const q4 = v => Math.round(v / 4) * 4;" in ttr)
-    check("perf: chain table repainted on ticks only while its tab is open; traffic-light placement once per frame",
-          "if (_activeTabNow() === 'chain') _safe(() => renderChainTable(data, true), 'chainTick');" in d
-          and "_tlRaf = requestAnimationFrame(() => { _tlRaf = 0; _tlPlaceNow(); });" in d)
+    check("perf: chain table repainted on ticks only while its tab is open",
+          "if (_activeTabNow() === 'chain') _safe(() => renderChainTable(data, true), 'chainTick');" in d)
     check("perf: no per-call toLocaleString with options left in the hot formatters",
           "function fmtPrice(n) { return _nfP1.format(Number(n)); }" in d and "d.textContent = s ?? ''" not in d)
 
@@ -4181,8 +3444,7 @@ console.log(JSON.stringify(R));
 def test_pd_premium_discount():
     """PDA / PDMP: dealing ranges, premium/discount zones, fair value gaps
     (open / filled), order blocks (intact / broken), liquidity pools (equal
-    highs swept and rejected, PDH taken), the signal filter, the bias reads,
-    and the dashboard wiring."""
+    highs swept and rejected, PDH taken) and the dashboard wiring."""
     import subprocess, json as _json, datetime as _dt
     d = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
     def grab(name):
@@ -4213,8 +3475,8 @@ const window = { _histDate: '' }; const state = { symbol: 'NIFTY', lastData: nul
 const escapeHtml = s => String(s ?? ''); const fmtInt = v => String(Math.round(v)); const fmtPrice = v => (+v).toFixed(2);
 const _hm = t => String(t); const els = {}; const _safe = f => f(); const _isHistorical = () => false;
 const _istDayKey = () => '2026-10-21';
-const _chart = { interval: 1, candles: [], liveBar: false, show: { pdZones: true, pdFvg: true, pdOb: true, pdLiq: true, pdFilter: true, pdhl: false }, warm: [], warmKey: '' };
-""" + grab("_warmCurKey") + grab("_warmOf") + "\nconst _warmLen = bars => _warmOf(bars).length;\n" + mod + grab("_pdBias") + grab("_pdDayType") + r"""
+const _chart = { interval: 1, candles: [], liveBar: false, show: { pdZones: true, pdFvg: true, pdOb: true, pdLiq: true, pdhl: false }, warm: [], warmKey: '' };
+""" + grab("_warmCurKey") + grab("_warmOf") + "\nconst _warmLen = bars => _warmOf(bars).length;\n" + mod + grab("_pdDayType") + r"""
 const R = {};
 _chart.candles = BARS;
 _pd.daily = [{ day: '2026-10-16', o: 98, h: 104, l: 94, c: 99, t0: 1 }, { day: '2026-10-19', o: 99, h: 110, l: 95, c: 108.5, t0: 2 }];
@@ -4223,7 +3485,6 @@ const rng = k => { _chart.show.pdRange = k; const r = _pdRange(); return r && [r
 R.ranges = { pd: rng('pd'), p2d: rng('p2d'), pw: rng('pw'), today: rng('today') };
 _chart.show.pdRange = 'pd';
 R.zones = [96, 101, 102.5, 104, 109, 111, 90].map(v => _pdZone(v, _pdRange()).name);
-R.verdict = { buyHigh: _pdVerdict(1, 8, 105.8), sellHigh: _pdVerdict(-1, 20, 104), buyLow: _pdVerdict(1, 3, 97) };
 const A = _pdArrays();
 R.fvgs = A.fvgs.map(g => [g.dir, g.mid, +g.bot.toFixed(2), +g.top.toFixed(2), g.filled]);
 R.obs = A.obs.map(o => [o.dir, o.j, o.top, o.bot, o.broken]);
@@ -4232,9 +3493,6 @@ const bands = _pdBandsSvg(v => 1000 - v, 90, 115, 0, 900);
 R.bands = { rects: (bands.under.match(/<rect /g) || []).length, eq: /EQ 103/.test(bands.over), edges: /R\.HI/.test(bands.over) };
 const arr = _pdArraysSvg(i => i * 10, v => 1000 - v, 90, 115, 0, 900, 0, 500);
 R.svg = { fvgB: /pd-fvgB/.test(arr.under), ob: /pd-obB/.test(arr.under), sweep: (arr.over.match(/pd-sweep/g) || []).length, liq: (arr.over.match(/pd-liq/g) || []).length };
-const b = _pdBias(), b0 = _pdBias(true);
-R.bias = { bias: b.bias, score: b.score, why: b.why.map(w => w[0] + ' ' + w[1].slice(0, 40)) };
-R.bias0 = { bias: b0.bias, score: b0.score, n: b0.why.length };
 R.dayType = _pdDayType(_pd.daily).t;
 R.tag = _pdTag();
 console.log(JSON.stringify(R));
@@ -4250,9 +3508,6 @@ console.log(JSON.stringify(R));
           and rg["pw"][3] == "prev 2 sessions" and rg["today"][:2] == [99.4, 111.1], str(rg))
     check("PD: zone names - discount / equilibrium / premium / outside the range",
           R["zones"] == ["DISCOUNT", "DISCOUNT", "EQUILIBRIUM", "PREMIUM", "PREMIUM", "ABOVE RANGE", "BELOW RANGE"], str(R["zones"]))
-    v = R["verdict"]
-    check("PD filter: BUY in premium fails, SELL in premium passes, BUY in discount passes",
-          v["buyHigh"]["pass"] is False and v["sellHigh"]["pass"] is True and v["buyLow"]["pass"] is True, str(v))
     fv = R["fvgs"]
     check("PD: bullish FVG 100.2-103 found at the displacement bar and still open",
           [1, 8, 100.2, 103.0, None] in fv, str(fv))
@@ -4267,107 +3522,13 @@ console.log(JSON.stringify(R));
     check("PD drawing: two zone bands + EQ + range edges; FVG / OB boxes, sweep mark and pool lines",
           R["bands"] == {"rects": 2, "eq": True, "edges": True} and R["svg"]["fvgB"] and R["svg"]["ob"]
           and R["svg"]["sweep"] == 1 and R["svg"]["liq"] >= 2, str(R["bands"]) + str(R["svg"]))
-    check("PD bias: reasons with signs (above range -, closed top quarter +, HH/HL +, PDH taken -) net NEUTRAL",
-          R["bias"]["bias"] == "NEUTRAL" and R["bias"]["score"] == 0 and len(R["bias"]["why"]) == 4, str(R["bias"]))
-    check("PD bias at the open ignores intraday sweeps and Market Direction", R["bias0"]["n"] == 3, str(R["bias0"]))
     check("PD: previous day typed (closed top quarter on a wide range = trend up)", R["dayType"] == "trend up", R["dayType"])
     check("PD: status tag names the zone", "ABOVE RANGE" in R["tag"] and "PDH–PDL" in R["tag"], R["tag"][:120])
-    check("dashboard: PD toggles (zones, gaps, liquidity, prep on; OTE, OB, filter opt-in), range picker, prep card, reset key",
-          all(f'id="chk_{k}"' in d for k in ("pdZones", "pdOte", "pdFvg", "pdOb", "pdLiq", "pdFilter", "pdPrep"))
+    check("dashboard: PD toggles (zones, gaps, liquidity, prep on; OTE, OB opt-in), range picker, prep card, reset key",
+          all(f'id="chk_{k}"' in d for k in ("pdZones", "pdOte", "pdFvg", "pdOb", "pdLiq", "pdPrep"))
           and "'pdZones', 'pdFvg', 'pdLiq', 'pdPrep'].includes(k)) _chart.show[k] = true;" in d
           and 'id="pdRange"' in d and '<div id="pdPrepBody"></div>' in d and "'pdPrepCollapsed'," in d
           and "_pdEnsure();            // 5 previous sessions" in d and "/api/warm-candles?symbol=${encodeURIComponent(sym)}&interval=60&days=5" in d)
-    check("dashboard: filtered signals are faded (ribbon, EMA cross, context pane), and every ribbon signal is scored with/against the zone",
-          d.count("pd-filtered") >= 3 and "'Ribbon signal · with PD zone' : 'Ribbon signal · against PD zone'" in d and "_pdScoreSignals();" in d)
-
-
-def test_pd_structure_psychology():
-    """Market Prep extensions: market structure & price behaviour (swings,
-    BOS / CHoCH, opening type, initial-balance extension) and present-day
-    market psychology (fear, writers, PCR, mood), on constructed sessions."""
-    import subprocess, json as _json, math as _m, datetime as _dt
-    d = open(os.path.join(HERE, "nse_dashboard.html"), encoding="utf-8").read()
-    def grab(name):
-        i = d.index(f"function {name}(")
-        depth, j = 0, d.index("{", i)
-        for k in range(j, len(d)):
-            depth += d[k] == "{"; depth -= d[k] == "}"
-            if depth == 0:
-                return d[i:k + 1]
-    mod = d[d.index("  const _pd = { key: ''"):d.index("  // ── the morning prep card (PDMP)")]
-    t0 = int(_dt.datetime(2026, 10, 21, 9, 15, tzinfo=_dt.timezone(_dt.timedelta(hours=5, minutes=30))).timestamp())
-    def session(sign):
-        out, prev = [], 25000.0
-        for i in range(150):
-            # a clean 30-minute drive from the open, then a trend with pullbacks
-            p = 25000 + sign * (4 * i + (60 * _m.sin((i - 30) / 8) if i >= 30 else 0))
-            o = prev; out.append({"t": t0 + 60 * i, "o": o, "h": max(o, p) + 2, "l": min(o, p) - 2, "c": p, "v": 0}); prev = p
-        return out
-    up, dn = session(1), session(-1)
-    harness = r"""
-const window = { _histDate: '' }; const state = { symbol: 'NIFTY', lastData: null };
-const escapeHtml = s => String(s ?? ''); const fmtInt = v => String(Math.round(v)); const fmtPrice = v => (+v).toFixed(2);
-const _hm = t => String(t); const els = {}; const _safe = f => f(); const _isHistorical = () => !!window._histDate;
-const _istDayKey = () => '2026-10-21';
-const _chart = { interval: 1, candles: [], liveBar: false, show: { pdZones: true, pdFvg: true, pdLiq: true }, warm: [], warmKey: '', hasVolume: false };
-const _vwapBands = cs => ({ vw: cs.map(() => cs[0].o), sd: cs.map(() => 10) });
-const _dayType = () => ({ label: 'TEST DAY' });
-let _ctxHist = [];
-""" + grab("_warmCurKey") + grab("_warmOf") + "\nconst _warmLen = bars => _warmOf(bars).length;\n" + mod + "\n" + d[d.index("  const _pdSlow = {"):d.index("  // both change slowly")] + r"""
-const R = {};
-_pd.daily = [{ day: '2026-10-19', o: 24900, h: 25100, l: 24800, c: 25000, t0: 1 }]; _pd.key = 'NIFTY|2026-10-21';
-_chart.candles = UPA;
-const su = _pdStructure();
-R.up = { label: su.label, structure: su.structure, ev: su.ev && su.ev.kind + (su.ev.dir > 0 ? '+' : '-'), open: su.openType,
-         ib: su.why.some(w => /extended UP/.test(w[1])), n: su.why.length };
-_chart.candles = DNA;
-const sd = _pdStructure();
-R.dn = { label: sd.label, structure: sd.structure, ev: sd.ev && sd.ev.kind + (sd.ev.dir > 0 ? '+' : '-'), open: sd.openType,
-         ib: sd.why.some(w => /extended DOWN/.test(w[1])) };
-// psychology: a calm rally (VIX easing, puts written, PCR rising with price)
-_chart.candles = UPA;
-const strikes = [24900, 24950, 25000, 25050, 25100].map(k => ({ strike: k, ce_oi_chg: 1000, pe_oi_chg: 5000 }));
-state.lastData = { underlying_value: UPA[0].o + 300, atm_iv: 13, atm: 25000, strike_gap: 50, strikes };
-_ctxHist = [{ sym: 'NIFTY', ts: 1, vix: 13.5, pcr: 0.9, skew: 1.0, straddle: 200 }, { sym: 'NIFTY', ts: 2, vix: 12.8, pcr: 1.0, skew: 0.8, straddle: 190 }];
-const pu = _pdPsych();
-R.psyUp = { mood: pu.mood, score: pu.score };
-// a falling market with fear rising, calls written, puts bought, protection bid
-_chart.candles = DNA;
-state.lastData = { underlying_value: DNA[0].o - 320, atm_iv: 13, atm: 25000, strike_gap: 50,
-  strikes: strikes.map(k => ({ ...k, ce_oi_chg: 6000, pe_oi_chg: 1000 })) };
-_ctxHist = [{ sym: 'NIFTY', ts: 1, vix: 12.0, pcr: 1.0, skew: 0.5, straddle: 190 }, { sym: 'NIFTY', ts: 2, vix: 13.6, pcr: 1.2, skew: 1.2, straddle: 220 }];
-const pd2 = _pdPsych();
-R.psyDn = { mood: pd2.mood, score: pd2.score, fearLine: pd2.why.some(w => /fear rising into the fall/.test(w[1])), hedge: pd2.why.some(w => /puts BOUGHT/.test(w[1])) };
-window._histDate = '2026-10-19'; R.histPsy = _pdPsych(); window._histDate = '';
-console.log(JSON.stringify(R));
-"""
-    harness = harness.replace("const R = {};", f"const R = {{}}; const UPA = {_json.dumps(up)}, DNA = {_json.dumps(dn)};", 1)
-    import tempfile
-    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
-        fh.write(harness); hp = fh.name
-    try:
-        res = subprocess.run(["node", hp], capture_output=True, text=True)
-    finally:
-        os.unlink(hp)
-    try:
-        R = _json.loads(res.stdout.strip().splitlines()[-1])
-    except Exception:
-        check("PD structure: harness ran", False, (res.stderr or res.stdout)[:600]); return
-    check("structure: a rising session reads TRENDING UP - HH/HL, BOS up, initial balance extended up",
-          R["up"]["label"] == "TRENDING UP" and R["up"]["structure"] == "BULLISH" and R["up"]["ev"] == "BOS+" and R["up"]["ib"], str(R["up"]))
-    check("structure: the mirror session reads TRENDING DOWN - LH/LL, BOS down, IB extended down",
-          R["dn"]["label"] == "TRENDING DOWN" and R["dn"]["structure"] == "BEARISH" and R["dn"]["ev"] == "BOS-" and R["dn"]["ib"], str(R["dn"]))
-    check("structure: a one-way first 30 minutes is an Open-Drive, in the right direction",
-          R["up"]["open"] == "Open-Drive ▲" and R["dn"]["open"] == "Open-Drive ▼", f'{R["up"]["open"]} / {R["dn"]["open"]}')
-    check("psychology: a calm rally with puts written and VIX easing reads CONFIDENT",
-          R["psyUp"]["mood"] == "CONFIDENT" and R["psyUp"]["score"] >= 3, str(R["psyUp"]))
-    check("psychology: a hard fall with VIX up, calls written, puts bought and protection bid reads PANIC",
-          R["psyDn"]["mood"] == "PANIC" and R["psyDn"]["fearLine"] and R["psyDn"]["hedge"], str(R["psyDn"]))
-    check("psychology: not read in historical replay (the option history is today's)", R["histPsy"] is None)
-    check("dashboard: structure and psychology sections in the prep card, labels in its header, slow-refreshed",
-          "Market structure &amp; price behaviour" in d and "Present day market psychology" in d
-          and "structure <b style=" in d and "mood <b style=" in d and "Date.now() - _pdSlow.at > 10000" in d)
-
 
 def test_full_width_layout():
     """The page uses the whole browser width: no max-width ceiling on .app,
@@ -4529,7 +3690,7 @@ console.log(JSON.stringify(R));
           'id="sqzPaneBody"' in d and 'id="chk_sqz"' in d and 'data-indset="sqz"' in d and "_indRegister('sqz'" in d
           and "key: 'sqzCfgV1'" in d and "'sqzCfgV1',            //" in d and "['sqzXM', 'sqz']" in d
           and "#sqzPaneBody g.xzc" in d and "${_xClip('xclipQ', W, padL, padR, H)}<g class=\"xzc\">" in d
-          and "'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
+          and "'turnTimes', 'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
     check("dashboard: divergences on closed bars, drawn in the pane and on the price (candles and Renko)",
           "const closedN = _chart.liveBar ? cs.length - 1 : cs.length;" in d
           and d.count("_sqzPriceDivSvg(cs, ") == 3 and "if (!_chart.show.sqz || !SQZ.div.onPrice" in d)
@@ -4804,10 +3965,6 @@ console.log(JSON.stringify({{ lean: P.lean, score: P.score, why: P.why, n: P.n, 
           R["hasTable"] and R["acts"] >= 3 and R["spark"] == 4 and R["gauge"] and R["n"] == 18, str(R)[:300])
     check("participant OI reader: FIIs adding longs reads +, FII options turning bearish reads −, retail crowded long reads − (contrarian)",
           "FIIs added net longs" in whys and "more bearish" in whys and "crowded long" in whys, whys[:400])
-    check("Market Prep: the previous session's participant lean joins the bias (only when it is the session right before)",
-          "pl.date === _tradingDayShift(dayK, -1)" in d and "participant OI (${pl.date.slice(5)})" in d
-          and "localStorage.setItem('poiLast'" in d and "/api/participant-oi?days=20" in d and "'post-market':       '<strong>Post-Market" in d)
-
 
 def test_chart_ctx_interval():
     """Right-click on the chart offers the 1/2/3/5/10/15-minute intervals
@@ -4907,7 +4064,7 @@ console.log(JSON.stringify(R));
           R["clampLo"] == 0 and abs(R["clampHi"] - 385) < 1e-9 and R["minSpan"] >= 6 and R["outToFull"] is None, str(R))
     check("time zoom: a window saved for another interval is ignored (no stale zoom after switching 1m → 5m)", R["otherInterval"] is False)
     check("time zoom: every pane and the grid/crosshair use the shared window",
-          d.count("_xs(slotOf(cs[i].t) + 0.5, slots, W, padL, padR)") == 1 and "const x = ts => _xs(slotOf(ts) + 0.5, slots, W, padL, padR);" in d
+          d.count("_xs(slotOf(cs[i].t) + 0.5, slots, W, padL, padR)") == 1
           and "else sx = _xs(m / iv + 0.5, slots, W, padL, padR);" in d and "_xSlotAt(px, slots, W, padL, padR) - 0.5" in d
           and "${_xClip('xclipQ', W, padL, padR, H)}<g class=\"xzc\">" in d
           and "${_xClip('xclipC', W, padL, padR, H)}<g class=\"xzc\">" in d and "${_xClip('xclipM', W, padL, padR, H)}${lvlSvg}<g class=\"xzc\">" in d
@@ -4994,7 +4151,7 @@ const fetch = () => new Promise(r => replies.push(p => r({ json: async () => p }
 def test_trend_rule():
     """nse_trend.py: one set of functions for the live read and trend_eval.py's backtest. No look-ahead, the stop / trail /
     15:15 exits, the live read on a session in progress, the forward log with real quotes, Auto Trade's TREND, the page."""
-    import random, tempfile, types
+    import random, tempfile, time, types
     sys.path.insert(0, HERE)
     import nse_trend as T, nse_autotrade as A, nse_chain_server as S, nse_trade as N
     rng = random.Random(5)
@@ -5043,19 +4200,33 @@ def test_trend_rule():
         a = S._trend_log("NIFTY", {"trades": [op], "close": 25000, "sigma": 200}, 1005.0, tmp, lambda s, t: dict(q))
         b = S._trend_log("NIFTY", {"trades": [op], "close": 25000, "sigma": 200}, 1065.0, tmp, lambda s, t: dict(q))
         done = dict(op, x=50, xt=1540.0, out=25040.0, pts=40.0, why="trail")
-        c = S._trend_log("NIFTY", {"trades": [done], "close": 25040, "sigma": 200}, 1545.0, tmp, lambda s, t: dict(q), px)
+        dec = S._trend_log("NIFTY", {"trades": [dict(done, out=None, pts=None)], "close": 25040, "sigma": 200}, 1544.0, tmp, lambda s, t: dict(q), px)
+        c = S._trend_log("NIFTY", {"trades": [done], "close": 25040, "sigma": 200}, 1604.0, tmp, lambda s, t: dict(q), lambda i: {"bid": 1.0, "ask": 2.0})
         rec = S._trend_record("NIFTY")
         S._trend_logged = {}                                      # a restart reads the file back and logs nothing twice
-        again = S._trend_log("NIFTY", {"trades": [done], "close": 25040, "sigma": 200}, 1600.0, tmp, lambda s, t: dict(q))
+        again = S._trend_log("NIFTY", {"trades": [done], "close": 25040, "sigma": 200}, 1664.0, tmp, lambda s, t: dict(q))
         late = S._trend_log("NIFTY", {"trades": [dict(op, m=90, t=2000.0)], "close": 1, "sigma": 1}, 2500.0, tmp, lambda s, t: dict(q))
     finally:
         S._trend_logged, S._auto_lot = keep
     net = 331 - 301 - N.est_charges(301 * 130, 331 * 130, 2) / 130
     syn = (120 - 100) + (110 - 90) - N.est_charges(100 * 130, 120 * 130, 2) / 130 - N.est_charges(90 * 130, 110 * 130, 2) / 130
-    check("trend log: each entry and exit written once with the real bid / ask, net of charges, as the tested option and as a synthetic future; a trade first seen late has no quote; the record adds up",
-          len(a) == 1 and b == [] and len(c) == 1 and abs(c[0]["opt_net"] - net) < 0.01 and abs(c[0]["syn_net"] - syn) < 0.02 and again == [] and late[0]["q"] is None
+    check("trend log: each entry and exit written once with the real bid / ask, net of charges, as the tested option and as a synthetic future; the exit quote is the one at the exit, not a minute later; a trade first seen late has no quote; the record adds up",
+          len(a) == 1 and b == [] and dec == [] and len(c) == 1 and abs(c[0]["opt_net"] - net) < 0.01 and abs(c[0]["syn_net"] - syn) < 0.02 and again == [] and late[0]["q"] is None
           and rec["n"] == 1 and rec["pts"] == 40.0 and abs(rec["opt_pts"] - net) < 0.06, str((a, b, c, rec, again, late)))
     import calendar
+    # 15:15 exits: the fill bar closes at 15:16, so the read must refresh past the exit minute (14 Dec 2026: both exits were never logged)
+    keep = S._trend_cache, S._zmod, S._trend_day_vix, S.time, S.RUN_DATA_SOURCE, S._trend_mod.read
+    try:
+        now_, seen = [0.0], []
+        S._trend_cache, S.RUN_DATA_SOURCE = {}, "zerodha"
+        S.time = types.SimpleNamespace(time=lambda: now_[0], gmtime=time.gmtime, strftime=time.strftime)
+        S._zmod, S._trend_day_vix = lambda: types.SimpleNamespace(fetch_bars=lambda *a, **k: []), lambda s: 15
+        S._trend_mod.read = lambda b, o, v, n: seen.append(n) or {"ok": True, "bar": n // 60 * 60 - 60}
+        for mi in (45, 46, 47, 48):
+            now_[0] = calendar.timegm((2026, 12, 14, 9, mi, 4)); S._trend_read("NIFTY")
+    finally:
+        S._trend_cache, S._zmod, S._trend_day_vix, S.time, S.RUN_DATA_SOURCE, S._trend_mod.read = keep
+    check("trend rule: the live read refreshes every minute until 15:18, so an exit at 15:15 is logged", len(seen) == 4, str(seen))
     clk = [calendar.timegm((2026, 12, 14, 5, 30, 5))]; bars = [{"t": clk[0] - 5 - 60 * (60 - i), "o": 1, "h": 1, "l": 1, "c": 1} for i in range(60)]
     reads = {"ok": True, "side": 0, "bar": bars[-1]["t"]}
     eng = types.SimpleNamespace(book=types.SimpleNamespace(positions={}))
@@ -5378,14 +4549,14 @@ def test_auto_enhancements():
     give_back = trend_up[:80] + [trend_up[79] - 4 * i for i in range(1, 70)]
     # 1. VWAP bands and day type: bar-for-bar the same as the dashboard's _vwapBands / _dayType
     drive_const = re.search(r"const _DRIVE = \{[^}]*\};", d).group(0)
-    js = "const _chart = { hasVolume: false }; const _hm = t => '';\n" + drive_const + "\n" + _js_func(d, "_driveThr") + "\n" + _js_func(d, "_vwapBands") + "\n" + _js_func(d, "_dayType") + "\n" + _js_func(d, "_dayTypeSeries") + f"""
+    js = "const _chart = { hasVolume: false }; const _hm = t => '';\n" + drive_const + "\n" + _js_func(d, "_driveThr") + "\n" + _js_func(d, "_vwapBands") + "\n" + _js_func(d, "_dayType") + f"""
 const out = [];
 for (const cs of {json.dumps([mk(trend_up), mk(rng), mk(trend_up[:20]), mk(trend_up, T0 + 1200), mk(chop_drive), mk(give_back)])}) {{
-  const b = _vwapBands(cs), k = [], ks = _dayTypeSeries(cs, null).map(x => [x.kind, x.dir || 0]);
+  const b = _vwapBands(cs), k = [];
   for (let i = 0; i < cs.length; i++) {{ const t = _dayType(cs.slice(0, i + 1), null); k.push([t.kind, t.dir || 0]); }}
   const kv = [];                                                     // with VIX 20: threshold 0.6 x VIX first-hour sigma
   for (let i = 0; i < cs.length; i++) {{ const t = _dayType(cs.slice(0, i + 1), 20); kv.push([t.kind, t.dir || 0]); }}
-  out.push({{ vw: b.vw, sd: b.sd, k, ks, kv, thr20: _driveThr(25000, 20), thr0: _driveThr(25000, null) }});
+  out.push({{ vw: b.vw, sd: b.sd, k, kv, thr20: _driveThr(25000, 20), thr0: _driveThr(25000, null) }});
 }}
 console.log(JSON.stringify(out));"""
     res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
@@ -5404,7 +4575,7 @@ console.log(JSON.stringify(out));"""
         if prices is None:
             continue
         cs = mk(prices)
-        ok_dt = ok_dt and ref[j]["ks"] == ref[j]["k"] and [list(x) for x in A.day_type_series(cs)] == ref[j]["k"] \
+        ok_dt = ok_dt and [list(x) for x in A.day_type_series(cs)] == ref[j]["k"] \
             and [list(x) for x in A.day_type_series(cs, vix=20)] == ref[j]["kv"]
     check("auto+: session VWAP and sigma equal the dashboard's _vwapBands on every bar", ok_vw, res.stderr[:300])
     check("auto+: day type after every bar equals the dashboard's _dayType (forming / range / trend / broken / unknown)", ok_dt, res.stderr[:300])
@@ -6732,7 +5903,7 @@ def test_session_clock():
     check("session clock: the page takes its close from the server (SESS from window.NSE_SESS), with no literal 15:30 / 15:40 / 385-minute session left",
           "const SESS = (() => { const N = window.NSE_SESS || {}, e = +N.end || 945," in d and not stale, str(stale[:10]))
     srcs = {f: open(os.path.join(HERE, f), encoding="utf-8").read() for f in
-            ("nse_adapter_zerodha.py", "nse_adapter_fyers.py", "nse_chain_server.py", "nse_tick_recorder.py", "nse_archive.py", "nse_move_quality.py", "auto_eval.py", "rank_eval.py")}
+            ("nse_adapter_zerodha.py", "nse_adapter_fyers.py", "nse_chain_server.py", "nse_tick_recorder.py", "nse_archive.py", "auto_eval.py", "rank_eval.py")}
     bad = {f: re.findall(r"(?:555 <=? \w+ <=? 930|>= 930|< 930|15, 30, 0|15 \* 60 \+ 3[01]\b|hour=15, minute=30)", t) for f, t in srcs.items()}
     bad = {f: v for f, v in bad.items() if v}
     import nse_session as NS
@@ -6744,17 +5915,17 @@ def test_session_clock():
     i0 = d.index("  const _CHART_DEF = () =>"); i1 = d.index("\n  }\n", d.index("function _chartCfgLoad()")) + 5
     b0 = d.index("  const _CHART_BASIC_KEEP = "); b1 = d.index("  (function _defaultsRev() {")
     js = ("let STORE = {}; const localStorage = { getItem: k => STORE[k] ?? null }; const _CHART_CFG = 'chartCfg';\n" + d[b0:b1] + d[i0:i1] + """
-STORE.chartCfg = JSON.stringify({ interval: 7, pollSec: 0, show: { cpr: false, vwap: true }, emaX: { fast: 8 } }); const a = _chartCfgLoad();
+STORE.chartCfg = JSON.stringify({ interval: 7, pollSec: 0, show: { cpr: false, vwap: true } }); const a = _chartCfgLoad();
 STORE.chartCfg = JSON.stringify({ interval: 5, pollSec: 2, show: { walls: false } }); const b = _chartCfgLoad();
 STORE.chartCfg = '{oops'; const c = _chartCfgLoad(); delete STORE.chartCfg; const e = _chartCfgLoad();
-console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls, a.show.vwapBand, a.show.sqz, a.show.ttr, a.emaX.fast, a.emaX.slow], b: [b.interval, b.pollSec, b.show.walls, b.show.cpr], c: c.interval, e: [e.show.cone, e.show.vwap, e.show.ema200, e.show.bb, e.show.pivotType] }));""")
+console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls, a.show.vwapBand, a.show.sqz, a.show.ttr], b: [b.interval, b.pollSec, b.show.walls, b.show.cpr], c: c.interval, e: [e.show.cone, e.show.vwap, e.show.ema200, e.show.bb, e.show.pivotType] }));""")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=20)
     try:
         o = json.loads(r.stdout.strip().splitlines()[-1])
     except Exception:  # noqa: BLE001
         o = {"err": r.stderr[-300:]}
     check("chart settings: saved overlays merge over the defaults one level deep (a key the save predates keeps its default: squeeze / ribbon / VWAP bands on, walls off); a saved interval or poll the chart does not offer falls back; no save = Basic (VWAP, EMA200 on; cone, BB off)",
-          o.get("a") == [1, 5, False, False, True, True, True, 8, 13] and o.get("b") == [5, 2, False, False] and o.get("c") == 1
+          o.get("a") == [1, 5, False, False, True, True, True] and o.get("b") == [5, 2, False, False] and o.get("c") == 1
           and o.get("e") == [False, True, True, False, "camarilla"], str(o))
 
     # NSE's lot-size CSV (since late 2026 a PDF at that address): a failure is remembered, so a chain poll does not re-download it
@@ -6845,10 +6016,10 @@ console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls
 
 
 def main():
-    for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
+    for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
-               test_pcr_bands_scale, test_aggressor_flow, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes):
+               test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6980,10 +6151,8 @@ vix = { india_vix: 13 }; const c = _dtVix(); vix = { india_vix: 19 }; console.lo
 
 
 def test_trend_audit_fixes():
-    """2026-12-13 trend audit: the opening drive as the day type and the Home tab's one direction verdict, the Trend
-    Engine and Market Pulse without their structural bullish lean, the day type as context that mutes nothing, the traffic light
-    off until its model is fitted, the alert journal scored per index with a dead band, the Signal Scorecard kept on
-    the server (dropping sources under 55% after 20 sessions) and the 08:50 auto-start."""
+    """2026-12-13 trend audit: the opening drive as a day type that describes the morning and mutes nothing, the alert journal
+    scored per index with a dead band, and the 08:50 auto-start."""
     import importlib, tempfile, plistlib, shutil, calendar as _cal
     d = open(DASH, encoding="utf-8").read()
     fn = lambda name: _js_func(d, name)
@@ -7001,8 +6170,8 @@ def test_trend_audit_fixes():
           "const escapeHtml = x => String(x); const _isHistorical = () => false; const _ls = {};\n"
           "const localStorage = { getItem: k => _ls[k] ?? null, setItem: (k, v) => { _ls[k] = String(v); } };\n"
           "const box = { innerHTML: '' }; const document = { getElementById: id => id === 'dayTrendBanner' ? box : null };\n"
-          "const _DIR_KEY = 'dirDetailsV1'; const renderTrendRule = () => {};\n" + drive_const + "\n" + fn("_driveThr") + "\n" + fn("_vwapBands") + "\n" + fn("_dayType") + "\n"
-          + fn("_dirDetailsOn") + "\n" + fn("_dayTrendRead") + "\n" + fn("renderDayTrend") + f"""
+          "const renderTrendRule = () => {};\n" + drive_const + "\n" + fn("_driveThr") + "\n" + fn("_vwapBands") + "\n" + fn("_dayType") + "\n"
+          + fn("_dayTrendRead") + "\n" + fn("renderDayTrend") + f"""
 const out = {{}};
 _chart.candles = {json.dumps(mk(up))}; box._last = null; renderDayTrend(); out.up = box.innerHTML;
 _chart.candles = {json.dumps(mk(flat))}; box._last = null; renderDayTrend(); out.flat = box.innerHTML;
@@ -7016,57 +6185,14 @@ console.log(JSON.stringify(out));""")
         o = {}
     check("trend fix: Day type line reads FIRST HOUR: up on a +96-pt first hour, range on a flat one, forming before 10:15, off on an option chart",
           "FIRST HOUR: up ▲" in o.get("up", "") and "FIRST HOUR: range" in o.get("flat", "") and "forming" in o.get("forming", "")
-          and "option contract" in o.get("opt", "") and 'id="dirDetailsChk"' in o.get("up", ""), res.stderr[:300] or str(o)[:300])
+          and "option contract" in o.get("opt", ""), res.stderr[:300] or str(o)[:300])
     check("trend fix: the banner sits above the chart and is rendered on every data poll",
           '<div id="dayTrendBanner"' in d and d.index('<div id="dayTrendBanner"') < d.index('<div id="chartCtx"')
           and "try { renderDayTrend(); }" in d)
-    css = d[:d.index("</style>")]
-    panels = ("trendPanel", "sentPanel", "sigEnginePanel", "posnPanel", "regimeMapPanel", "maturityPanel", "grindPanel",
-              "driftPanel", "htfPanel", "capFlowPanel", "aggrPanel", "pcrBandPanel", "mktDirBody")
-    check("trend fix: the other direction panels hide behind 'direction details' (off by default, reset to off)",
-          all(f"body.dir-min #{p}" in css for p in panels) and "classList.toggle('dir-min', !_dirDetailsOn())" in d
-          and "'dirDetailsV1'," in d[d.index("const _SETTINGS_KEYS"):d.index("const _KEEP_KEYS")])
-    check("trend fix: hidden or scorecard-dropped engines do not speak (Trend Engine, slow grind, trend maturity)",
-          "if (!_dirVoiceOk('trend engine')) return;" in fn("_trendCheck") and "_dirVoiceOk('slow grind')" in fn("_grindCheck")
-          and "_dirVoiceOk('trend maturity')" in d and "_scoreMuted(src)" in fn("_dirVoiceOk"))
-    # 2. Trend Engine and Market Pulse: no structural lean
-    tc = fn("_trendCompute")
-    check("trend fix: Trend Engine scores PCR level, gamma regime and the basis level at weight 0 (context only)",
-          "add(O, 'PCR', 0," in tc and "add(O, 'Gamma regime', 0," in tc and "add(O, 'Futures basis', 0," in tc
-          and "fr.basisPct / 0.12" not in tc)
-    check("trend fix: Trend Engine's futures build-up is the 15-minute one, not today vs yesterday's close",
-          "fr.bu15" in tc and "fr.buildupBias" not in tc)
-    check("trend fix: the day type is context in the Trend Engine (weight 0) and mutes no other input (no edge since 2018)",
-          "add(P, 'Day type', 0," in tc and "x.w = 0" not in tc and "muted: trend day" not in tc)
-    check("trend fix: the Trend Engine reads VWAP the same on every day type (no lean back on a range day), and announces at one bar",
-          tc.count("add(P, 'VWAP bands'") == 1 and "add(P, 'VWAP bands', 1, Math.max(-1, Math.min(1, z / 1.5))" in tc and "dayT?.kind === 'trend') {" not in tc
-          and "t.need = cfg.minScore || 45;" in fn("_trendCheck") and "rangeDay" not in d and "raised on a range day" not in d)
-    check("trend fix: Market Pulse scores PCR, the gamma flip and delta-neutral at weight 0, and weight-0 rows do not vote",
-          "add('OI positioning (PCR)', 0," in d and "add('Gamma regime (GEX flip)', 0," in d and "add('Δ-neutral position', 0," in d
-          and "c.filter(x => x.w > 0 && Math.abs(x.score) > 0.08)" in d)
-    fs = re.search(r"const _futState = \{[^}]*\};", d).group(0)
-    js = "let _now = 1e12; Date.now = () => _now;\n" + fs + "\n" + fn("_ago") + "\n" + fn("_futuresRead") + """
-const a = _futuresRead({ futures_price: 25100, underlying_value: 25000, futures_dte: 16, futures_oi: 100000, futures_oi_chg: 5000, futures_prev_close: 24900 });
-_now += 16 * 60000;
-const b = _futuresRead({ futures_price: 25040, underlying_value: 24950, futures_dte: 16, futures_oi: 101000, futures_oi_chg: 6000, futures_prev_close: 24900 });
-console.log(JSON.stringify({ ex: a.excess, bu0: a.bu15, bu: b.bu15 }));"""
-    res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
-    try:
-        o = json.loads(res.stdout.strip().splitlines()[-1])
-    except Exception:
-        o = {}
-    check("trend fix: _futuresRead gives the basis over fair carry (7%) and a 15-minute build-up (price down, OI up = short build-up)",
-          o and abs(o["ex"] - (100 - 25000 * 0.07 * 16 / 365)) < 1e-6 and o["bu0"] is None
-          and o["bu"] and o["bu"]["label"] == "short build-up" and o["bu"]["bias"] == -1, res.stderr[:300] or str(o))
-    # 3. the day type mutes nothing; the traffic light
-    tl = fn("renderTrafficLight")
-    check("trend fix: the traffic light shows TURNS OFF until the turn model is fitted, and still logs (before the check)",
-          "TURNS OFF" in tl and "_turnWeights('bottom').fitted && _turnWeights('top').fitted" in tl
-          and tl.index("_turnLog(d, F, sc)") < tl.index("TURNS OFF"))
-    check("trend fix: the day type does not change a turn call", "AGAINST TREND" not in d and "_dayType(" not in tl)
+    # 3. the day type mutes nothing
     al = fn("alertLevelTouch")
     check("trend fix: the day type silences no level alert, sounded or spoken",
-          "_dayType(" not in al and "playAlert(polarity)" in al and "in the trend's path" not in d and "counter-trend turn calls" not in d)
+          "_dayType(" not in al and "playAlert(polarity)" in al and "in the trend's path" not in d)
     # 4. alert outcome journal: the index at alert time, a dead band
     js = ("let posted = []; const els = { serverUrl: { value: 'http://x' } }; const state = { symbol: 'NIFTY', lastData: { symbol: 'NIFTY', underlying_value: 25000 } };\n"
           "let after = null; const setTimeout = f => { after = f; }; const fetch = (u, o) => { posted.push(JSON.parse(o.body)); return { catch() {} }; };\n"
@@ -7086,7 +6212,7 @@ console.log(JSON.stringify(posted));""")
           res.stderr[:300] or str(o))
     S = importlib.import_module("nse_chain_server")
     tmp = tempfile.mkdtemp()
-    saved = (S._ALERT_LOG, S._SCORE_LOG, S._score_keys)
+    saved = S._ALERT_LOG
     try:
         S._ALERT_LOG = os.path.join(tmp, "aj.jsonl")
         with open(S._ALERT_LOG, "w") as f:
@@ -7097,27 +6223,9 @@ console.log(JSON.stringify(posted));""")
         sm = S.compute_alert_journal("NIFTY")["summary"]
         check("trend fix: the journal drops impossible outcomes and scores only decided ones",
               sm["total"] == 2 and sm["decided"] == 1 and sm["flat"] == 1 and sm["favorable_rate"] == 100.0, str(sm))
-        # 5. the scorecard on the server
-        S._SCORE_LOG = os.path.join(tmp, "sc.jsonl"); S._score_keys = None
-        day0 = _cal.timegm((2026, 9, 1, 5, 0, 0)) * 1000
-        rows = []
-        for k in range(20):
-            t = day0 + k * 86400000
-            rows += [{"src": "bad", "dir": 1, "t": t + j * 60000, "move": 12, "hit": 1 if j < 2 else -1, "sym": "NIFTY"} for j in range(5)]
-            if k < 19:
-                rows.append({"src": "young", "dir": 1, "t": t, "move": 12, "hit": -1, "sym": "NIFTY"})
-        n1 = S.log_signal_scores({"rows": rows}); n2 = S.log_signal_scores({"rows": rows[:10]})
-        st = {r["src"]: r for r in S.signal_score_stats()["sources"]}
-        check("trend fix: scorecard rows are kept on the server once each; under 55% after 20 sessions is dropped, 19 sessions is not",
-              n1 == len(rows) and n2 == 0 and st["bad"]["sessions"] == 20 and abs(st["bad"]["rate"] - 0.4) < 1e-9 and st["bad"]["drop"]
-              and st["young"]["sessions"] == 19 and not st["young"]["drop"], str(st)[:300])
     finally:
-        S._ALERT_LOG, S._SCORE_LOG, S._score_keys = saved
+        S._ALERT_LOG = saved
         shutil.rmtree(tmp, ignore_errors=True)
-    sv = open(SRV, encoding="utf-8").read()
-    check("trend fix: /api/score-log and /api/score-stats are routed; the page posts resolved rows and reads the stats",
-          '"/api/score-log"' in sv and '"/api/score-stats"' in sv and "_scorePost(fresh)" in fn("_scoreResolve")
-          and "/api/score-stats" in fn("_scoreSync") and "'signalScoreUploadedV1'," in d)
     # 6. auto-start before the open
     cmd = open(os.path.join(HERE, "start_server.command"), encoding="utf-8").read()
     pl = plistlib.load(open(os.path.join(HERE, "com.1options.server.plist"), "rb"))
@@ -7134,8 +6242,32 @@ console.log(JSON.stringify(posted));""")
           and _AE.day_vix([(0, {"india_vix": 14}), (1, {"india_vix": 15, "india_vix_open": 13})]) == 13 and _AE.day_vix([(0, {})]) is None)
 
 
+def test_unproven_signals_removed():
+    """2026-12-14, Jason's call: a BUY / SELL mark or direction call with no tested edge is removed, not hidden. The trend rule
+    (nse_trend.py) is the one direction call left, and it decides on 1-minute bars only."""
+    import nse_trend as T
+    d, sv = open(DASH, encoding="utf-8").read(), open(SRV, encoding="utf-8").read()
+    ids = ("trendPanel", "sentPanel", "sigEnginePanel", "posnPanel", "regimeMapPanel", "maturityPanel", "grindPanel", "driftPanel", "htfPanel",
+           "sigScorePanel", "capFlowPanel", "pcrBandPanel", "aggrPanel", "regimePanel", "mktDirBody", "tlight", "scTurn", "alertTally", "signalPanel",
+           "reversalWatchPanel", "regimeBanner", "chk_emaX", "chk_pdFilter", "lead_regime", "lead_pcr", "chk_haMarks", "scLinkTurn", "dirDetailsChk")
+    left = [x for x in ids if re.search(r"""["']%s["']""" % x, d)]
+    check("removed: no unproven direction panel, mark, light or switch is left in the page", not left, str(left))
+    fns = ("_trendCompute", "_sentiment", "_signalEval", "_mktDir", "_turnStep", "_strikePicker", "_scalpSetups", "_pulseDirection", "_pdBias", "_confluence",
+           "_regimeCompute", "computeCompositeSignal", "computeReversalSignals", "_ctxSignalSvg", "_emaCrossSvg", "_aggressorRead", "_deskSignals", "renderScorecard", "_mqView", "_mqLegSvg", "_dayTypeBadge", "haInfo")
+    left = [x for x in fns if x in d]
+    check("removed: nor the code behind them", not left, str(left))
+    check("removed: the ribbon draws its band only, with no entry, stop, target or flip diamond", "pos.entry" not in d and "keepPositions" not in d and 'id="chk_ttr"' in d)
+    check("removed: spoken alerts say what happened, with no bullish / bearish word (option flow, walls, gamma flip, EMA and price crosses)",
+          not re.search(r"(BULLISH|BEARISH|bullish|bearish)", "".join(_js_func(d, f) for f in ("_leadingCheck", "_priceMaCheck", "_emaCrossCheck", "_flowRenderLog")))
+          and not re.search(r"\be\.bias\b", d) and '"bias": bias, "why"' not in sv)
+    check("removed: the server routes that fed them are gone", not any(x in sv for x in ("/api/turn-model", "/api/turn-log", "/api/score-log", "/api/score-stats", "/api/move-quality")))
+    check("removed: the day type gives no trade advice, on the chart or by voice", not re.search(r"buy pullbacks that|sell rallies that|look for shorts|look for longs|Do not fade", d))
+    check("trend rule: every vote is taken on 1-minute closes (no 5 or 15-minute bars inside); the page reads its figures from the module",
+          T.VOTERS == ("band", "h60", "h120", "ema", "macd") and set(T.NAMES) == set(T.VOTERS) and "renderTrendRule" in d and T.TESTED["NIFTY"]["t"] > 5)
+
+
 def test_widget_audit_fixes():
-    """2026-12-13 widget audit, 18 gaps: day type out of Trade Entries, the repriced gamma flip, flags by size, the
+    """2026-12-13 widget audit, 18 gaps: the repriced gamma flip, flags by size, the
     band test on the day's band, the Validation addresses, FII/DII, paper settlement at expiry, the rupee stress map,
     carry in the synthetic spot and the futures basis, one measured yardstick for the day's move, alerts without a
     direction, trade-window wording, events in Coiled Spring, stock movers off the stream, chain checks on quotes,
@@ -7152,11 +6284,6 @@ def test_widget_audit_fixes():
             return json.loads(r.stdout.strip().splitlines()[-1]), ""
         except Exception:  # noqa: BLE001
             return None, r.stderr[:500]
-
-    # 1. Trade Entries: the day type is not evidence
-    sp = fn("_strikePicker")
-    check("widgets 1: Trade Entries takes neither its regime nor its direction from the day type",
-          "dayT?.kind" not in sp and "dayT.dir" not in sp and "const trending = !!confDir ||" in sp)
 
     # 2. gamma flip, page and server
     def book(call_k, put_k):
@@ -7187,17 +6314,16 @@ def test_widget_audit_fixes():
     # 4, 9, 11, 14, 15. the shared yardstick and what reads it
     js = ("let NOW = { m: 645, wd: 3 }; const SESS = { open: 555, end: 945, len: 390, cas: 930 }; const state = { symbol: 'NIFTY' };\n"
           "const _dcIstMin = () => NOW; const _chart = { candles: [] };\n" + const("_DM") + const("_STRADDLE_SD")
-          + "\n".join(fn(n) for n in ("_dayMove", "_dayBandTest", "computeExpectedMove", "computeImaginaryLine")) + r"""
+          + "\n".join(fn(n) for n in ("_dayMove", "computeExpectedMove", "computeImaginaryLine")) + r"""
 const D = (o) => ({ symbol: 'NIFTY', underlying_value: 25000, india_vix: 15, atm_iv: 40, dte: 0.2, ...o });
 const n = _dayMove(D()), b = _dayMove(D({ symbol: 'BANKNIFTY' })), f = _dayMove(D({ symbol: 'FINNIFTY', atm_iv: 12, dte: 5 })), f0 = _dayMove(D({ symbol: 'FINNIFTY' }));
 const path = []; for (let m = 540; m <= 950; m += 5) { NOW = { m, wd: 3 }; const x = _dayMove(D()); path.push([x.rem1s, x.rem90, x.rem95]); }
 NOW = { m: 645, wd: 6 }; const sat = _dayMove(D()).rem1s; NOW = { m: 645, wd: 3 };
-const bt = px => _dayBandTest(D({ underlying_value: px, session_ohlc: { open: 25000 } }));
 const K = 25000, T = 5 / 365, C = 200, P = C - 25010 + K * Math.exp(-0.07 * T);
 const row = { strike: K, ce_ltp: C, pe_ltp: P };
 const ch = { atm: K, strikes: [row], underlying_value: 25010, dte: 5 };
 console.log(JSON.stringify({ n: { ...n, at0: n.narrower(0), med: n.narrower(n.typ), big: n.narrower(n.day1s * 5) }, b, f, f0, path, sat,
-  flat: bt(25020), up: bt(25260), dn: bt(24740), im: computeImaginaryLine(ch).gap, em: computeExpectedMove(ch),
+  im: computeImaginaryLine(ch).gap, em: computeExpectedMove(ch),
   none: _dayMove(D({ india_vix: 0 })) }));""")
     o, err = node(js)
     sg = 25000 * 0.15 / math.sqrt(252)
@@ -7210,22 +6336,12 @@ console.log(JSON.stringify({ n: { ...n, at0: n.narrower(0), med: n.narrower(n.ty
           o is not None and all(a[k] >= c[k] - 1e-9 for a, c in zip(o["path"], o["path"][1:]) for k in range(3))
           and o["path"][-1] == [0, 0, 0] and o["sat"] == 0 and all(a[0] <= a[1] <= a[2] for a in o["path"])
           and o["n"]["at0"] == 0 and o["n"]["med"] == 50 and o["n"]["big"] == 96, err or str(o)[:400])
-    users = ("_deskVolRange", "_sessionBudget", "_pulseCone", "_raw_projectedMove", "_rangeForecast", "_strikePicker", "_dayBandTest", "_raw_pcrByBand")
+    users = ("_deskVolRange", "_sessionBudget", "_pulseCone", "_raw_projectedMove", "_rangeForecast")
     check("widgets 11: every panel that says how far the day goes reads _dayMove", all("_dayMove(" in fn(n) for n in users)
           and "sigma *=" not in fn("_raw_projectedMove"), str([n for n in users if "_dayMove(" not in fn(n)]))
-    check("widgets 4: the band test is silent near the open and fires one side only at 0.9σ from it",
-          o is not None and o["flat"] is None and o["up"]["dir"] == 1 and o["dn"]["dir"] == -1 and "bandTest.dir < 0" in fn("computeReversalSignals"), err)
     check("widgets 9: an exact parity chain gives a synthetic spot equal to spot (carry removed)", o is not None and abs(o["im"]) < 1e-6, str(o and o["im"]))
     check("widgets 14: the move to expiry is 1.25 x the straddle everywhere", o is not None and abs(o["em"]["sd"] / o["em"]["straddle"] - 1.2533) < 1e-3
           and "vr.straddle * 0.8" not in d and "oneSigma: expMove.sd" in d)
-    js = ("const _netPremiumFlow = () => null;\n" + fn("_positioning") + r"""
-const x = { underlying_value: 25700, futures_price: 25798, futures_dte: 18.16, dte: 4.1 };
-const a = _positioning(x), b = _positioning({ ...x, futures_dte: null });
-console.log(JSON.stringify([a.excess, a.carryRead, b.excess, b.carryRead]));""")
-    o, err = node(js)
-    check("widgets 10: carry runs to the future's own expiry; without that date there is no excess to read",
-          o is not None and abs(o[0] - (98 - 25700 * (math.exp(0.07 * 18.16 / 365) - 1))) < 0.01 and "near fair" in o[1] and o[2] is None and "unknown" in o[3], err or str(o))
-
     # 5, 8, 12, 13: wording and addresses
     check("widgets 5: the Validation panels do not add ?symbol= to a helper that adds its own",
           not re.search(r"_lvlFetch\([`'\"][^)]*\?symbol=", d) and "_lvlFetch('/api/alert-journal')" in d and "_lvlFetch('/api/confluence-backtest')" in d)

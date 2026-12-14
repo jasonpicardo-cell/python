@@ -4,13 +4,14 @@ The only direction read in this repo with an edge on nine years of data (trend_e
 Everything is decided on CLOSED 1-minute bars and filled at the next bar's open, live and in the backtest alike: both
 run the functions below, so the live call and the tested one cannot drift apart.
 
-Votes (+1 up, -1 down, 0 none), minutes counted from 09:15
+Votes (+1 up, -1 down, 0 none): every one of them is read at every 1-minute close, on 1-minute bars only (2026-12-14,
+Jason's request; the first version read 5 and 15-minute bars inside and did no better: trend_eval.py)
   band   price has left the range it usually covers by this time (14-session mean |move from the open|, stretched from the
-         open or yesterday's close); ends when it falls back to the band or the day's average price. Read every 15 min.
-  d12    5-minute close beyond the last 12 bars (an hour); ends beyond the other side's last 6.
-  d24    the same over 24 / 12 bars (two hours).
-  d15    15-minute close beyond the last 4 bars; ends beyond the last 2.
-  ema    5-minute EMA 9 against 21, carried over from the sessions before.
+         open or yesterday's close); ends when it falls back to the band or the day's average price.
+  h60    close beyond the last 60 bars; ends beyond the other side's last 30.
+  h120   the same over 120 / 60 bars.
+  ema    EMA 45 against EMA 105, carried over from the sessions before.
+  macd   MACD 240 / 520 / 180 against its signal line, carried over too. (12 / 26 / 9 on 1-minute bars is a coin flip.)
 Entry    |sum| >= 4 and the other index's sum at least 1 the same way, 09:45 to 14:45.
 Exit     a 1-minute close 0.25 day-sigmas against the entry, or 0.6 back from the best price; the votes turning to 3 the
          other way; 15:15. A day-sigma is India VIX's open / sqrt(252) x the day's open.
@@ -20,20 +21,20 @@ import math
 import time
 
 IST, OPEN, N = 19800, 555, 375
-BAND_DAYS, BAND_STEP, START = 14, 15, 30
+BAND_DAYS, START = 14, 30
 NEED, OTHER, REARM = 4, 1, 2
 STOP, TRAIL = 0.25, 0.60
 LAST_ENTRY, EXIT = 330, 360             # 14:45, 15:15
-VOTERS = ("band", "d12", "d24", "d15", "ema")
-DON = {"d12": (12, 6, 5), "d24": (24, 12, 5), "d15": (4, 2, 15)}
-NAMES = {"band": "outside the day's usual range", "d12": "1-hour breakout", "d24": "2-hour breakout",
-         "d15": "15-min breakout", "ema": "EMA 9/21 (5 min)"}
+VOTERS = ("band", "h60", "h120", "ema", "macd")
+DON = {"h60": (60, 30), "h120": (120, 60)}
+EMAS, SIGNAL = (45, 105, 240, 520), 180
+NAMES = {"band": "outside the day's usual range", "h60": "60-bar breakout", "h120": "120-bar breakout", "ema": "EMA 45/105", "macd": "MACD 240/520/180"}
 ITM = 300                               # the contract: this many points in the money (at the money, decay and costs ate it all)
 # trend_eval.py on 2018-01-01 to 2026-12-11; bp of the index, filled at the next bar's open, before costs. opt_pts: a model.
 # real: net points a trade on the trades that fall in the recorded chains (replay/, Nov-Dec 2026) at their bid / ask; its
 # standard error is about 20 points on NIFTY and 37 on BANKNIFTY, so it neither proves nor disproves the model
-TESTED = {"NIFTY": {"win": 43, "avg_win": 40, "avg_loss": 21, "bp": 4.9, "t": 6.3, "since22": 3.8, "opt_pts": 3.4, "real": [15, -3.2]},
-          "BANKNIFTY": {"win": 37, "avg_win": 53, "avg_loss": 25, "bp": 4.0, "t": 4.2, "since22": 2.4, "opt_pts": None, "real": [19, 21.3]}}
+TESTED = {"NIFTY": {"win": 44, "avg_win": 41, "avg_loss": 23, "bp": 4.8, "t": 5.8, "since22": 4.9, "opt_pts": 4.0, "real": [18, -5.7]},
+          "BANKNIFTY": {"win": 38, "avg_win": 53, "avg_loss": 25, "bp": 4.7, "t": 4.8, "since22": 2.7, "opt_pts": None, "real": [18, 5.8]}}
 PAIR = {"NIFTY": "BANKNIFTY", "BANKNIFTY": "NIFTY"}
 
 
@@ -66,13 +67,20 @@ def split_days(bars):
                                 for d, v in sorted(by.items())) if g]
 
 
+def _step(e, c):
+    """(EMA 45, 105, 240, 520, MACD signal) after one more 1-minute close."""
+    if e is None:
+        return (c,) * len(EMAS) + (0.0,)
+    x = [v + 2 / (n + 1) * (c - v) for v, n in zip(e, EMAS)]
+    return (*x, e[-1] + 2 / (SIGNAL + 1) * (x[2] - x[3] - e[-1]))
+
+
 def ema_seed(days, seed=None):
-    """(EMA 9, EMA 21) of the 5-minute closes after the given complete sessions."""
+    """The averages after the given complete sessions."""
     e = seed
     for g in days:
-        for m in range(4, len(g), 5):
-            c = g[m][3]
-            e = (c, c) if e is None else (e[0] + 0.2 * (c - e[0]), e[1] + (c - e[1]) / 11)
+        for b in g:
+            e = _step(e, b[3])
     return e
 
 
@@ -93,38 +101,35 @@ def votes(g, prev_close, sig, seed):
         top, bot, p, cum = max(O, prev_close or O), min(O, prev_close or O), 0, 0.0
         for m in range(n):
             cum += (H[m] + L[m] + C[m]) / 3
-            if m >= START - 1 and (m + 1) % BAND_STEP == 0:
+            if m >= START - 1:
                 avg, up, dn = cum / (m + 1), top * (1 + sig[m]), bot * (1 - sig[m])
                 if (p > 0 and C[m] < max(up, avg)) or (p < 0 and C[m] > min(dn, avg)):
                     p = 0
                 if p == 0:
                     p = 1 if C[m] > up else -1 if C[m] < dn else 0
             V["band"][m] = p
-        nx = min(N - 1, max(START - 1, ((n + BAND_STEP - 1) // BAND_STEP) * BAND_STEP - 1))
+        nx = min(N - 1, max(START - 1, n))
         lv["band"] = (top * (1 + sig[nx]), bot * (1 - sig[nx]))
-    for k, (ln, ex, tf) in DON.items():
+    for k, (ln, ex) in DON.items():
         p = 0
-        for m in range(15, n):
-            if (m + 1) % tf == 0:
-                b, a, x = m + 1 - tf, max(0, m + 1 - (ln + 1) * tf), max(0, m + 1 - (ex + 1) * tf)
-                if (p > 0 and C[m] < min(L[x:b])) or (p < 0 and C[m] > max(H[x:b])):
-                    p = 0
-                if p == 0 and b - a >= ln * tf:
-                    p = 1 if C[m] > max(H[a:b]) else -1 if C[m] < min(L[a:b]) else 0
+        for m in range(ex, n):
+            if (p > 0 and C[m] < min(L[m - ex:m])) or (p < 0 and C[m] > max(H[m - ex:m])):
+                p = 0
+            if p == 0 and m >= ln:
+                p = 1 if C[m] > max(H[m - ln:m]) else -1 if C[m] < min(L[m - ln:m]) else 0
             V[k][m] = p
-        b = n // tf * tf                                  # the window the NEXT tf close is compared with
-        if b >= ln * tf:
-            lv[k] = (max(H[b - ln * tf:b]), min(L[b - ln * tf:b]))
-    e, s = seed, 0
+        if n >= ln:
+            lv[k] = (max(H[n - ln:]), min(L[n - ln:]))           # what the next close is compared with
+    e = seed
     for m in range(n):
-        if (m + 1) % 5 == 0:
-            c = C[m]
-            e = (c, c) if e is None else (e[0] + 0.2 * (c - e[0]), e[1] + (c - e[1]) / 11)
-            s = _sgn(e[0] - e[1])
-        V["ema"][m] = s if m >= 14 else 0
+        e = _step(e, C[m])
+        V["ema"][m] = _sgn(e[0] - e[1]) if m >= 14 else 0
+        V["macd"][m] = _sgn(e[2] - e[3] - e[4])
     if e:
-        x = (e[1] * 10 / 11 - e[0] * 0.8) / (0.2 - 1 / 11)      # the 5-minute close that makes the two equal
-        lv["ema"] = (x, x)
+        a = [2 / (x + 1) for x in EMAS]                          # the next close that makes each pair equal
+        x = (e[1] * (1 - a[1]) - e[0] * (1 - a[0])) / (a[0] - a[1])
+        y = (e[4] - e[2] * (1 - a[2]) + e[3] * (1 - a[3])) / (a[2] - a[3])
+        lv["ema"], lv["macd"] = (x, x), (y, y)
     return V, lv
 
 

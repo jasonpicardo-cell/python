@@ -10,8 +10,9 @@
   * Two controls. "No-trend world": every minute's move gets a random sign, so nothing trends and the rule must make zero;
     anything else is a bug in the test. "Random side": the real market, the rule's entry times and exits, a coin for the side.
   * Option trades, modelled: Black-Scholes at India VIX (constant IV), charges from nse_trade.est_charges, and the bid-ask
-    spread measured on 12 recorded days, 11 Nov to 11 Dec 2026 (book_ticks/). A model, not fills: on the 15 NIFTY trades that
-    fall in the recorded chains the real quotes gave -3 points a trade against the model's +3, with a standard error near 20.
+    spread measured on 12 recorded days, 11 Nov to 11 Dec 2026 (book_ticks/). A model, not fills: on the 18 NIFTY trades that
+    fall in the recorded chains (300 points in the money) the real quotes gave -6 points a trade against the model's -3, with a
+    standard error near 20.
 The rule was picked after looking at every year here, so the walk-forward figure is the fair one, and only sessions after
 14 Dec 2026 (replay/_trend_log.jsonl, written live with real bid / ask) are truly unseen.
 """

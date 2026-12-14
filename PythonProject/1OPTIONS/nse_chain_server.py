@@ -1182,11 +1182,9 @@ def _flow_detect(symbol: str, data: dict):
                     # initiated flow, and it is what a voice alert can convey
                     # in two words. The why-clause carries the precision.
                     spoken = f"{_inst} {'buying' if buying else 'selling'}"
-                    bias = ("bullish" if buying else "bearish") if side == "CE" else ("bearish" if buying else "bullish")
                     cat = ("ce" if side == "CE" else "pe") + ("Buy" if buying else "Sell")
-                    # Say WHY, in one clause. A bias word with no reasoning is
-                    # something to obey rather than judge, and the same label
-                    # can come from very different situations.
+                    # Say WHY, in one clause, and no bullish / bearish word: these
+                    # flows did not call direction in bias_eval.py.
                     # Honest phrasing. Open interest rising creates one long
                     # AND one short - buying and selling are the same event
                     # from two sides, so "calls were bought" describes nothing.
@@ -1213,10 +1211,6 @@ def _flow_detect(symbol: str, data: dict):
                     side_word = "call" if side == "CE" else "put"
                     kind = f"{side_word} {'short covering' if covering else 'long unwinding'}"
                     spoken = f"{side_word} {'writers buying back' if covering else 'longs closing'}"
-                    if side == "CE":
-                        bias = "bullish" if covering else "bearish"
-                    else:
-                        bias = "bearish" if covering else "bullish"
                     # Falling OI destroys a contract, so again both sides are
                     # closing. The premium direction says which of them was in
                     # more of a hurry to get out.
@@ -1236,7 +1230,7 @@ def _flow_detect(symbol: str, data: dict):
                 if now - _flow_fired.get(fk, 0) < ALERT_CFG["cooldown"]:
                     continue
                 events.append({"fk": fk, "cat": cat, "strike": k, "side": side, "kind": kind,
-                               "bias": bias, "why": why, "strength": strength, "spoken": spoken,
+                               "why": why, "strength": strength, "spoken": spoken,
                                "source": source,
                                "oi_pct": round(oi_pct, 1), "pr_pct": round(pr_pct, 1)})
         if not events:
@@ -1261,7 +1255,7 @@ def _flow_detect(symbol: str, data: dict):
                 "type": "flow", "symbol": symbol, "ts": now,
                 "text": (f"{e['kind']} at {int(e['strike'])}, open interest up "
                          f"{abs(e['oi_pct']):.0f} percent, premium "
-                         f"{'up' if e['pr_pct'] > 0 else 'down'} {abs(e['pr_pct']):.0f} percent. {e['bias']}"),
+                         f"{'up' if e['pr_pct'] > 0 else 'down'} {abs(e['pr_pct']):.0f} percent"),
                 **e})
     except Exception as ex:  # noqa: BLE001
         print(f"[alerts] detect failed: {ex}")
@@ -2267,7 +2261,7 @@ def _refresh_all_weights(symbols=("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"
 #                   raw material for testing short-horizon order flow. Kite sells no historical depth,
 #                   so it is unreconstructable: two years covers several vol regimes and expiry rules.
 #   participant_oi/ NSE's daily participant-wise OI; the dashboard reads up to 30 sessions.
-#   turn_log/       the turn model's training rows: more days = a better model.
+#   turn_log/       rows of the turn light, removed 14 Dec 2026; old files age out.
 #   history/        *.jsonl chain history (read 30 files back); *_<n>_<day>.json are one
 #                   day's broker-history caches, keyed by today's date, so only today's is used.
 #   warm_cache/     tomorrow's chart warm-up from today's bars (saves a broker call per symbol).
@@ -3674,99 +3668,6 @@ def _ctx_day() -> str:
     return time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
 
 
-# ── TURN LIGHT: per-bar feature log, fitted model, labels ─────────────
-# The dashboard's turn light logs one row per CLOSED bar (its evidence
-# families for a bottom and a top, plus the bar itself) so the turn model
-# can be fitted and checked later (python nse_turns.py fit). Rows are
-# deduplicated per symbol, interval and bar, so several open browsers write
-# each bar once. Local files only - no broker or NSE call.
-_turn_lock = threading.Lock()
-_turn_seen: dict = {}          # log path -> {(iv, t)}
-_turn_model_cache = {"mtime": None, "v": None}
-_turn_status_cache: dict = {}  # sym -> (ts, status)
-
-
-def _turn_log_rows(body: dict) -> int:
-    import nse_turns as _nt
-    import re as _re_t
-    sym = str(body.get("sym") or "").upper()
-    rows = body.get("rows") or ([body["row"]] if isinstance(body.get("row"), dict) else [])
-    if not _re_t.match(r"^[A-Z0-9&_-]{2,24}$", sym) or not isinstance(rows, list):
-        return 0
-    day = _ctx_day()
-    path = _nt.log_path(sym, day)
-    n = 0
-    with _turn_lock:
-        seen = _turn_seen.get(path)
-        if seen is None:
-            seen = {(int(r.get("iv") or 1), int(r["t"])) for r in _nt.read_rows(path) if r.get("t") is not None}
-            for k in [k for k in _turn_seen if not k.endswith(f"_{day}.jsonl")]:
-                _turn_seen.pop(k, None)               # yesterday's sets
-            _turn_seen[path] = seen
-        out = []
-        for r in rows[:50]:
-            try:
-                t, iv = int(r["t"]), int(r.get("iv") or 1)
-                float(r["c"])
-            except Exception:
-                continue
-            if time.strftime("%Y-%m-%d", time.gmtime(t + 19800)) != day or (iv, t) in seen:
-                continue
-            line = json.dumps(r, separators=(",", ":"))
-            if len(line) > 6000:
-                continue
-            seen.add((iv, t))
-            out.append(line)
-        if out:
-            _os.makedirs(_nt.LOG_DIR, exist_ok=True)
-            with open(path, "a", encoding="utf-8") as f:
-                f.write("\n".join(out) + "\n")
-            n = len(out)
-    return n
-
-
-def _turn_events() -> list:
-    """Scheduled event windows from NSE_EVENTS, e.g.
-    NSE_EVENTS=2026-12-04 09:55-10:45 RBI policy; 2027-02-01 10:55-13:00 Budget"""
-    import re as _re_e
-    out = []
-    for part in (_os.environ.get("NSE_EVENTS") or "").split(";"):
-        m = _re_e.match(r"\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*(.*)$", part)
-        if m:
-            out.append({"day": m.group(1), "from": int(m.group(2)) * 60 + int(m.group(3)),
-                        "to": int(m.group(4)) * 60 + int(m.group(5)), "lab": (m.group(6) or "event").strip()[:40]})
-    return out
-
-
-def _turn_model() -> dict:
-    import nse_turns as _nt
-    try:
-        mt = _os.path.getmtime(_nt.MODEL_PATH)
-    except OSError:
-        mt = None
-    if mt != _turn_model_cache["mtime"]:
-        v = None
-        if mt is not None:
-            try:
-                with open(_nt.MODEL_PATH, encoding="utf-8") as f:
-                    v = json.load(f)
-            except Exception:
-                v = None
-        _turn_model_cache.update(mtime=mt, v=v)
-    m = _turn_model_cache["v"] or {"accepted": False, "why_not": ["not fitted yet - run: python nse_turns.py fit"]}
-    return {"model": m, "prior": _nt.PRIOR, "families": _nt.FAMILIES, "events": _turn_events()}
-
-
-def _turn_status(sym: str) -> dict:
-    import nse_turns as _nt
-    c = _turn_status_cache.get(sym)
-    if c and time.time() - c[0] < 600:
-        return c[1]
-    st = _nt.status(sym)
-    _turn_status_cache[sym] = (time.time(), st)
-    return st
-
-
 def _ctx_load(sym: str, day: str) -> list:
     key = (sym, day)
     with _ctx_lock:
@@ -4928,91 +4829,6 @@ def compute_alert_journal(symbol):
         "avg_move_pts": round(sum(abs(e["outcome_pts"]) for e in resolved) / len(resolved), 1) if resolved else None,
     }
     return {"symbol": symbol, "entries": entries[-40:], "summary": summary}
-
-
-# ── Signal Scorecard, kept on the server ─────────────────────────────────────
-# The page scores every directional reading 15 minutes later (_scoreResolve) and used to keep the outcomes only in
-# the browser's localStorage, where nothing ever read them. Now each resolved row is appended here, so the record
-# spans sessions and browsers, and a source still under 55% right after 20 sessions is DROPPED: the page stops
-# letting it speak (it keeps being scored, so it can come back).
-_SCORE_LOG = _os.path.join(_REPLAY_DIR, "_signal_scores.jsonl")
-SCORE_DROP_SESSIONS, SCORE_DROP_RATE, SCORE_MIN_DECIDED = 20, 0.55, 20
-_score_lock = threading.Lock()
-_score_keys = None
-
-
-def _score_key(r):
-    return (str(r.get("src")), str(r.get("sym")), int(r.get("dir") or 0), int(r.get("t") or 0) // 60000)
-
-
-def log_signal_scores(body):
-    """Append the page's resolved scorecard rows ({src, dir, t ms, move, hit, sym}); a row already logged (same
-    source, index, direction and minute, e.g. from a second tab) is skipped. -> rows written."""
-    global _score_keys
-    rows = body.get("rows") if isinstance(body, dict) else None
-    if not isinstance(rows, list):
-        return 0
-    out = []
-    with _score_lock:
-        if _score_keys is None:
-            _score_keys = set()
-            if _os.path.exists(_SCORE_LOG):
-                with open(_SCORE_LOG, encoding="utf-8") as f:
-                    for line in f:
-                        try:
-                            _score_keys.add(_score_key(json.loads(line)))
-                        except Exception:  # noqa: BLE001
-                            pass
-        for r in rows[:2000]:
-            if not isinstance(r, dict) or not r.get("src") or r.get("hit") not in (-1, 0, 1) or not r.get("t"):
-                continue
-            k = _score_key(r)
-            if k in _score_keys:
-                continue
-            _score_keys.add(k)
-            t = int(r["t"])
-            out.append({"src": str(r["src"])[:60], "sym": str(r.get("sym") or "")[:20], "dir": int(r.get("dir") or 0),
-                        "t": t, "move": r.get("move"), "hit": int(r["hit"]),
-                        "day": time.strftime("%Y-%m-%d", time.gmtime(t / 1000 + 19800))})
-        if out:
-            _os.makedirs(_REPLAY_DIR, exist_ok=True)
-            with open(_SCORE_LOG, "a", encoding="utf-8") as f:
-                for r in out:
-                    f.write(json.dumps(r, separators=(",", ":")) + "\n")
-    return len(out)
-
-
-def signal_score_stats():
-    """Per source: wins, losses, flats, sessions, hit rate of the decided calls and whether it is dropped."""
-    by = {}
-    if _os.path.exists(_SCORE_LOG):
-        with open(_SCORE_LOG, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except Exception:  # noqa: BLE001
-                    continue
-                b = by.setdefault(r.get("src") or "?", {"n": 0, "win": 0, "loss": 0, "flat": 0, "sum": 0.0, "days": set()})
-                b["n"] += 1
-                b["days"].add(r.get("day"))
-                mv = abs(float(r.get("move") or 0))
-                if r.get("hit") == 1:
-                    b["win"] += 1; b["sum"] += mv
-                elif r.get("hit") == -1:
-                    b["loss"] += 1; b["sum"] -= mv
-                else:
-                    b["flat"] += 1
-    out = []
-    for src, b in by.items():
-        dec = b["win"] + b["loss"]
-        rate = b["win"] / dec if dec else None
-        sessions = len(b["days"])
-        out.append({"src": src, "n": b["n"], "win": b["win"], "loss": b["loss"], "flat": b["flat"], "decided": dec,
-                    "rate": rate, "avg": b["sum"] / b["n"] if b["n"] else 0.0, "sessions": sessions,
-                    "drop": bool(sessions >= SCORE_DROP_SESSIONS and dec >= SCORE_MIN_DECIDED and rate is not None
-                                 and rate < SCORE_DROP_RATE)})
-    out.sort(key=lambda x: -x["decided"])
-    return {"sources": out, "rule": {"sessions": SCORE_DROP_SESSIONS, "rate": SCORE_DROP_RATE, "decided": SCORE_MIN_DECIDED}}
 
 
 # ── Results / earnings calendar (NSE event calendar, cached 1h) ──────────────
@@ -7400,7 +7216,7 @@ def _trend_read(sym):
         if hit:
             if hit["r"].get("bar") == now // 60 * 60 - 60:
                 return hit["r"]
-            if now - hit["ts"] < (5 if g.tm_wday < 5 and 0 <= mins - _trend_mod.OPEN <= _trend_mod.EXIT else 300):
+            if now - hit["ts"] < (5 if g.tm_wday < 5 and 0 <= mins - _trend_mod.OPEN <= _trend_mod.EXIT + 3 else 300):
                 return hit["r"]
         z = _zmod()
         bars, other = (z.fetch_bars(s, 1, back_days=30, sessions=16) for s in (sym, _trend_mod.PAIR[sym]))
@@ -7443,12 +7259,15 @@ def _trend_log(sym, r, now=None, path=None, quotes=None, quote=None):
             e["in"] = {"k": "in", "id": tid, "sym": sym, "side": t["side"], "t": t["t"], "seen": round(now, 1), "votes": t["votes"],
                        "spot": r.get("close"), "sigma": round(r.get("sigma") or 0, 1), "q": q}
             rows.append(e["in"])
+        q0 = (e["in"] or {}).get("q")
+        if "x" in t and e["out"] is None and q0 and "xq" not in e and now - t["xt"] < 90:
+            # the fill is the next bar's open, known only a minute later: take the quotes when the exit is decided
+            e["xq"] = {x["inst"]: {k: (quote(x["inst"]) or {}).get(k) for k in ("bid", "ask")} for x in [q0] + (q0.get("syn") or [])}
         if "x" in t and e["out"] is None and t.get("out") is not None:
             o = {"k": "out", "id": tid, "t": t["xt"], "seen": round(now, 1), "why": t["why"], "px": t["px"], "out": t["out"], "pts": t["pts"]}
-            q0 = e["in"].get("q")
-            if q0 and now - t["xt"] < 150:
+            if e.get("xq"):
                 lot, syn = 2 * (_auto_lot(sym) or 1), q0.get("syn") or []
-                o["q"] = {x["inst"]: {k: (quote(x["inst"]) or {}).get(k) for k in ("bid", "ask")} for x in [q0] + syn}
+                o["q"] = e["xq"]
                 o["opt_net"] = _trend_net([(1, q0, o["q"][q0["inst"]])], lot)
                 if len(syn) == 2:
                     o["syn_net"] = _trend_net([(1 if (x["typ"] == "CE") == (t["side"] > 0) else -1, x, o["q"][x["inst"]]) for x in syn], lot)
@@ -8842,33 +8661,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 self._send_json({"error": str(e)}, status=500)
             return
-        if parsed.path == "/api/turn-model":
-            self._send_json(_turn_model())
-            return
-
-        if parsed.path == "/api/turn-status":
-            sym_ = (qs.get("symbol", ["NIFTY"])[0] or "NIFTY").upper()
-            try:
-                self._send_json(_turn_status(sym_))
-            except Exception as e:  # noqa: BLE001
-                self._send_json({"error": str(e)})
-            return
-
-        if parsed.path == "/api/turn-labels":
-            import nse_turns as _nt
-            import re as _re_tl
-            sym_ = (qs.get("symbol", ["NIFTY"])[0] or "NIFTY").upper()
-            day_ = (qs.get("date", [""])[0] or _ctx_day()).strip()
-            if not _re_tl.match(r"^\d{4}-\d{2}-\d{2}$", day_) or not _re_tl.match(r"^[A-Z0-9&_-]{2,24}$", sym_):
-                self._send_json({"error": "symbol and date (YYYY-MM-DD) required"}, status=400)
-                return
-            try:
-                iv_ = max(1, min(15, int(qs.get("interval", ["1"])[0])))
-            except ValueError:
-                iv_ = 1
-            self._send_json(_nt.day_turns(sym_, day_, iv_))
-            return
-
         if parsed.path == "/api/dir-history":
             # The Scalper direction pane: today's points after `since`, plus the previous session with prev=1.
             sym_ = (qs.get("symbol", ["NIFTY"])[0] or "NIFTY").upper()
@@ -9771,10 +9563,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(compute_alert_journal(symbol))
             return
 
-        if parsed.path == "/api/score-stats":
-            self._send_json(signal_score_stats())
-            return
-
         if parsed.path == "/api/anchored-vwap":
             symbol = (qs.get("symbol", ["NIFTY"])[0]).upper()
             day = qs.get("day", [None])[0]
@@ -10358,28 +10146,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"symbol": symbol, "days": out, "count": len(out)})
             except Exception as e:  # noqa: BLE001
                 self._send_json({"error": str(e), "days": []})
-            return
-
-        if parsed.path == "/api/move-quality":
-            # Is the current rally/fall real, or likely to reverse? Scored on
-            # the replay archive (one chain snapshot a minute) and calibrated
-            # on earlier recorded days. Reads files only - no broker calls.
-            symbol = (qs.get("symbol", ["NIFTY"])[0]).upper()
-            day = (qs.get("date", [""])[0] or time.strftime("%Y-%m-%d")).strip()
-            try:
-                spot = float(qs.get("spot", ["0"])[0] or 0)
-            except ValueError:
-                spot = 0.0
-            import re as _re3
-            if not _re3.match(r"^\d{4}-\d{2}-\d{2}$", day):
-                self._send_json({"error": "date must be YYYY-MM-DD"}, status=400)
-                return
-            try:
-                import nse_move_quality as _mq
-                self._send_json(_mq.current(_REPLAY_DIR, symbol, day,
-                                            spot if day == time.strftime("%Y-%m-%d") else None))
-            except Exception as e:  # noqa: BLE001
-                self._send_json({"error": f"move-quality failed: {e}"})
             return
 
         if parsed.path == "/api/replay-index":
@@ -11169,20 +10935,6 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed.path.startswith("/api/trade/"):
             _trade_post(self, parsed.path[len("/api/trade/"):], body if isinstance(body, dict) else {})
-            return
-
-        if parsed.path == "/api/turn-log":
-            try:
-                self._send_json({"logged": _turn_log_rows(body)})
-            except Exception as e:  # noqa: BLE001
-                self._send_json({"logged": 0, "error": str(e)})
-            return
-
-        if parsed.path == "/api/score-log":
-            try:
-                self._send_json({"logged": log_signal_scores(body)})
-            except Exception as e:  # noqa: BLE001
-                self._send_json({"logged": 0, "error": str(e)})
             return
 
         if parsed.path == "/api/log-alert":
