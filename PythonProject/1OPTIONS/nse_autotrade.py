@@ -22,6 +22,8 @@ Rules
   * PREMIUM is not directional: it sells an iron fly (or a straddle) at the pin strike on a range day with dealers
     long gamma (or on expiry day after 13:30), with a combined stop / target as a % of the credit, and closes it
     when the index leaves the tent (half the wing width from the centre).
+  * TREND is nse_trend.py's rule (trend_eval.py), the only tested edge here: 1-minute closes whatever the chart shows,
+    its own stop, trail and 15:15 exit (the signal returns to 0). Use strikes about 300 points in the money.
   * Trade management (all off by default): stop / trail / breakeven given in index ATRs, turned into option points
     with the contract's delta and armed on the engine (so they are watched on every tick); one re-entry after a
     stop while the signal still holds; a day profit lock (after the auto P&L reaches X, giving back Y% of its
@@ -45,7 +47,7 @@ DEV_LEN, DEV_MULT = 34, 0.65
 SLOPE_LEN, SLOPE_MIN = 3, 0.08
 ATR_LEN = 14
 
-STRATEGIES = ("RIBBON", "EMA", "ORB", "VWAP", "TRAP", "PREMIUM")
+STRATEGIES = ("RIBBON", "EMA", "ORB", "VWAP", "TRAP", "TREND", "PREMIUM")
 CLASSIC = ("RIBBON", "EMA")                 # always in a direction once warmed up; 0 only before that
 GATES = ("gate_day", "gate_gex", "gate_book", "gate_vwap", "gate_lead", "gate_vol", "gate_flow", "gate_oi")
 FLOW_MIN = 0.10                             # futures 5-min taker imbalance needed with the trade
@@ -574,15 +576,17 @@ class AutoTrader:
     gex_fn(sym) -> dealer gamma total (+ long, - short) or None          (only read with the gamma filter on)
     book_fn(sym) -> [(key, sign, total bid, total offer)] grid samples    (only read with the book-shift filter on)
     chain_fn(sym) -> option-chain payload or None (memory): IV, OI writers, pin strike, deltas, PREMIUM
-    flow_fn(sym) -> near-future taker flow {"b5", "s5", ...} or None      (only read with the futures-flow filter on)"""
+    flow_fn(sym) -> near-future taker flow {"b5", "s5", ...} or None      (only read with the futures-flow filter on)
+    trend_fn(sym) -> nse_trend.read(...) or None                          (only read by TREND)"""
 
     SYMS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")
     RETRY_S = 3.0           # a refused entry is retried this often ...
     RETRY_FOR_S = 60.0      # ... for this long, while the trend it was for still holds
 
-    def __init__(self, engine, bars_fn, pick_fn, strikes_fn=None, clock=time.time, gex_fn=None, book_fn=None, chain_fn=None, flow_fn=None):
+    def __init__(self, engine, bars_fn, pick_fn, strikes_fn=None, clock=time.time, gex_fn=None, book_fn=None, chain_fn=None, flow_fn=None, trend_fn=None):
         self.eng, self.bars_fn, self.pick_fn, self.strikes_fn, self.clock = engine, bars_fn, pick_fn, strikes_fn, clock
         self.gex_fn, self.book_fn, self.chain_fn, self.flow_fn = gex_fn, book_fn, chain_fn, flow_fn
+        self.trend_fn = trend_fn            # nse_trend.read of an index: TREND takes its side, stop and exit from it
         self.lock = threading.RLock()
         self.act = threading.RLock()        # one decision at a time: the loop, START and EXIT never overlap
         self.cfg = {"sym": "NIFTY", "tf": 1, "mode": "BUY", "ce_off": -300, "pe_off": 300,
@@ -698,6 +702,10 @@ class AutoTrader:
             strategy = str(body.get("strategy") or c["strategy"]).upper()
             if strategy not in STRATEGIES:
                 return {"ok": False, "msg": "strategy must be one of " + ", ".join(STRATEGIES)}
+            if strategy == "TREND":
+                if sym not in ("NIFTY", "BANKNIFTY"):
+                    return {"ok": False, "msg": "the trend rule is tested on NIFTY and BANKNIFTY only"}
+                tf = 1                                          # it is decided on 1-minute closes whatever the chart shows
             orb_min = int(body.get("orb_min", c["orb_min"]))
             if orb_min not in (15, 30):
                 return {"ok": False, "msg": "opening range must be 15 or 30 minutes"}
@@ -822,8 +830,10 @@ class AutoTrader:
             return {"ok": False, "msg": self.msg}
         if len(bars) < ALMA_LEN + 2:
             return {"ok": False, "msg": f"not enough candle history yet ({len(bars)}/{ALMA_LEN + 2} bars)"}
-        series, style = signal_series(c, bars, self._vix())
-        trend = series[-1]
+        sig = self._signal(c, bars)
+        if sig is None:
+            return {"ok": False, "msg": self.msg}
+        trend, style = sig
         if trend == 0:
             return {"ok": False, "msg": f"{self._sname()} has no {'direction' if c['strategy'] in CLASSIC else 'signal'} now"}
         with self.lock:
@@ -942,6 +952,17 @@ class AutoTrader:
             self._vix_day, self._vix_val = day, v
         return self._vix_val
 
+    def _signal(self, c, bars):
+        """(side, style) of the last closed bar, or None when TREND has no read of that bar yet."""
+        if c["strategy"] != "TREND":
+            series, style = signal_series(c, bars, self._vix())
+            return series[-1], style
+        r = (self.trend_fn(c["sym"]) if self.trend_fn else None) or {"msg": "not available"}
+        if not r.get("ok") or r.get("bar") != bars[-1]["t"]:
+            self.msg = f"trend rule: {r.get('msg') or 'waiting for the last candle'}"
+            return None
+        return r["side"], "trend"
+
     def _read(self, now):
         c = self.cfg
         if now < self.next_fetch:
@@ -967,8 +988,11 @@ class AutoTrader:
                     self.note("premium selling - waiting for its setup (range day, dealers long gamma)")
             self._premium(bars, now)
             return
-        series, style = signal_series(c, bars, self._vix())
-        trend = series[-1]
+        sig = self._signal(c, bars)
+        if sig is None:                                             # not worked out for this bar yet: ask again, act on nothing
+            self.next_fetch = now + 5.0
+            return
+        trend, style = sig
         classic = c["strategy"] in CLASSIC
         with self.lock:
             self.bar_t, prev, self.trend, self._bars_last = last_t, self.base, trend, bars
@@ -991,7 +1015,7 @@ class AutoTrader:
     def _sname(self):
         c = self.cfg
         return {"EMA": f"EMA {c['ema_fast']}/{c['ema_slow']} cross", "ORB": f"ORB {c['orb_min']}m", "VWAP": "VWAP sigma",
-                "TRAP": "PDH/PDL trap", "PREMIUM": f"premium {c['prem_kind'].lower()}"}.get(c["strategy"], "ribbon")
+                "TRAP": "PDH/PDL trap", "TREND": "trend rule", "PREMIUM": f"premium {c['prem_kind'].lower()}"}.get(c["strategy"], "ribbon")
 
     def _wanted(self, trend):
         mode = self.cfg["mode"]

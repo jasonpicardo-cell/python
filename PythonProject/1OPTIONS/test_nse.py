@@ -4991,6 +4991,102 @@ const fetch = () => new Promise(r => replies.push(p => r({ json: async () => p }
           and "else if (_tokSym !== state.symbol) _tokMap = {};" in d)
 
 
+def test_trend_rule():
+    """nse_trend.py: one set of functions for the live read and trend_eval.py's backtest. No look-ahead, the stop / trail /
+    15:15 exits, the live read on a session in progress, the forward log with real quotes, Auto Trade's TREND, the page."""
+    import random, tempfile, types
+    sys.path.insert(0, HERE)
+    import nse_trend as T, nse_autotrade as A, nse_chain_server as S, nse_trade as N
+    rng = random.Random(5)
+    D0 = 20400 * 86400 - 19800 + 33300                             # a session's 09:15
+    def session(d, start, drift=0.0, n=375):
+        out, p = [], start
+        for i in range(n):
+            o = p; p += rng.gauss(drift, 3)
+            out.append({"t": D0 + d * 86400 + i * 60, "o": o, "h": max(o, p) + 1, "l": min(o, p) - 1, "c": p})
+        return out
+    hist, p = [], 25000
+    for d in range(16):
+        hist += session(d, p); p = hist[-1]["c"]
+    day = session(16, p, drift=0.9)
+    ds = T.split_days(hist); g = T.grid(day); old = [x for _d, x in ds]
+    args = (old[-1][-1][3], T.band_sigma(old), T.ema_seed(old))
+    full = T.total(T.votes(g, *args)[0])
+    cut = all(T.total(T.votes(g[:m], *args)[0]) == full[:m] for m in (31, 76, 130, 200, 301, 374))
+    sg = T.day_sigma(g[0][0], 15)
+    tr, side = T.run(g, full, full, sg)
+    live = all(T.run(g[:m], full[:m], full[:m], sg)[1] == side[:m] for m in (80, 131, 200, 301, 360))
+    check("trend rule: votes and side at a minute never change when later bars arrive (no look-ahead); a steady drift up is an up trend that runs to 15:15",
+          cut and live and tr and tr[0]["side"] == 1 and tr[-1]["why"] == "15:15" and tr[-1]["x"] == 360 and tr[0]["px"] == g[tr[0]["m"]][0], str((cut, live, tr[:2])))
+    flat = lambda ps: [(a, max(a, b), min(a, b), b) for a, b in zip([ps[0]] + ps, ps)]
+    v = [0] * 40 + [4] * 335
+    stop, _s = T.run(flat([100.0] * 45 + [97.0] * 330), v, v, 10.0)
+    trail, _s = T.run(flat([100.0] * 45 + [120.0] * 5 + [113.0] * 325), v, v, 10.0)
+    none, _s = T.run(flat([100.0] * 375), v, [0] * 375, 10.0)
+    check("trend rule: filled at the next bar's open; out on a close 0.25 sigma against the entry or 0.6 back from the best; no second entry the same way until the votes drop; none without the other index",
+          len(stop) == 1 and stop[0]["m"] == 41 and stop[0]["why"] == "stop" and stop[0]["x"] == 46 and stop[0]["out"] == 97.0
+          and len(trail) == 1 and trail[0]["why"] == "trail" and trail[0]["out"] == 113.0 and none == [], str((stop, trail, none)))
+    part = day[:200]
+    now = part[-1]["t"] + 63
+    r = T.read(hist + part + [dict(part[-1], t=part[-1]["t"] + 60)], hist + part, 15, now)
+    r0 = T.read(hist[:375 * 5] + part, hist, 15, now)
+    check("trend rule: the live read drops the forming bar, agrees with the backtest, gives the stop of an open trend, and refuses without 14 sessions or a VIX",
+          r["ok"] and r["bar"] == part[-1]["t"] and r["side"] == side[199] == 1 and r["trades"][-1]["stop"] < r["close"] and "x" not in r["trades"][-1]
+          and not r0["ok"] and not T.read(hist + part, hist + part, None, now)["ok"], str((r, r0))[:600])
+    tmp = os.path.join(tempfile.mkdtemp(), "t.jsonl"); q = {"inst": "X", "typ": "CE", "strike": 24700, "bid": 300.0, "ask": 301.0}
+    q["syn"] = [{"inst": "C", "typ": "CE", "bid": 99.0, "ask": 100.0}, {"inst": "P", "typ": "PE", "bid": 110.0, "ask": 111.0}]
+    px = lambda i: {"X": {"bid": 331.0, "ask": 332.0}, "C": {"bid": 120.0, "ask": 121.0}, "P": {"bid": 89.0, "ask": 90.0}}[i]
+    keep = S._trend_logged, S._auto_lot
+    try:
+        S._trend_logged, S._auto_lot = {}, lambda s: 65
+        op = {"m": 41, "side": 1, "t": 1000.0, "px": 25000.0, "votes": 4}
+        a = S._trend_log("NIFTY", {"trades": [op], "close": 25000, "sigma": 200}, 1005.0, tmp, lambda s, t: dict(q))
+        b = S._trend_log("NIFTY", {"trades": [op], "close": 25000, "sigma": 200}, 1065.0, tmp, lambda s, t: dict(q))
+        done = dict(op, x=50, xt=1540.0, out=25040.0, pts=40.0, why="trail")
+        c = S._trend_log("NIFTY", {"trades": [done], "close": 25040, "sigma": 200}, 1545.0, tmp, lambda s, t: dict(q), px)
+        rec = S._trend_record("NIFTY")
+        S._trend_logged = {}                                      # a restart reads the file back and logs nothing twice
+        again = S._trend_log("NIFTY", {"trades": [done], "close": 25040, "sigma": 200}, 1600.0, tmp, lambda s, t: dict(q))
+        late = S._trend_log("NIFTY", {"trades": [dict(op, m=90, t=2000.0)], "close": 1, "sigma": 1}, 2500.0, tmp, lambda s, t: dict(q))
+    finally:
+        S._trend_logged, S._auto_lot = keep
+    net = 331 - 301 - N.est_charges(301 * 130, 331 * 130, 2) / 130
+    syn = (120 - 100) + (110 - 90) - N.est_charges(100 * 130, 120 * 130, 2) / 130 - N.est_charges(90 * 130, 110 * 130, 2) / 130
+    check("trend log: each entry and exit written once with the real bid / ask, net of charges, as the tested option and as a synthetic future; a trade first seen late has no quote; the record adds up",
+          len(a) == 1 and b == [] and len(c) == 1 and abs(c[0]["opt_net"] - net) < 0.01 and abs(c[0]["syn_net"] - syn) < 0.02 and again == [] and late[0]["q"] is None
+          and rec["n"] == 1 and rec["pts"] == 40.0 and abs(rec["opt_pts"] - net) < 0.06, str((a, b, c, rec, again, late)))
+    import calendar
+    clk = [calendar.timegm((2026, 12, 14, 5, 30, 5))]; bars = [{"t": clk[0] - 5 - 60 * (60 - i), "o": 1, "h": 1, "l": 1, "c": 1} for i in range(60)]
+    reads = {"ok": True, "side": 0, "bar": bars[-1]["t"]}
+    eng = types.SimpleNamespace(book=types.SimpleNamespace(positions={}))
+    at = A.AutoTrader(eng, lambda s, tf: bars, lambda *a, **k: None, clock=lambda: clk[0], trend_fn=lambda s: reads)
+    cfg = dict(at.cfg, strategy="TREND", tf=1)
+    ok0 = at._signal(cfg, bars)
+    reads = dict(reads, side=-1); ok1 = at._signal(cfg, bars)
+    reads = dict(reads, bar=1); ok2 = at._signal(cfg, bars)
+    at.holding = lambda: []
+    j, k = at.configure({"strategy": "TREND", "tf": 5, "sym": "NIFTY"}), at.configure({"strategy": "TREND", "sym": "FINNIFTY"})
+    check("Auto Trade TREND: side from the trend rule, nothing while its bar is not the last closed one, always on 1-minute bars, NIFTY / BANKNIFTY only",
+          ok0 == (0, "trend") and ok1 == (-1, "trend") and ok2 is None and j["ok"] and at.cfg["tf"] == 1 and not k["ok"] and "TREND" not in A.CLASSIC, str((ok0, ok1, ok2, j, k)))
+    d = open(DASH, encoding="utf-8").read(); sv = open(SRV, encoding="utf-8").read(); ev = open(os.path.join(HERE, "trend_eval.py"), encoding="utf-8").read()
+    js = ("const state = { symbol: 'NIFTY', lastData: { symbol: 'NIFTY', underlying_value: 25060 } }, _chart = { optionMeta: null }, window = {}, _tr = { r: null };\n"
+          "const fmtInt = v => String(v), escapeHtml = x => String(x);\n" + re.search(r"  const _trHM = .*?;\n", d).group(0)
+          + "\n".join(_js_func(d, n) for n in ("_trendOpen", "_trendLines", "_trendHtml")) + f"""
+const base = {json.dumps(dict({k2: v2 for k2, v2 in r.items()}, sym="NIFTY", contracts={"CE": q}, record={"n": 0}, tested=T.TESTED["NIFTY"], names=T.NAMES))};
+_tr.r = base; const a = [_trendHtml(base), _trendLines()];
+const off = Object.assign({{}}, base, {{ side: 0, trades: [], up: {{ px: 25100, now: 2 }}, down: {{ px: 24900, now: 0 }} }}); _tr.r = off; const b = [_trendHtml(off), _trendLines()];
+state.symbol = 'BANKNIFTY'; const c = _trendLines(); state.symbol = 'NIFTY'; _chart.optionMeta = {{}}; const e = _trendLines();
+console.log(JSON.stringify([a, b, c, e, _trendHtml({{ ok: false, msg: 'no VIX' }})]));""")
+    res = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    o = json.loads(res.stdout) if res.returncode == 0 else [["", []], ["", []], 1, 1, ""]
+    check("page: the trend rule shows side, entry, stop and contract, or the two prices that would start a trend; its lines stay off another index's chart and off option charts",
+          "UPTREND" in o[0][0] and "24700 CE" in o[0][0] and [x["lab"] for x in o[0][1]] == ["T▲ in", "T stop"]
+          and "NO TREND" in o[1][0] and "25100" in o[1][0] and [x["v"] for x in o[1][1]] == [25100, 24900] and o[2] == [] and o[3] == [] and "no VIX" in o[4], str(o)[:600] + res.stderr[:400])
+    check("trend rule: server route, minute loop and Auto Trade all use nse_trend.read; the backtest runs the same functions; shown on Home and the Scalper",
+          'parsed.path == "/api/trend"' in sv and "target=_trend_loop" in sv and "trend_fn=_trend_read)" in sv and "T.run(g, tot[d]" in ev and "T.votes(g, prev" in ev
+          and 'id="trendRule"' in d and 'id="scTrend"' in d and "['scAutoTrend', 'TREND']" in d and d.count(".concat(_trendLines())") == 2)
+
+
 def test_one_charge_table():
     """Paper trades and the Builder charged STT at 0.0125% and a manual close charged the entry twice; every estimate
     now uses nse_trade.CHARGES and the exit is costed on its own side and price."""
@@ -6749,7 +6845,7 @@ console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls
 
 
 def main():
-    for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
+    for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_aggressor_flow, test_iv_solver, test_no_shadowed_imports,
                test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes):
@@ -6905,7 +7001,7 @@ def test_trend_audit_fixes():
           "const escapeHtml = x => String(x); const _isHistorical = () => false; const _ls = {};\n"
           "const localStorage = { getItem: k => _ls[k] ?? null, setItem: (k, v) => { _ls[k] = String(v); } };\n"
           "const box = { innerHTML: '' }; const document = { getElementById: id => id === 'dayTrendBanner' ? box : null };\n"
-          "const _DIR_KEY = 'dirDetailsV1';\n" + drive_const + "\n" + fn("_driveThr") + "\n" + fn("_vwapBands") + "\n" + fn("_dayType") + "\n"
+          "const _DIR_KEY = 'dirDetailsV1'; const renderTrendRule = () => {};\n" + drive_const + "\n" + fn("_driveThr") + "\n" + fn("_vwapBands") + "\n" + fn("_dayType") + "\n"
           + fn("_dirDetailsOn") + "\n" + fn("_dayTrendRead") + "\n" + fn("renderDayTrend") + f"""
 const out = {{}};
 _chart.candles = {json.dumps(mk(up))}; box._last = null; renderDayTrend(); out.up = box.innerHTML;
@@ -6918,8 +7014,8 @@ console.log(JSON.stringify(out));""")
         o = json.loads(res.stdout.strip().splitlines()[-1])
     except Exception:
         o = {}
-    check("trend fix: Day trend banner reads TREND UP on a +96-pt first hour, NO TREND on a flat one, forming before 10:15, off on an option chart",
-          "TREND UP ▲" in o.get("up", "") and "NO TREND" in o.get("flat", "") and "forming" in o.get("forming", "")
+    check("trend fix: Day type line reads FIRST HOUR: up on a +96-pt first hour, range on a flat one, forming before 10:15, off on an option chart",
+          "FIRST HOUR: up ▲" in o.get("up", "") and "FIRST HOUR: range" in o.get("flat", "") and "forming" in o.get("forming", "")
           and "option contract" in o.get("opt", "") and 'id="dirDetailsChk"' in o.get("up", ""), res.stderr[:300] or str(o)[:300])
     check("trend fix: the banner sits above the chart and is rendered on every data poll",
           '<div id="dayTrendBanner"' in d and d.index('<div id="dayTrendBanner"') < d.index('<div id="chartCtx"')

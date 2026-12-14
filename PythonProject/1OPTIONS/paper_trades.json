@@ -61,10 +61,11 @@
     ],
     "lot_size": 65,
     "opened_at": 1796377099.518558,
-    "status": "open",
+    "status": "closed",
     "entry_net_premium": 4673.5,
-    "closed_at": null,
-    "exit_pnl": null,
-    "exit_reason": null
+    "closed_at": 1796724900,
+    "exit_pnl": 4595.83,
+    "exit_reason": "expired",
+    "brokerage_deducted": 77.67
   }
 ]

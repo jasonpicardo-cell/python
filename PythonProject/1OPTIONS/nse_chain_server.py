@@ -105,6 +105,7 @@ from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import nse_access as _acc      # HTTPS + the login that outside (non-LAN) clients must pass
 import nse_trade as _trade_mod # the Scalping tab's order engine (paper by default)
+import nse_trend as _trend_mod    # the tested trend rule (trend_eval.py): live read, forward log, Auto Trade's TREND
 import nse_autotrade as _auto_mod # Auto Trade: follows the Trend Target Ribbon, server side
 from urllib.parse import urlparse, parse_qs
 
@@ -7326,6 +7327,184 @@ def _auto_strikes(sym):
             "list": [{"off": round(ks[j] - atm, 2), "strike": ks[j]} for j in range(max(0, i - 10), min(len(ks), i + 11))]}
 
 
+# ── the trend rule, live (nse_trend.py) ──
+_trend_lock = threading.Lock()
+_trend_cache: dict = {}          # sym -> {"ts", "r"}
+_trend_vix: dict = {}            # IST date -> the session's VIX open
+_trend_logged: dict = {}         # trade id -> {"in": row, "out": row or None}; today's rows are read back on the first use
+_TREND_LOG = _os.path.join(_REPLAY_DIR, "_trend_log.jsonl")
+
+
+def _trend_day_vix(sym):
+    day = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
+    if not _trend_vix.get(day):
+        d = _auto_chain(sym) or {}
+        v = float(d.get("india_vix_open") or d.get("india_vix") or 0)
+        if not v:
+            return None
+        _trend_vix.clear()
+        _trend_vix[day] = v
+    return _trend_vix[day]
+
+
+def _trend_contract(sym, typ):
+    """The option the rule was tested with (ITM points in the money) and its quote; memory only."""
+    try:
+        inst, k, _atm = _auto_pick(sym, typ, -_trend_mod.ITM if typ == "CE" else _trend_mod.ITM)
+    except Exception:  # noqa: BLE001
+        return None
+    q = _ZFeed().quote(inst) or {}
+    fresh = q and time.time() - float(q.get("ts") or 0) < 30
+    return {"inst": inst, "strike": k, "typ": typ, "bid": q.get("bid") if fresh else None, "ask": q.get("ask") if fresh else None}
+
+
+def _trend_quotes(sym, side):
+    """What goes in the forward log at an entry: the tested contract, and the ATM pair of a synthetic future."""
+    q = _trend_contract(sym, "CE" if side > 0 else "PE")
+    if q:
+        q["syn"] = []
+        for typ in ("CE", "PE"):
+            try:
+                inst, k, _atm = _auto_pick(sym, typ, 0)
+                x = _ZFeed().quote(inst) or {}
+                q["syn"].append({"inst": inst, "strike": k, "typ": typ, "bid": x.get("bid"), "ask": x.get("ask")})
+            except Exception:  # noqa: BLE001
+                continue
+    return q
+
+
+def _trend_net(legs, lot):
+    """Net points of [(sign, entry quote, exit quote)] at real bid / ask after charges, or None with a price missing."""
+    net = 0.0
+    for w, a, b in legs:
+        o, c = (a.get("ask"), b.get("bid")) if w > 0 else (a.get("bid"), b.get("ask"))
+        if not o or not c:
+            return None
+        net += w * (c - o) - _trade_mod.est_charges((o if w > 0 else c) * lot, (c if w > 0 else o) * lot, 2) / lot
+    return round(net, 2)
+
+
+def _trend_read(sym):
+    """nse_trend.read on Kite's 1-minute bars, worked out once per closed minute. Completed sessions cost one history call
+    per index a day; today's bars at most one per index a minute (REST, because the rule was tested on Kite's own bars)."""
+    sym = (sym or "").upper()
+    if sym not in _trend_mod.PAIR:
+        return {"ok": False, "msg": "tested on NIFTY and BANKNIFTY only"}
+    if RUN_DATA_SOURCE != "zerodha":
+        return {"ok": False, "msg": "needs the Zerodha feed"}
+    with _trend_lock:
+        now = time.time()
+        g = time.gmtime(now + 19800)
+        mins = g.tm_hour * 60 + g.tm_min
+        hit = _trend_cache.get(sym)
+        if hit:
+            if hit["r"].get("bar") == now // 60 * 60 - 60:
+                return hit["r"]
+            if now - hit["ts"] < (5 if g.tm_wday < 5 and 0 <= mins - _trend_mod.OPEN <= _trend_mod.EXIT else 300):
+                return hit["r"]
+        z = _zmod()
+        bars, other = (z.fetch_bars(s, 1, back_days=30, sessions=16) for s in (sym, _trend_mod.PAIR[sym]))
+        r = _trend_mod.read(bars, other, _trend_day_vix(sym), now)
+        r["sym"] = sym
+        _trend_cache[sym] = {"ts": now, "r": r}
+        return r
+
+
+def _trend_load_log(path=None):
+    """Rows of the forward log by trade id."""
+    out = {}
+    try:
+        with open(path or _TREND_LOG, encoding="utf-8") as fh:
+            for ln in fh:
+                try:
+                    x = json.loads(ln)
+                    out.setdefault(x["id"], {"in": None, "out": None})[x["k"]] = x
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+def _trend_log(sym, r, now=None, path=None, quotes=None, quote=None):
+    """Write down every entry and exit of the live rule when it happens, with the contract's real bid and ask: the only
+    test on data nobody had seen when the rule was chosen. A trade first seen over 90 s late (a restart) gets no quote."""
+    now, quotes, quote = now or time.time(), quotes or _trend_quotes, quote or _ZFeed().quote
+    if not _trend_logged:
+        _trend_logged.update(_trend_load_log(path))
+        _trend_logged.setdefault("", {"in": 1, "out": 1})
+    rows = []
+    day = time.strftime("%Y-%m-%d", time.gmtime(now + 19800))
+    for t in r.get("trades") or []:
+        tid = f"{day}|{sym}|{t['m']}|{t['side']}"
+        e = _trend_logged.setdefault(tid, {"in": None, "out": None})
+        if e["in"] is None:
+            q = quotes(sym, t["side"]) if now - t["t"] < 90 else None
+            e["in"] = {"k": "in", "id": tid, "sym": sym, "side": t["side"], "t": t["t"], "seen": round(now, 1), "votes": t["votes"],
+                       "spot": r.get("close"), "sigma": round(r.get("sigma") or 0, 1), "q": q}
+            rows.append(e["in"])
+        if "x" in t and e["out"] is None and t.get("out") is not None:
+            o = {"k": "out", "id": tid, "t": t["xt"], "seen": round(now, 1), "why": t["why"], "px": t["px"], "out": t["out"], "pts": t["pts"]}
+            q0 = e["in"].get("q")
+            if q0 and now - t["xt"] < 150:
+                lot, syn = 2 * (_auto_lot(sym) or 1), q0.get("syn") or []
+                o["q"] = {x["inst"]: {k: (quote(x["inst"]) or {}).get(k) for k in ("bid", "ask")} for x in [q0] + syn}
+                o["opt_net"] = _trend_net([(1, q0, o["q"][q0["inst"]])], lot)
+                if len(syn) == 2:
+                    o["syn_net"] = _trend_net([(1 if (x["typ"] == "CE") == (t["side"] > 0) else -1, x, o["q"][x["inst"]]) for x in syn], lot)
+            e["out"] = o
+            rows.append(o)
+    if rows:
+        with open(path or _TREND_LOG, "a", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(x, default=str) + "\n" for x in rows)
+    return rows
+
+
+def _auto_lot(sym):
+    try:
+        return int((_ZFeed().meta(_auto_pick(sym, "CE", 0)[0]) or {}).get("lot") or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _trend_record(sym):
+    """What the live rule has done since it went in: trades, win rate, index points, option points after costs."""
+    done = [e["out"] for k, e in list((_trend_logged or _trend_load_log()).items())
+            if k.split("|")[1:2] == [sym] and isinstance(e.get("out"), dict) and e["out"].get("pts") is not None]
+    opt = [x["opt_net"] for x in done if x.get("opt_net") is not None]
+    syn = [x["syn_net"] for x in done if x.get("syn_net") is not None]
+    n = len(done)
+    return {"n": n, "win": round(100 * sum(x["pts"] > 0 for x in done) / n) if n else None,
+            "pts": round(sum(x["pts"] for x in done), 1), "opt_n": len(opt), "opt_pts": round(sum(opt), 1), "syn_n": len(syn), "syn_pts": round(sum(syn), 1)}
+
+
+def _trend_loop():
+    """Every minute of the session, a few seconds after the bar closes: read both indices and log entries and exits."""
+    while True:
+        try:
+            now = time.time()
+            g = time.gmtime(now + 19800)
+            mins = g.tm_hour * 60 + g.tm_min
+            if g.tm_wday < 5 and 556 + _trend_mod.START <= mins <= 918:
+                for sym in _trend_mod.PAIR:
+                    r = _trend_read(sym)
+                    if r.get("ok"):
+                        _trend_log(sym, r)
+        except Exception as e:  # noqa: BLE001
+            print(f"[trend] {type(e).__name__}: {e}")
+        now = time.time()
+        nxt = [now // 60 * 60 + s for s in (4, 20, 40, 64)]          # Kite's newest bar can lag the minute by a few seconds
+        time.sleep(max(1.0, next(x for x in nxt if x > now + 0.5) - now))
+
+
+def _trend_payload(sym):
+    r = dict(_trend_read(sym))
+    if r.get("ok"):
+        r["contracts"] = {t: _trend_contract(r["sym"], t) for t in ("CE", "PE")}
+        r["record"], r["tested"], r["names"] = _trend_record(r["sym"]), _trend_mod.TESTED[r["sym"]], _trend_mod.NAMES
+    return r
+
+
 def _trade_engine():
     """The one engine, built on first use. None unless DATA_SOURCE=zerodha."""
     global _trade_eng
@@ -7344,7 +7523,8 @@ def _trade_engine():
             except Exception as e:  # noqa: BLE001
                 print(f"[auto] _BF not read from the dashboard ({e}); using the built-in copy")
             eng.auto = _auto_mod.AutoTrader(eng, lambda sym, tf: _zmod().fetch_bars(sym, tf), _auto_pick, _auto_strikes,
-                                            gex_fn=_auto_gex, book_fn=_auto_book, chain_fn=_auto_chain, flow_fn=_auto_flow)
+                                            gex_fn=_auto_gex, book_fn=_auto_book, chain_fn=_auto_chain, flow_fn=_auto_flow,
+                                            trend_fn=_trend_read)
             eng.auto.start()
             _trade_eng = eng
             print(f"[trade] Scalping engine ready - {cfg.mode.upper()} mode"
@@ -8481,6 +8661,13 @@ class Handler(BaseHTTPRequestHandler):
                         if inst and sd in ("B", "S") and 1 <= lots <= 50:
                             items.append((inst, "BUY" if sd == "B" else "SELL", lots))
                     self._send_json(_pro_risk(items) if items else {"ok": False, "msg": "legs=INST~B|S,... and lots=1..50"})
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"ok": False, "msg": f"{type(e).__name__}: {e}"})
+            return
+
+        if parsed.path == "/api/trend":
+            try:
+                self._send_json(_trend_payload(qs.get("symbol", ["NIFTY"])[0]))
             except Exception as e:  # noqa: BLE001
                 self._send_json({"ok": False, "msg": f"{type(e).__name__}: {e}"})
             return
@@ -11370,6 +11557,8 @@ def main():
     threading.Thread(target=_migrate_replay_units, daemon=True).start()
     _start_janitor()
     _start_cleanup()
+    if RUN_DATA_SOURCE == "zerodha":
+        threading.Thread(target=_trend_loop, daemon=True, name="trend").start()
     if _envbool("NSE_RECONCILE", RUN_RECONCILE):
         _start_reconciler([s.strip() for s in (args.poll or "NIFTY").split(",")],
                           float(_os.environ.get("NSE_RECONCILE_INTERVAL", RUN_RECONCILE_INTERVAL)))

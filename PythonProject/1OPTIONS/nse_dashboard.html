@@ -2212,6 +2212,12 @@ body.compact-esoteric .lore-decorative { display: none !important; }
      Mono so columns stay put while prices move.                       */
   #tab-scalp { --sc-up: var(--pos); --sc-dn: var(--neg); --sc-amber: #e8b339; --sc-blue: #7d9bff; --sc-line: #1b1f29; --sc-sunk: #06070a; --sc-chart: #06070a; font-size: 12px; }
   body.light-mode #tab-scalp { --sc-line: #d9dce1; --sc-sunk: #eef0f3; --sc-amber: #b45309; --sc-blue: #2563eb; }
+  .trule{padding:4px 8px 2px;font-size:11px;color:var(--text,#cdd);}
+  .trule .tb{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;}
+  .trule .th{padding:2px 9px;border-radius:4px;border:1.5px solid;font-size:12.5px;letter-spacing:.3px;white-space:nowrap;}
+  .trule .tv{font-size:10px;color:var(--muted,#789);white-space:nowrap;}
+  .trule .tv i{font-style:normal;font-size:10px;margin-right:1px;}
+  .trule .tn{margin-left:auto;font-size:9.5px;color:var(--muted,#789);white-space:nowrap;}
   /* chart pane and Indicators menu: one palette per theme. The chart's JS only ever names these variables (SC_UP, SC_RSI, …), so a
      theme switch recolours the drawn SVG at once, without a redraw. Near-white lines in the dark theme (RSI, entry, squeeze-on) are
      near-black in the bright one; yellow, cyan and lime get a darker shade that reads on white. */
@@ -2814,8 +2820,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                  separate panel because reading a level without knowing the
                  volatility regime is how a range trade gets taken in a
                  trending market. -->
-            <!-- Day trend: THE direction verdict of the Home tab (opening drive, read at
-                 10:15). Every other direction panel is detail, hidden unless asked for. -->
+            <!-- Trend rule (nse_trend.py, tested on 2018-2026: trend_eval.py): THE direction verdict of the
+                 Home tab. Below it the day type (opening drive, read at 10:15), which only describes the morning. Every other direction panel is detail, hidden unless asked for. -->
+            <div id="trendRule" class="trule"></div>
             <div id="dayTrendBanner" style="padding:3px 8px 4px;"></div>
             <div id="chartCtx" style="display:flex;gap:14px;flex-wrap:wrap;align-items:baseline;padding:3px 8px 5px;font-size:10px;border-bottom:1px solid rgba(255,255,255,0.06);margin-bottom:4px;"></div>
             <!-- Pro gauge: the Pro guide's calibration read live (VER, trading-clock IV, event move, open-book
@@ -3584,6 +3591,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                 <div class="sc-st">Auto Trade <span class="sc-dim">signal + optional desk filters · run by the server, even if this tab closes</span></div>
                 <div class="sc-row" style="margin-top:0;">
                   <label class="sc-chk sc-inl" title="Waits for the next signal flip on a closed candle, then trades it. Switching it on never trades the current trend."><input type="checkbox" id="scAutoOn"> Auto Trade</label>
+                  <label class="sc-chk sc-inl" title="The trend rule shown above the chart (nse_trend.py, tested 2018 to 2026), NIFTY and BANKNIFTY. Decided on 1-minute closes whatever the chart shows, with its own stop, trail and 15:15 exit. Buy CE ATM−300 / PE ATM+300 (the defaults): at-the-money options lost the edge to decay and costs, and these are not proven either, so paper first. BANKNIFTY lost as options since 2024. Only one strategy can be selected."><input type="checkbox" id="scAutoTrend"> Trend rule</label>
                   <label class="sc-chk sc-inl" title="Signal: the Trend Target Ribbon turning bullish / bearish. Only one strategy can be selected."><input type="checkbox" id="scAutoRib" checked> Trend ribbon</label>
                   <label class="sc-chk sc-inl" title="Signal: the fast EMA crossing the slow EMA of the close. Only one strategy can be selected."><input type="checkbox" id="scAutoEma"> EMA crossover</label>
                 </div>
@@ -3648,6 +3656,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                 <div class="sc-opts" id="scOpts"><button class="sc-indbtn" id="scInd" title="Add EMA 5/13, RSI, VWAP, volume or order flow to this chart">ƒx Indicators</button><div class="sc-indmenu" id="scIndMenu" style="display:none"></div></div>
               </div>
               <div id="scReadout" class="sc-readout sc-n"></div>
+              <div id="scTrend" class="trule"></div>
               <div class="sc-chartwrap"><svg id="scChart"></svg><div class="sc-lg-row" id="scLegP"></div><div class="sc-lg-row" id="scLegR"></div></div>
               <div class="sc-grid sc-grid-below" id="scGrid" style="display:none"></div>
               <div class="sc-hint">Drag the stop, target or partial line to change it. With no position open, drag the dashed plan lines to set the next order's exits. Scroll or use + / − to zoom. Candles follow Kite's intervals and open at 09:15. ▲ ▼ mark your fills (solid = entry, outlined = exit). Indicators sit in the ƒx menu; ✕ on a legend removes it.</div>
@@ -20220,26 +20229,105 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (!cs.length) return { off: 'waiting for candles' };
     return { dt: _dayType(cs), hist: typeof _isHistorical === 'function' && _isHistorical() };
   }
+  // ── the trend rule (nse_trend.py on the server; /api/trend) ──
+  // The one direction read with a tested edge. Decided on closed 1-minute bars, the same for every screen: this only shows it.
+  const _tr = { r: null, at: 0, busy: false, seen: {} };
+  const _trHM = t => new Date(t * 1000).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+  function _trendOpen(r) { const t = r && r.ok && r.side ? (r.trades || [])[(r.trades || []).length - 1] : null; return t && !('x' in t) ? t : null; }
+  // Entry and stop of the open trend, or the prices that would start one: drawn on both index charts.
+  function _trendLines() {
+    const r = _tr.r; if (!r || !r.ok || r.sym !== state.symbol || _chart.optionMeta || window._histDate) return [];
+    const t = _trendOpen(r), up = 'var(--pos,#26a69a)', dn = 'var(--neg,#ef5350)', L = [];
+    if (t && t.px != null) {
+      L.push({ v: t.px, lab: `T${t.side > 0 ? '▲' : '▼'} in`, col: t.side > 0 ? up : dn, dash: '' });
+      if (t.stop != null) L.push({ v: t.stop, lab: 'T stop', col: 'var(--gold,#d4af37)', dash: '5,3' });
+    } else if (r.window && !r.side) {
+      if (r.up && r.up.px != null) L.push({ v: r.up.px, lab: 'T▲ >', col: up, dash: '2,4' });
+      if (r.down && r.down.px != null) L.push({ v: r.down.px, lab: 'T▼ <', col: dn, dash: '2,4' });
+    }
+    return L;
+  }
+  function _trendHtml(r) {
+    const f = v => fmtInt(Math.round(v)), box = (tone, head) => `<b class="th" style="border-color:${tone};color:${tone};">${head}</b>`, mut = 'var(--muted,#789)';
+    if (!r) return box(mut, 'TREND') + '<span>loading…</span>';
+    if (!r.ok) return box(mut, 'TREND') + `<span>${escapeHtml(r.msg || 'not available')}</span>`;
+    const T = r.tested || {}, t = _trendOpen(r), up = 'var(--pos,#26a69a)', dn = 'var(--neg,#ef5350)', R = r.record || {};
+    const own = Object.values(r.votes || {}), nU = own.filter(v => v > 0).length, nD = own.filter(v => v < 0).length;
+    const chips = Object.entries(r.votes || {}).map(([k, v]) => `<i style="color:${v > 0 ? up : v < 0 ? dn : mut};" title="${escapeHtml((r.names || {})[k] || k)}: ${v > 0 ? 'up' : v < 0 ? 'down' : 'no vote'}">${v > 0 ? '▲' : v < 0 ? '▼' : '·'}</i>`).join('');
+    const opt = x => x ? `${f(x.strike)} ${x.typ}${x.ask ? ` <b>${x.ask.toFixed(2)}</b>` : ''}` : '';
+    let head, body;
+    if (t) {
+      const now = state.symbol === r.sym && state.lastData && state.lastData.symbol === r.sym ? state.lastData.underlying_value : r.close;
+      const pts = t.px != null ? (now - t.px) * t.side : null, c = (r.contracts || {})[t.side > 0 ? 'CE' : 'PE'];
+      head = box(t.side > 0 ? up : dn, t.side > 0 ? 'UPTREND ▲' : 'DOWNTREND ▼');
+      body = t.px == null ? 'just started, entry on this bar' : `since ${_trHM(t.t)} at ${f(t.px)} · now <b style="color:${pts >= 0 ? up : dn};">${pts >= 0 ? '+' : ''}${Math.round(pts)}</b> · out on a 1-min close ${t.side > 0 ? 'below' : 'above'} <b>${f(t.stop)}</b>, or at 15:15${c ? ` · 300 ITM: ${opt(c)}` : ''}`;
+    } else {
+      head = box(mut, 'NO TREND');
+      const last = (r.trades || [])[(r.trades || []).length - 1], need = x => x && x.px != null ? f(x.px) : null, U = need(r.up), D = need(r.down);
+      const trg = (x, v, w) => v ? `${w > 0 ? '▲ above' : '▼ below'} <b>${v}</b>` : x && x.now >= 4 ? `${w > 0 ? '▲' : '▼'} votes agree, ${w * (r.other || 0) >= 1 ? 'waiting for a fresh start' : 'the other index does not'}` : '';
+      body = r.done || r.min >= 330 ? 'no new entries after 14:45' : [trg(r.up, U, 1), trg(r.down, D, -1)].filter(Boolean).join(' · ') || 'the first breakouts need about an hour of bars';
+      if (last && 'x' in last && last.pts != null) body += ` · last ${last.side > 0 ? '▲' : '▼'} ${_trHM(last.t)}–${_trHM(last.xt)} <b style="color:${last.pts >= 0 ? up : dn};">${last.pts >= 0 ? '+' : ''}${Math.round(last.pts)}</b> (${escapeHtml(last.why)})`;
+    }
+    const tip = `Five trend followers vote on closed 1-minute bars; four agreeing, with the other index on the same side, open a trend. Stop ${f(r.stop_pts)} pts on a 1-minute close, then a ${f(r.trail_pts)} pt trail from the best price.\n` +
+      `Tested on ${r.sym} 2018 to Dec 2026, before costs: ${T.win}% of trades win, average win ${T.avg_win} bp against average loss ${T.avg_loss} bp, ${T.bp} bp a trade (${T.since22} since 2022). Most trades lose a little; a few long trends pay for them, so it only works if every signal is taken and winners are left alone.\n` +
+      (T.opt_pts ? `As options 300 points in the money this is NOT proven: a model gives about ${T.opt_pts} points a trade after costs, the ${T.real[0]} recorded trades of Nov-Dec 2026 gave ${T.real[1]} at real bid / ask (too few to tell). At-the-money options lost the whole edge to decay and costs. Trade it on paper first.` : 'As bought options it modelled to a loss since 2024: information only on this index.') +
+      (R.n ? `\nLive since it went in: ${R.n} trades, ${R.win}% won, ${R.pts} index points${R.opt_n ? `; at real bid / ask ${R.opt_pts} option points after costs on ${R.opt_n}${R.syn_n ? `, ${R.syn_pts} as a synthetic future` : ''}` : ''}.` : '\nLive record: no closed trade yet.');
+    return `<span class="tb" title="${escapeHtml(tip)}">${head}<span class="tv">${chips} ${nU}▲ ${nD}▼</span><span>${body}</span>` +
+      `<span class="tn">${T.opt_pts ? `wins ${T.win}%, win : loss ${(T.avg_win / T.avg_loss).toFixed(1)}` : 'weaker on this index: information only'}${R.n ? ` · live ${R.n}: ${R.pts >= 0 ? '+' : ''}${Math.round(R.pts)} pts` : ''}</span></span>`;
+  }
+  function renderTrendRule() {
+    const r = _tr.r && _tr.r.sym && _tr.r.sym !== state.symbol ? null : _tr.r, hist = !!window._histDate;
+    const html = hist ? '' : _trendHtml(r);
+    for (const id of ['trendRule', 'scTrend']) { const el = document.getElementById(id); if (el && el._last !== html) { el.innerHTML = html; el._last = html; } }
+  }
+  // Speak a start or an end once, when it happens (a page opened mid-trend stays quiet).
+  function _trendAlert(r) {
+    if (!r || !r.ok) return;
+    const t = (r.trades || [])[(r.trades || []).length - 1]; if (!t) return;
+    const out = 'x' in t, at = out ? t.xt : t.t, id = `${r.sym}|${t.t}|${out ? 'out' : 'in'}`;
+    if (_tr.seen[id] || Date.now() / 1000 - at > 120) return;
+    _tr.seen[id] = 1;
+    const way = t.side > 0 ? 'Up' : 'Down', f = v => Math.round(v);
+    const txt = out ? `${r.sym} ${way.toLowerCase()} trend over, ${t.why}${t.pts != null ? `, ${f(t.pts)} points` : ''}` : `${r.sym} ${way} trend started near ${f(r.close)}, stop ${f(r.close - t.side * r.stop_pts)}`;
+    try { if (_streamLive) _relayAlert(`trendrule|${id}`, txt, 'level', 300); else _speakOnce(`trendrule|${id}`, txt, 300); } catch (_) {}
+    if (typeof showToast === 'function') showToast(`${out ? '⏹' : t.side > 0 ? '🟢' : '🔴'} ${txt}`);
+    try { _pushAlertHistory(txt, r.close, t.side > 0 ? 'pos' : 'neg', r.sym); } catch (_) {}
+  }
+  async function _trendPoll(force) {
+    if (_tr.busy || location.protocol === 'file:' || window._histDate || (!force && Date.now() - _tr.at < 9000)) return;
+    const sym = state.symbol || 'NIFTY';
+    _tr.busy = true; _tr.at = Date.now();
+    try {
+      const q = await fetch(`${els.serverUrl.value.replace(/\/+$/, '')}/api/trend?symbol=${encodeURIComponent(sym)}`, { signal: AbortSignal.timeout(20000) });
+      const j = q.ok ? await q.json() : { ok: false, msg: q.status === 404 ? 'restart the server to switch this on' : `server error ${q.status}` };
+      if (sym === state.symbol) { j.sym = sym; _tr.r = j; _trendAlert(j); }
+    } catch (_) { if (_tr.r && Date.now() - (_tr.ok || 0) > 180000) _tr.r = { ok: false, sym, msg: 'no answer from the server' }; }
+    finally { _tr.busy = false; }
+    if (_tr.r && _tr.r.ok) _tr.ok = Date.now();
+    renderTrendRule();
+  }
+  setInterval(() => { if (_tr.r && _tr.r.sym !== state.symbol) { _tr.r = null; _tr.at = 0; renderTrendRule(); } _trendPoll(); }, 1000);
   function renderDayTrend() {
+    renderTrendRule();
     const box = document.getElementById('dayTrendBanner');
     if (!box) return;
     const r = _dayTrendRead(), dt = r.dt;
     const chk = `<label style="margin-left:auto;font-size:9px;color:var(--muted,#789);white-space:nowrap;" title="Show the other direction panels (Trend Engine, Sentiment, Signal, Positioning, Regime, Trend Maturity, Slow Trend, Level Drift, Daily Context, Capital Flow, Aggressor Flow, PCR bands, Market Direction) and let them speak. None of them tested above noise for direction; they are detail, not the call."><input type="checkbox" id="dirDetailsChk"${_dirDetailsOn() ? ' checked' : ''}> direction details</label>`;
-    let tone = 'var(--muted,#789)', head = 'DAY TREND', txt = '';
+    let tone = 'var(--muted,#789)', head = 'FIRST HOUR', txt = '';
     if (!dt) txt = escapeHtml(r.off || '');
-    else if (dt.kind === 'unknown') { head = 'DAY TREND ?'; txt = 'the 9:15 open is not on the chart — press ⤢ fill from 9:15'; }
+    else if (dt.kind === 'unknown') { head = 'FIRST HOUR ?'; txt = 'the 9:15 open is not on the chart — press ⤢ fill from 9:15'; }
     else if (dt.kind === 'forming') {
-      head = 'DAY TREND: forming';
+      head = 'FIRST HOUR: forming';
       txt = `reads at 10:15 · first hour so far ${dt.drive >= 0 ? '+' : ''}${Math.round(dt.drive)} pts, a trend needs ±${Math.round(dt.thr)}`;
     } else if (dt.kind === 'range') {
-      tone = '#00a8b5'; head = 'NO TREND (range)';
+      tone = '#00a8b5'; head = 'FIRST HOUR: range';
       txt = `first hour ${dt.drive >= 0 ? '+' : ''}${Math.round(dt.drive)} pts, under ±${Math.round(dt.thr)} — no opening drive, no direction call (VWAP fades on such days lost about 2 bp a trade since 2018, before costs)`;
     } else if (dt.kind === 'trend') {
       tone = dt.dir > 0 ? 'var(--pos,#26a69a)' : 'var(--neg,#ef5350)';
-      head = dt.dir > 0 ? 'TREND UP ▲' : 'TREND DOWN ▼';
+      head = dt.dir > 0 ? 'FIRST HOUR: up ▲' : 'FIRST HOUR: down ▼';
       txt = `opening drive ${dt.drive >= 0 ? '+' : ''}${Math.round(dt.drive)} pts (≥ ±${Math.round(dt.thr)}) — what the first hour did, not a forecast: since 2018 the rest of the day went the same way on 53% of 1,088 such days (+3 bp, no edge), so not a reason to buy options`;
     } else if (dt.kind === 'trend-broken') {
-      tone = '#ffb300'; head = `TREND ${dt.dir > 0 ? '▲' : '▼'} BROKEN`;
+      tone = '#ffb300'; head = `FIRST HOUR ${dt.dir > 0 ? '▲' : '▼'} GIVEN BACK`;
       txt = 'back through the 9:15 open — the drive is given back; no direction call from here';
     }
     const html = `<div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;font-size:10.5px;">
@@ -31947,7 +32035,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     // missing rather than deliberately excluded.
     try {
       const d0 = state.lastData;
-      const lv = d0 ? _chartLevels(d0) : [];
+      const lv = d0 ? _chartLevels(d0).concat(_trendLines()) : [];
       const right = W - padR;
       for (const l of lv) {
         if (l.v == null || l.v < lo || l.v > hi) continue;
@@ -34117,7 +34205,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     }
     if (!cs.length) { box.innerHTML = '<div class="movers-loading">No candles yet.</div>'; return; }
     const d = state.lastData;
-    const levels = _chartLevels(d);
+    const levels = _chartLevels(d).concat(_trendLines());
     const spot = d?.underlying_value;
     // viewBox grows when maximised so the extra screen height is real detail,
     // not a stretched 680px canvas
@@ -43067,6 +43155,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
           if (e.tp) mk('xt' + p.inst, spot + (e.tp - mark) / (ts * d0), SC_UP, '1,3', false, () => `≈ premium target · ${tagS}`);
         }
       }
+      for (const l of _trendLines()) mk('tr' + l.lab, l.v, l.lab === 'T stop' ? SC_AMB : /▲/.test(l.lab) ? SC_UP : SC_DN, l.dash || '8,2', false, () => `${l.lab} ${fmtInt(Math.round(l.v))}`);
       if (typeof _turn !== 'undefined' && _turn.trig && (_turn.st === 'BUY' || _turn.st === 'SELL')) {
         mk('ts', _turn.trig.stop, 'var(--warm)', '6,3', false, () => `turn stop ${fmtInt(Math.round(_turn.trig.stop))}`);
         mk('tt', _turn.trig.target, SC_BLUE, '6,3', false, () => `turn target ${fmtInt(Math.round(_turn.trig.target))}`);
@@ -43938,7 +44027,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     orbM: 15, gDay: false, gGex: false, gBook: false, gVwap: false, gLead: false, flat: false, ts: 0, scale: false, byDelta: false, dlt: 0.5,
     gVol: false, vr: 0.8, gFlow: false, gOi: false, slA: 0, trA: 0, beA: 0, re: false, lockAt: 0, give: 50,
     pK: 'FLY', pC: 'PIN', pW: 300, pSl: 50, pTp: 50, pX: true }, synced: false, busy: false };
-  const SC_AUTO_STRATS = [['scAutoRib', 'RIBBON'], ['scAutoEma', 'EMA'], ['scAutoOrb', 'ORB'], ['scAutoVw', 'VWAP'], ['scAutoTrap', 'TRAP'], ['scAutoPrem', 'PREMIUM']];
+  const SC_AUTO_STRATS = [['scAutoRib', 'RIBBON'], ['scAutoEma', 'EMA'], ['scAutoOrb', 'ORB'], ['scAutoVw', 'VWAP'], ['scAutoTrap', 'TRAP'], ['scAutoTrend', 'TREND'], ['scAutoPrem', 'PREMIUM']];
   // [input id, pref, server key, min, max, default, snap to hundreds]
   const SC_AUTO_NUMS = [['scAutoVR', 'vr', 'vol_ratio', 0.2, 3, 0.8, false], ['scAutoSL', 'slA', 'tm_sl_atr', 0, 10, 0, false], ['scAutoTR', 'trA', 'tm_trail_atr', 0, 10, 0, false],
     ['scAutoBE', 'beA', 'tm_be_atr', 0, 10, 0, false], ['scAutoLock', 'lockAt', 'lock_at', 0, 1e9, 0, false], ['scAutoGive', 'give', 'lock_give', 5, 95, 50, false],
@@ -43948,7 +44037,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   const SC_AUTO_FLAGS = [['scAutoGDay', 'gDay', 'gate_day'], ['scAutoGGex', 'gGex', 'gate_gex'], ['scAutoGBook', 'gBook', 'gate_book'], ['scAutoGVwap', 'gVwap', 'gate_vwap'],
     ['scAutoGLead', 'gLead', 'gate_lead'], ['scAutoFlat', 'flat', 'flat_exit'], ['scAutoScale', 'scale', 'scale_out'], ['scAutoDel', 'byDelta', null],
     ['scAutoGVol', 'gVol', 'gate_vol'], ['scAutoGFlow', 'gFlow', 'gate_flow'], ['scAutoGOi', 'gOi', 'gate_oi'], ['scAutoRe', 're', 'reentry'], ['scAutoPX', 'pX', 'prem_expiry']];
-  const scAutoName = c => ({ EMA: `EMA ${c.ema_fast}/${c.ema_slow}`, ORB: `ORB ${c.orb_min || 15}m`, VWAP: 'VWAP σ', TRAP: 'PDH/PDL trap', PREMIUM: `premium ${String(c.prem_kind || 'FLY').toLowerCase() === 'fly' ? 'iron fly' : 'straddle'}` })[c.strategy] || 'ribbon';
+  const scAutoName = c => ({ EMA: `EMA ${c.ema_fast}/${c.ema_slow}`, ORB: `ORB ${c.orb_min || 15}m`, VWAP: 'VWAP σ', TRAP: 'PDH/PDL trap', TREND: 'trend rule', PREMIUM: `premium ${String(c.prem_kind || 'FLY').toLowerCase() === 'fly' ? 'iron fly' : 'straddle'}` })[c.strategy] || 'ribbon';
   try { Object.assign(SC.auto.pref, JSON.parse(localStorage.getItem(SC_AUTO_KEY) || '{}') || {}); } catch (_) {}
   const scAutoSave = () => { try { localStorage.setItem(SC_AUTO_KEY, JSON.stringify(SC.auto.pref)); } catch (_) {} };
   const scAutoOff = o => `ATM${o === 0 ? '' : (o > 0 ? '+' : '\u2212') + Math.abs(o)}`;
