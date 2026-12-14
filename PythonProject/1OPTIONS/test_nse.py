@@ -1227,6 +1227,23 @@ def test_scalping_tab():
           "ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14" in seg
           and "[[80, SC_OB, '', .8], [70, SC_OB, '2,3', .65], [50, 'var(--c-mid)', '', .55], [30, SC_OS, '2,3', .65], [20, SC_OS, '', .8]]" in seg)
     # the indicator maths, run for real in node against known values
+    mfn = "\n".join(seg[seg.index(k):seg.index("\n  }\n", seg.index(k)) + 5] for k in ("function scEmaArr", "function scMacdArr", "function scMacdScale"))
+    cl_ = [25000 + 40 * ((i * 7919) % 13 - 6) / 6 + i * 0.8 for i in range(120)]
+    def ema_(x, n):
+        e = sum(x[:n]) / n; out = [None] * (n - 1) + [e]
+        for v in x[n:]:
+            e += (v - e) * 2 / (n + 1); out.append(e)
+        return out
+    a_, b_ = ema_(cl_, 12), ema_(cl_, 26)
+    m_ = [None] * 25 + [x - y for x, y in zip(a_[25:], b_[25:])]; g_ = [None] * 25 + ema_(m_[25:], 9)
+    r_ = _sp.run(["node", "-e", mfn + f"const r = scMacdArr({json.dumps(cl_)}, 12, 26, 9), y = scMacdScale([{{macd: -8, msig: 4}}, {{macd: null, msig: 2}}]);"
+                  "console.log(JSON.stringify({ m: r.m, s: r.s, short: scMacdArr([1, 2, 3], 12, 26, 9), y: [y(0), y(-8), y(4)], flat: scMacdScale([])(0) }))"], capture_output=True, text=True, timeout=20)
+    o_ = json.loads(r_.stdout or "{}")
+    same_ = lambda p, q: len(p) == len(q) and all((x is None) == (y is None) and (x is None or abs(x - y) < 1e-6) for x, y in zip(p, q))
+    check("scalper MACD 12/26/9: the line starts at bar 26 and the signal at bar 34, both equal to a separate calculation; too few bars give blanks, not an error",
+          bool(o_) and same_(o_["m"], m_) and same_(o_["s"], g_) and o_["m"][24] is None and o_["s"][32] is None and o_["s"][33] is not None and o_["short"]["s"] == [None] * 3, r_.stderr[:300])
+    check("scalper MACD on the RSI pane: zero sits on the 50 line and the largest value on screen reaches 10 or 90; off by default, and Defaults turns it off",
+          bool(o_) and o_["y"] == [50, 10, 70] and o_["flat"] == 50 and seg.count("macdOn: false, macdF: 12, macdS: 26, macdN: 9") == 2 and "macdOn: true" not in seg and "row('macdOn'" in seg and 'data-x="macdOn"' in seg)
     fn = "\n".join(seg[seg.index(k):seg.index("\n  }\n", seg.index(k)) + 5] for k in ("function scEmaArr", "function scRsiArr", "function scSmaArr"))
     js = fn + """
     const cl = [44.34,44.09,44.15,43.61,44.33,44.83,45.10,45.42,45.84,46.08,45.89,46.03,45.61,46.28,46.28,46.00,46.03,46.41,46.22,45.64];
