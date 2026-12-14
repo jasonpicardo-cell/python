@@ -5821,7 +5821,6 @@ def settle_expired_paper_trades(now=None, root=None):
     and the exercise STT on bought legs that finish in the money. Dated to the last expiry, so it is not counted as
     today's P&L. A trade whose closing price is not archived yet stays open. -> ids settled."""
     import calendar
-    from nse_trade import CHARGES
     trades, done = nse_paper_trades.load_trades(), []
     for t in trades:
         if t.get("status") != "open" or not t.get("legs"):
@@ -5829,13 +5828,12 @@ def settle_expired_paper_trades(now=None, root=None):
         vals = [_leg_settlement(t["symbol"], leg, now, root) for leg in t["legs"]]
         if not all(x and v is not None for x, v in vals):
             continue
-        gross = stt = 0.0
+        gross = 0.0
         for leg, (_x, v) in zip(t["legs"], vals):
             units = leg["qty_lots"] * t["lot_size"]
             gross += (1 if leg["action"] == "BUY" else -1) * (v - (leg.get("premium") or 0)) * units
-            if leg["action"] == "BUY" and leg.get("instrument_type") != "FUTURES":
-                stt += v * units * CHARGES["stt_sell"]
-        costs = round(_compute_brokerage_cost(t["legs"], t["lot_size"]) + stt, 2)
+        costs = round(_compute_brokerage_cost(t["legs"], t["lot_size"])
+                      + _paper_exit_cost(t["legs"], t["lot_size"], [(v, True) for _x, v in vals]), 2)
         last = max(_leg_expiry(leg) for leg in t["legs"])
         t.update(status="closed", exit_reason="expired", exit_pnl=round(gross - costs, 2), brokerage_deducted=costs,
                  closed_at=calendar.timegm((last.year, last.month, last.day, 0, 0, 0)) + SESSION_END_MIN * 60 - 19800)
@@ -5846,40 +5844,47 @@ def settle_expired_paper_trades(now=None, root=None):
     return done
 
 
-def _compute_brokerage_cost(legs: list[dict], lot_size: int, brokerage_per_order: float = 20.0) -> float:
-    """Compute total NSE F&O options transaction costs for a set of legs.
-    Same formula as the JS implementation — see the JS comment block for rate
-    citations. Returns the total cost in rupees (positive number to subtract
-    from P&L)."""
-    buy_turnover = sell_turnover = 0.0
-    num_orders = 0
+def _compute_brokerage_cost(legs: list[dict], lot_size: int) -> float:
+    """Charges (rupees) for opening these legs at their premiums, at the rates of
+    nse_trade.CHARGES: the one table the Scalping tab, the wizard and the paper
+    trades share. Futures legs count for brokerage only."""
+    from nse_trade import est_charges
+    buy = sell = 0.0
     for leg in legs:
         if not leg.get("premium") or leg.get("instrument_type") == "FUTURES":
-            num_orders += 1
             continue
         tv = leg["premium"] * leg.get("qty_lots", 1) * lot_size
         if leg.get("action") == "BUY":
-            buy_turnover += tv
+            buy += tv
         else:
-            sell_turnover += tv
-        num_orders += 1
-    total_turnover = buy_turnover + sell_turnover
-    stt = sell_turnover * 0.000125
-    exchange = total_turnover * 0.00053
-    sebi = total_turnover * 0.000001
-    stamp = buy_turnover * 0.00003
-    brokerage = num_orders * brokerage_per_order
-    gst = (brokerage + exchange) * 0.18
-    return round(stt + exchange + sebi + stamp + brokerage + gst, 2)
+            sell += tv
+    return round(est_charges(buy, sell, len(legs)), 2)
 
 
-def _compute_open_trade_pnl(trade: dict) -> float | None:
+def _paper_exit_cost(legs: list[dict], lot_size: int, marks: list) -> float:
+    """Charges (rupees) for getting out. `marks` is (price, settled) per leg. A leg
+    still trading is closed by an order on the other side at that price, so what was
+    bought is sold and pays STT; a leg settled at expiry has no order, only the
+    exercise STT on a bought option that finished in the money."""
+    from nse_trade import CHARGES
+    flip, stt = [], 0.0
+    for leg, (px, settled) in zip(legs, marks):
+        if not settled:
+            flip.append({**leg, "action": "SELL" if leg["action"] == "BUY" else "BUY", "premium": px})
+        elif leg["action"] == "BUY" and leg.get("instrument_type") != "FUTURES":
+            stt += px * leg.get("qty_lots", 1) * lot_size * CHARGES["stt_sell"]
+    return round((_compute_brokerage_cost(flip, lot_size) if flip else 0.0) + stt, 2)
+
+
+def _compute_open_trade_pnl(trade: dict, marks: list | None = None) -> float | None:
     """Looks up each leg's CURRENT live premium (reusing the same fetch/cache
     path as /api/chain — no extra NSE hits if that symbol's already been
     polled recently) and returns the trade's live P&L. Returns None if any
     leg's expiry is no longer in the live chain (most likely it's expired
     since the trade was opened) — the dashboard shows that as 'needs manual
-    close' rather than guessing at a settlement value."""
+    close' rather than guessing at a settlement value. `marks`, if given, is
+    filled with (price, settled) per leg, what _paper_exit_cost needs."""
+    marks = [] if marks is None else marks
     # On a broker feed, price the legs from the chain the dashboards are
     # already polling (shared cache, up to a minute old) rather than scraping
     # NSE - which under Fyers was a second, slower, often-blocked source, and
@@ -5893,6 +5898,7 @@ def _compute_open_trade_pnl(trade: dict) -> float | None:
                     if val is None:
                         return None            # expired, official close not archived yet
                     total += (1 if leg["action"] == "BUY" else -1) * (val - leg["premium"]) * leg["qty_lots"]
+                    marks.append((val, True))
                     continue
                 d, _m = _cached_chain(trade["symbol"], leg.get("expiry"), 12, client="paper", max_age=60)
                 if not d or not d.get("strikes"):
@@ -5906,9 +5912,10 @@ def _compute_open_trade_pnl(trade: dict) -> float | None:
                     raise RuntimeError("no price")
                 sign = 1 if leg["action"] == "BUY" else -1
                 total += sign * (float(cur) - leg["premium"]) * leg["qty_lots"]
+                marks.append((float(cur), False))
             return round(total * trade["lot_size"], 2)
         except Exception:
-            pass                       # fall through to the NSE path below
+            marks.clear()              # fall through to the NSE path below
     try:
         now = time.time()
         cached = _cache.get(trade["symbol"])
@@ -5936,6 +5943,7 @@ def _compute_open_trade_pnl(trade: dict) -> float | None:
                 current_value = sd.ce_ltp if leg["option_type"] == "CE" else sd.pe_ltp
             sign = 1 if leg["action"] == "BUY" else -1
             total += sign * (current_value - leg["premium"]) * leg["qty_lots"]
+            marks.append((float(current_value), False))
         return round(total * trade["lot_size"], 2)
     except NSEFetchError:
         return None
@@ -11044,15 +11052,16 @@ class Handler(BaseHTTPRequestHandler):
                 if not trade:
                     self._send_json({"error": "Trade not found or already closed"}, status=404)
                     return
-                live_pnl = _compute_open_trade_pnl(trade)
+                marks = []
+                live_pnl = _compute_open_trade_pnl(trade, marks)
                 if live_pnl is None:
                     self._send_json({"error": "Could not price this trade right now (expiry may have passed) — try again or check manually"}, status=502)
                     return
                 closed = nse_paper_trades.close_trade(trade_id, live_pnl, body.get("reason", "manual"))
-                # deduct brokerage for BOTH entry (when trade was opened) and
-                # exit (now) — two full round-legs of transaction costs
+                # charges of the entry, and of the exit at today's prices with the
+                # sides reversed (a bought option pays STT when it is sold)
                 entry_costs = _compute_brokerage_cost(trade["legs"], trade["lot_size"])
-                exit_costs = _compute_brokerage_cost(trade["legs"], trade["lot_size"])
+                exit_costs = _paper_exit_cost(trade["legs"], trade["lot_size"], marks)
                 total_costs = entry_costs + exit_costs
                 net_pnl = live_pnl - total_costs
                 # re-close with the cost-adjusted P&L

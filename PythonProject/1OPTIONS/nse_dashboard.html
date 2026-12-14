@@ -2687,7 +2687,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
           <div class="level-panel" id="chartPanel" style="grid-column:1 / -1;">
             <div class="level-panel-head" style="flex-wrap:wrap;gap:8px;">
               <span class="skew-chart-title">📈 Live Chart &amp; Levels<i class="hi" data-h="price-chart">i</i></span>
-              <label title="Basic view: only VWAP, Squeeze, WaveTrend, Zones, Prep card, Turn times, Trend ribbon, EMA100, EMA200 and Fib are on; every other overlay is off. The default (and what Reset Defaults restores). Untick to restore the previous set, or every overlay when there is none." style="font-size:10px;display:inline-flex;gap:3px;align-items:center;"><input type="checkbox" id="chkBasic" data-nopersist="1"> Basic</label>
+              <label title="Basic view: only VWAP, VWAP σ, Squeeze, WaveTrend, Zones, Prep card, Turn times, Trend ribbon, EMA100, EMA200 and Fib are on; every other overlay is off. The default (and what Reset Defaults restores). Untick to restore the previous set, or every overlay when there is none." style="font-size:10px;display:inline-flex;gap:3px;align-items:center;"><input type="checkbox" id="chkBasic" data-nopersist="1"> Basic</label>
               <span style="display:flex;gap:4px;align-items:center;">
                 <span style="font-size:9px;color:var(--muted,#789);">Zoom</span>
                 <button class="btn" id="chartZoomOutBtn" style="font-size:11px;padding:0 7px;line-height:16px;" title="Zoom out (or press -)">&minus;</button>
@@ -5326,15 +5326,16 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // Rev 2 (2026-12-01): both strike grids Depth ±20; the Home grid (it floats over the price chart) starts collapsed.
   // Rev 3 (2026-12-03): the bright theme is the default; a saved dark choice is dropped once, the ☀️/🌙 button still saves either.
   // Rev 4 (2026-12-09): the Home chart starts on "Basic" (only _CHART_BASIC_KEEP of the overlays on), as if Basic were ticked.
+  // Rev 5 (2026-12-14): Basic includes the VWAP σ bands; a chart saved on the old Basic set gets them, a custom set is left alone.
   // Home chart "Basic" set: the overlays Basic leaves on (_CHART_BASIC_KEEP) out of every toggled overlay (_CHART_BASIC_ALL).
   // Also the shipped default (_CHART_DEF), so Reset Defaults lands on Basic.
-  const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];
+  const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];
   const _CHART_BASIC_ALL = ['cpr', 'walls', 'maxpain', 'cone', 'm920', 'pivots', 'gflip', 'orbFib', 'bb', 'ema5', 'ema10', 'ema15', 'ema20', 'ema50', 'ema100', 'ema200', 'vwap', 'vwapBand', 'pdhl', 'vprof', 'haMarks', 'deskBox', 'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones', 'pdOte', 'pdFvg', 'pdOb', 'pdLiq', 'pdFilter', 'pdPrep', 'gamLadder'];
   const _chartBasicShow = () => Object.fromEntries(_CHART_BASIC_ALL.map(k => [k, _CHART_BASIC_KEEP.includes(k)]));
   (function _defaultsRev() {
     try {
       const rev = +localStorage.getItem('defaultsRevV1') || 0;
-      if (rev >= 4) return;
+      if (rev >= 5) return;
       const j = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
       const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
       const h = j('homeGridPrefV1'), p = j('scalpPrefsV2'), u = j('uiStateV1');
@@ -5357,7 +5358,14 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         const u4 = j('uiStateV1');
         if (u4) { u4.chk = u4.chk || {}; for (const [k, v] of Object.entries(_chartBasicShow())) u4.chk['chk_' + k] = v; put('uiStateV1', u4); }
       }
-      localStorage.setItem('defaultsRevV1', '4');
+      if (rev < 5) {
+        const c = j('chartCfg'), u5 = j('uiStateV1'), S = (c && c.show) || {}, T = (u5 && u5.chk) || {}, B = _chartBasicShow();
+        if (Object.keys(B).every(k => k === 'vwapBand' || !!(S[k] ?? T['chk_' + k] ?? B[k]) === B[k])) {
+          if (c) { c.show = Object.assign(S, { vwapBand: true }); put('chartCfg', c); }
+          if (u5) { u5.chk = Object.assign(T, { chk_vwapBand: true }); put('uiStateV1', u5); }
+        }
+      }
+      localStorage.setItem('defaultsRevV1', '5');
     } catch (_) {}
   })();
 
@@ -13454,7 +13462,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   let _streamLive = false;
   // token -> {sym, strike, side} map, refreshed with each chain response
   let _lastLevels = [];
-  let _tokMap = {}, _tickRaf = 0, _tickStats = { n: 0, last: 0 };
+  let _tokMap = {}, _tokSym = '', _tickRaf = 0, _tickStats = { n: 0, last: 0 };
   // The header ticker and the active watchlist card showed the last chain POLL's
   // spot, so they trailed the chart, which moves on every tick. Write the tick's
   // spot into both, in place, from the same rAF that moves the chart.
@@ -13486,6 +13494,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   function _applyTicks(batch) {
     if (!batch) return;
     const data = state.lastData;
+    // Between picking an instrument and its chain arriving, the routing and
+    // lastData are still the OLD one's. Its price went into the new one's bars:
+    // "first hour so far -38719 pts" after NIFTY -> BANKNIFTY.
+    if (data?.symbol && state.symbol && data.symbol !== state.symbol) return;
     let touchedChain = false, spot = null;
     for (const [tok, v] of Object.entries(batch)) {
       _tickStats.n++;
@@ -16012,6 +16024,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const cb = document.getElementById('chartBody');
       if (cb && !_chart.diagOpen)
         cb.innerHTML = `<div class="movers-loading">Loading ${escapeHtml(state.symbol)} candles…</div>`;
+      renderDayTrend();                            // "waiting for candles", not the old index's points
       fetchCandles();
     } catch (_) {}
     state.expiry = null;
@@ -16154,7 +16167,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         return;                       // never let it reach state.lastData
       }
       state._cacheMeta = data && data._cache ? data._cache : null;
-      if (data && data._tokens) _tokMap = data._tokens;     // for live tick routing
+      // live tick routing; a symbol without tokens must not inherit the last one's
+      if (data && data._tokens) { _tokMap = data._tokens; _tokSym = data.symbol || state.symbol; }
+      else if (_tokSym !== state.symbol) _tokMap = {};
 
       if (!resp.ok || data.error) {
         throw new Error(data.error || `HTTP ${resp.status}`);
@@ -30191,18 +30206,18 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   const _SCALP_KEY = 'scalpCalcCfg';
   function _scalpCfg() {
     try {
-      // STT on option sales has been 0.1% and NSE's option transaction
-      // charge 0.03503% since 1 Oct 2024; a saved config still carrying the
-      // old defaults (0.0625 / 0.05) is moved to the current rates.
+      // STT on option sales is 0.15% since 1 Apr 2026 and NSE's option
+      // transaction charge 0.03553%; a saved config still carrying an older
+      // default is moved to the current rates (as nse_trade.CHARGES).
       const sv = JSON.parse(localStorage.getItem(_SCALP_KEY) || '{}');
-      if (sv.sttPct === 0.0625) sv.sttPct = 0.1;
-      if (sv.exchPct === 0.05) sv.exchPct = 0.03503;
+      if (sv.sttPct === 0.0625 || sv.sttPct === 0.1) sv.sttPct = 0.15;
+      if (sv.exchPct === 0.05 || sv.exchPct === 0.03503) sv.exchPct = 0.03553;
       return Object.assign({ move: 30, mins: 20, riskRs: 3000, brokerage: 20,
-                             sttPct: 0.1, exchPct: 0.03503, gstPct: 18,
+                             sttPct: 0.15, exchPct: 0.03553, gstPct: 18,
                              stampPct: 0.003, slipTicks: 1, trendPts: 100, rangePts: 40 }, sv);
     } catch (_) {
-      return { move: 30, mins: 20, riskRs: 3000, brokerage: 20, sttPct: 0.1,
-               exchPct: 0.03503, gstPct: 18, stampPct: 0.003, slipTicks: 1, trendPts: 100, rangePts: 40 };
+      return { move: 30, mins: 20, riskRs: 3000, brokerage: 20, sttPct: 0.15,
+               exchPct: 0.03553, gstPct: 18, stampPct: 0.003, slipTicks: 1, trendPts: 100, rangePts: 40 };
     }
   }
   function _scalpSave(o) { try { localStorage.setItem(_SCALP_KEY, JSON.stringify(o)); } catch (_) {} }
@@ -33513,6 +33528,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   function _chartLiveExtend(spot) {
     const cs = _chart.candles;
     if (!cs.length || !spot || !isFinite(spot)) return false;
+    if (_chart.optionMeta || _chartMode() !== 'index') return false;      // option bars: the index price is not theirs
     // Never extend a historical series with today's price. The last candle of
     // a past session would grow toward the current spot, producing a bar that
     // never existed — and it would look like ordinary live movement.
@@ -33602,8 +33618,12 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       .map(s => `<option value="${s.strike}"${s.strike === keep ? ' selected' : ''}>${fmtInt(s.strike)}${s.strike === d.atm ? ' (ATM)' : ''}</option>`).join('');
     if (opts && sel.innerHTML !== opts) sel.innerHTML = opts;
   }
+  // What the chart is showing. A reply that comes back after this changed is for
+  // the previous instrument, interval or day and must be dropped, not drawn.
+  function _chartKey() { return [state.symbol, _chart.interval, window._histDate || '', _chartMode(), _chartMode() === 'index' ? '' : _chartStrikeSel()].join('|'); }
   async function _fetchOptionCandles() {
     if (_chart.diagOpen) return;
+    const key = _chartKey();
     const box = document.getElementById('chartBody');
     const strike = _chartStrikeSel(), side = _chartMode();
     if (!strike) { if (box) box.innerHTML = '<div class="movers-loading">Pick a strike.</div>'; return; }
@@ -33611,6 +33631,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const base = els.serverUrl.value.replace(/\/+$/, '');
       const r = await fetch(`${base}/api/option-candles?symbol=${encodeURIComponent(state.symbol || 'NIFTY')}&strike=${strike}&side=${side}&interval=${_chart.interval}`);
       const j = await r.json();
+      if (key !== _chartKey()) return;
       if (j.error || !j.candles?.length) {
         if (box) box.innerHTML = `<div class="movers-loading">${escapeHtml(j.error || 'no data')} — option candles are rebuilt from the recorded chain, so they fill in as the session records.</div>`;
         _chart.candles = []; return;
@@ -33620,7 +33641,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       renderPriceChart();
       try { _emaCrossCheck(); } catch (_) {}
       try { _priceMaCheck(); } catch (_) {}
-    } catch (e) { if (box) box.innerHTML = `<div class="movers-loading">Failed: ${escapeHtml(e.message)}</div>`; }
+    } catch (e) { if (box && key === _chartKey()) box.innerHTML = `<div class="movers-loading">Failed: ${escapeHtml(e.message)}</div>`; }
   }
 
   // ── full-session backfill ─────────────────────────────────────────
@@ -33678,7 +33699,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
 
   async function _chartFillSession() {
     _chart.diagOpen = false;      // an explicit fill request supersedes the diagnosis
-    const prevCount = (_chart.candles || []).length;
+    const prevCount = (_chart.candles || []).length, key = _chartKey();
     const btn = document.getElementById('chartFillBtn');
     const box = document.getElementById('chartBody');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ filling…'; }
@@ -33687,6 +33708,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const url = `${base}/api/intraday-candles?symbol=${encodeURIComponent(state.symbol || 'NIFTY')}` +
                   `&interval=${_chart.interval}&force=1`;
       const j = await (await fetch(url)).json();
+      if (key !== _chartKey()) return;
       if (j.error || !j.candles?.length) {
         showToast?.(`⚠ ${j.error || 'no candles returned'}`);
         return;
@@ -33727,11 +33749,13 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (_chartMode() !== 'index') return _fetchOptionCandles();
     _chart.optionMeta = null;
     if (!silent && !_chart.candles.length) box.innerHTML = '<div class="movers-loading">Loading candles…</div>';
+    const key = _chartKey();
     try {
       const base = els.serverUrl.value.replace(/\/+$/, '');
       const r = await fetch(`${base}/api/intraday-candles?symbol=${encodeURIComponent(state.symbol || 'NIFTY')}&interval=${_chart.interval}` +
         (window._histDate ? `&date=${encodeURIComponent(window._histDate)}` : ''));
       const j = await r.json();
+      if (key !== _chartKey()) return;
       if (j.error) { box.innerHTML = `<div class="movers-loading">${escapeHtml(j.error)}</div>`; _chart.candles = []; return; }
       // _todaySessionOnly exists to stop other days being drawn on today's
       // axis. In historical mode every candle IS another day, so applying it
@@ -33748,7 +33772,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       renderPriceChart();
       _warmEnsure();          // previous session(s) for indicator warm-up: once per symbol/interval/day
       _pdEnsure();            // 5 previous sessions as daily bars for the PD dealing range: once per symbol/day
-    } catch (e) { box.innerHTML = `<div class="movers-loading">Chart unavailable: ${escapeHtml(e.message)}</div>`; }
+    } catch (e) { if (key === _chartKey()) box.innerHTML = `<div class="movers-loading">Chart unavailable: ${escapeHtml(e.message)}</div>`; }
   }
   // ── drag panning: state + globally-bound handlers (bound exactly once) ──
   let _dragRaf = 0, _dragPendY = null;
@@ -34767,6 +34791,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         dayBar = `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:2px 4px 5px;">${_dayTypeBadge(dt)}${ha}</div>` +
           (dsl ? `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:0 4px 5px;">${dsl}</div>` : '');
     } catch (_) {}
+    try { renderDayTrend(); } catch (_) {}        // same bars, same moment as the badge: the two showed different points
     box.innerHTML = regBar + dayBar +
       `<svg id="chartSvg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;background:var(--wash);border-radius:6px;cursor:var(--xhair);user-select:none;">${_xClip('xclipM', W, padL, padR, H)}${lvlSvg}<g class="xzc">${svg}${serSvg}</g>${spotSvg}${axis}${_chart._mqBox || ''}${_xmSvg('mainXM', padT, H - padB)}
       <g id="chartCross" style="display:none;">
@@ -35702,7 +35727,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       el.checked = !!_chart.show[k];
       el.addEventListener('change', () => { _chart.show[k] = el.checked; _chartCfgSave(); renderPriceChart(); _basicSync(); });
     }
-    // "Basic": ticked = ONLY VWAP, Squeeze, WaveTrend, Zones, Prep card and
+    // "Basic": ticked = ONLY VWAP, VWAP σ, Squeeze, WaveTrend, Zones, Prep card and
     // Turn times (plus Trend ribbon, EMA100, EMA200, Fib) are on; every other overlay is off. It is the
     // default (_CHART_DEF, and Reset Defaults). It is derived from the
     // overlay states (no saved state of its own). Unticking restores what was
@@ -37850,30 +37875,26 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
 
   // ====================================================================
-  // BROKERAGE + TAX CALCULATOR — NSE F&O Options charges as of FY 2025-26.
-  // All rates are publicly documented and applied here explicitly so you
-  // can see exactly what's being deducted (not a black box).
+  // BROKERAGE + TAX CALCULATOR — NSE options, the rates of nse_trade.CHARGES
+  // (Zerodha's published charges, checked 2026-12-14; a test keeps them equal).
   //
-  // STT:           0.0125% of sell-side premium turnover only
-  // Exchange:      NSE F&O — 0.053% of total turnover
-  // SEBI:          ₹10 per crore of turnover (= 0.000001 × turnover)
-  // Stamp duty:    0.003% of buy-side turnover only
-  // Brokerage:     configurable, default ₹20/order (standard discount broker)
-  // GST:           18% of (brokerage + exchange charges)
+  // STT:           0.15% of sell-side premium (since 1 Apr 2026)
+  // Exchange:      NSE options 0.03553% of premium, both sides
+  // SEBI:          ₹10 per crore · IPFT ₹0.01 per crore
+  // Stamp duty:    0.003% of buy-side premium
+  // Brokerage:     configurable, default ₹20/order
+  // GST:           18% of (brokerage + exchange + SEBI)
   //
-  // NOTE: STT on exercise/assignment of ITM options at expiry is 0.125%
-  // of intrinsic value — much higher than the normal 0.0125%. This calc
-  // uses the normal rate (assumes you close before expiry or options expire
-  // worthless). If you routinely let ITM options get exercised, the actual
-  // STT will be significantly higher than shown here.
+  // One way only. A bought option held to expiry in the money also pays
+  // exercise STT, 0.15% of its intrinsic value.
   // ====================================================================
+  const _CHG = { stt: 0.0015, txn: 0.0003553, sebi: 10 / 1e7, stamp: 0.00003, ipft: 0.01 / 1e7, gst: 0.18 };
   function computeBrokerageCost(legs, lotSize, brokeragePerOrder = 20) {
     let buyTurnover = 0, sellTurnover = 0, numOrders = 0;
     for (const leg of legs) {
       if (!leg.premium || leg.premium <= 0) continue;
       if (leg.instrument_type === 'FUTURES') {
-        // Futures charges differ (0.005% each side, no STT on sell)
-        // simplified: treat as zero here, flag as N/A for futures legs
+        // a different rate schedule: brokerage only here, flagged below
         numOrders++;
         continue;
       }
@@ -37883,12 +37904,12 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       numOrders++;
     }
     const totalTurnover = buyTurnover + sellTurnover;
-    const stt = sellTurnover * 0.000125;            // 0.0125% on sell only
-    const exchangeCharges = totalTurnover * 0.00053; // 0.053% NSE F&O
-    const sebiCharges = totalTurnover * 0.000001;    // ₹10/crore
-    const stampDuty = buyTurnover * 0.00003;         // 0.003% on buy only
+    const stt = sellTurnover * _CHG.stt;
+    const exchangeCharges = totalTurnover * _CHG.txn;
+    const sebiCharges = totalTurnover * (_CHG.sebi + _CHG.ipft);
+    const stampDuty = buyTurnover * _CHG.stamp;
     const brokerage = numOrders * brokeragePerOrder;
-    const gst = (brokerage + exchangeCharges) * 0.18;
+    const gst = (brokerage + exchangeCharges + totalTurnover * _CHG.sebi) * _CHG.gst;
     const total = stt + exchangeCharges + sebiCharges + stampDuty + brokerage + gst;
     return {
       stt: +stt.toFixed(2), exchangeCharges: +exchangeCharges.toFixed(2),
@@ -38328,9 +38349,9 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
           <span class="bt-value ${netCls}">${fmtRupee(netAfterCosts)}</span>
         </div>
         <div class="brokerage-note">
-          Rates: STT 0.0125% (sell), NSE exchange 0.053%, SEBI ₹10/cr, stamp 0.003% (buy), GST 18% on brokerage+exchange.
-          ${bc.hasFutures ? ' Futures legs excluded (different rate schedule).' : ''}
-          <b>Important:</b> if ITM options are exercised at expiry, STT jumps to 0.125% of intrinsic value — close before expiry to avoid this.
+          Entry only; getting out costs about as much again. Rates: STT 0.15% (sell), NSE exchange 0.03553%, SEBI ₹10/cr, stamp 0.003% (buy), GST 18% on brokerage + exchange + SEBI.
+          ${bc.hasFutures ? ' Futures legs: brokerage only (different rate schedule).' : ''}
+          <b>Important:</b> a bought option left to expire in the money pays STT of 0.15% on its whole intrinsic value, not on a premium.
         </div>
       `;
     }
@@ -42218,6 +42239,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       }
     }
     state.symbol = symbol;
+    try { _chart.candles = []; _chart.liveBar = false; _chart.yZoom = 1; _chart.yCenter = null; renderDayTrend(); fetchCandles(); } catch (_) {}
     fetchChain();
   });
 
@@ -44549,7 +44571,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'vol-surface':       '<strong>Volatility Surface</strong>Each line is one expiry\'s implied volatility across strikes, so you see skew and term structure together instead of one number. <b>Skew</b> is the shape across strikes: downside IV above upside is the normal put-fear shape (protection is bid); an inverted skew, with calls bid, shows up in melt-ups and squeezes; unusually flat means neither tail is being paid for. <b>Term structure</b> is the gap between expiries — backwardation (near IV above far) signals near-term event premium and favours calendars and diagonals, while contango is the normal shape and makes near-dated premium comparatively cheap. Requires more than one expiry loaded to show the term dimension.',
     'astro-lab':         '<strong>Historical Astro Lab</strong>Load a daily NIFTY OHLC CSV (NSE publishes decades of it free) and every calendar claim on this dashboard gets scored on thousands of sessions instead of the handful your replay archive holds: full-moon versus new-moon returns, Bhadra-session ranges, Trayodashi trend rates, forward returns after Jupiter and Saturn ingresses, and Mars-retrograde volatility. Method is printed with the results: close-to-close returns, trend day defined as |close-open| at least 60%% of range, ephemeris evaluated at each session noon, sidereal ingresses on Lahiri. The honest lens is printed too: five tests invite roughly one fluke edge by chance alone, so a single lit-up row means little while a flat result across a decade means a lot. This panel exists because it is the one thing paid astrology platforms never ship - at real sample sizes the claims usually flatten, and that is precisely the information worth having before you let any of it near a position.',
     'diag-tab':          '<strong>Diagnostics</strong>Shows only the source named in DATA_SOURCE (nse, fyers or zerodha): its login and token, the live stream (last ticks, subscriptions, reconnects, watchdog actions), API calls made today against that broker\'s limits, the caches that keep those calls down, and the recent stream events. Everything is read from the server\'s memory, so opening this tab costs no broker call. The data audit below runs the same checks as FEED CHECK for the index selected at the top. Green = fine, amber = worth a look, red = something is broken.',
-    'reset-defaults':    '<strong>Reset Defaults</strong>Restores every alert and chart setting on THIS browser to the current recommended values, switches back to the bright theme, then reloads. It exists because settings are saved per browser in localStorage, which is normally what you want - a code update should not overwrite values you tuned - but it also means shipped default changes never reach a browser that has already run the dashboard, so you keep seeing old values after an update. <b>Your data is deliberately not touched:</b> trade journal, stock watchlist, suggestion scorecard, paper trades, the astro-lab history, the fresh-flow log, your Scalper notes and entry log all survive. So do your Scalper stop and target distances and the desk limits, because those decide what happens to real orders. Only the settings keys are cleared, including the Scalper chart and order-ticket preferences (lots return to 1) and the Home strike grid. Any other dashboard tab open in this browser reloads too. Other computers are unaffected, so you can reset one machine and leave a second on its own tuning. The confirmation dialog lists exactly what will be reset and what will be kept before anything happens. Defaults it restores include: the Home chart on <b>Basic</b> (only VWAP, Squeeze, WaveTrend, Zones, Prep card, Turn times, Trend ribbon, EMA100, EMA200 and Fib on; every other overlay off; EMA crossover periods fast 5 / slow 13 when you turn it on), with the previous-day range; PVSRA candle colouring OFF; Pivots OFF in the alert chart sources; context-pane clock watermark at 30. Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed (▸ Strikes opens it). The daily prep log (bias history and checklists) is kept.',
+    'reset-defaults':    '<strong>Reset Defaults</strong>Restores every alert and chart setting on THIS browser to the current recommended values, switches back to the bright theme, then reloads. It exists because settings are saved per browser in localStorage, which is normally what you want - a code update should not overwrite values you tuned - but it also means shipped default changes never reach a browser that has already run the dashboard, so you keep seeing old values after an update. <b>Your data is deliberately not touched:</b> trade journal, stock watchlist, suggestion scorecard, paper trades, the astro-lab history, the fresh-flow log, your Scalper notes and entry log all survive. So do your Scalper stop and target distances and the desk limits, because those decide what happens to real orders. Only the settings keys are cleared, including the Scalper chart and order-ticket preferences (lots return to 1) and the Home strike grid. Any other dashboard tab open in this browser reloads too. Other computers are unaffected, so you can reset one machine and leave a second on its own tuning. The confirmation dialog lists exactly what will be reset and what will be kept before anything happens. Defaults it restores include: the Home chart on <b>Basic</b> (only VWAP, VWAP σ, Squeeze, WaveTrend, Zones, Prep card, Turn times, Trend ribbon, EMA100, EMA200 and Fib on; every other overlay off; EMA crossover periods fast 5 / slow 13 when you turn it on), with the previous-day range; PVSRA candle colouring OFF; Pivots OFF in the alert chart sources; context-pane clock watermark at 30. Mute everything ON (alerts still pop up, silently); Home chart Fib ON; both strike grids (Home and Scalper) Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed (▸ Strikes opens it). The daily prep log (bias history and checklists) is kept.',
     'enable-all':        '<strong>Enable ALL alert types</strong>One switch that turns on every alert TYPE - chart level sources, fresh-flow categories, and the rest - regardless of the individual boxes. It is ON by default, which is the right starting point: hear everything, then narrow down once you know what is noise for you. <b>Your individual selections are never overwritten</b>, only bypassed, so unticking this restores exactly the setup you had, and the affected controls dim while it is on to show they are being ignored rather than silently disagreeing with what you hear. <b>The per-index filter is deliberately NOT affected by this.</b> "Which alert types do I want" and "which instrument do I care about" are separate questions: you might want every alert type but only for NIFTY, and letting this switch override the index selection would make that impossible. Mute is different again - it silences this browser entirely and overrides everything.',
     'index-alerts':      '<strong>Per-index alert filter</strong>Which indices this browser will announce. The server polls several indices and streams alerts for all of them, so a BANKNIFTY flow alert can reach you while you are studying NIFTY. Unticking an index is a <b>local mute</b>: the server keeps detecting it, the alert is still logged and still toasts, and other computers are unaffected - only the voice is suppressed here. <b>Only the index I am viewing</b> is the stricter setting: it follows the top tab, so switching instrument automatically silences the rest and you never have to remember to re-tick anything. Use the per-index boxes when you watch two instruments and want both audible; use active-only when you want the dashboard to speak about exactly what is in front of you.',
     'level-voice':       '<strong>Speak level touches</strong>Controls the spoken announcement when price reaches a level - a pivot, a CPR band, an OI wall, a 9:20 line or a sigma edge. <b>Which</b> levels announce is set in the card above; this controls the wording and whether they are spoken at all on this browser. <b>Include the price</b> gives "Resistance 1 touched at 24542" instead of just "Resistance 1 touched" - useful when the alert reaches you away from the screen. <b>Include distance from spot</b> adds "42 points below spot", which matters when several levels sit close together and you need to know which one without looking. The test button speaks a sample phrase using your current settings, so you can hear the wording before a real touch happens, and it reports plainly if voice is off or audio is not unlocked on this machine.',

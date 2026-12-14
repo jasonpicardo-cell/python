@@ -1060,7 +1060,8 @@ console.log(JSON.stringify({
           lg[0] == "T2" and lg[1] == round((0.5 * (115 - 100 - 1) + 0.5 * (130 - 100 - 1)) * 65) and lg[2] == 1 and lg[3] == 1 and lg[4] == 1, str(lg))
     check("entry alerts: banner, two-read hold, one per direction, cooldown",
           "_seBanner(s)" in dsrc and "if (h.n < R.holdReads || now - h.since < R.holdMs) continue;" in dsrc and "cooldownMs: 300000" in dsrc)
-    check("cost defaults: STT 0.1% and exchange 0.03503% on options", "sttPct: 0.1, exchPct: 0.03503" in dsrc)
+    check("cost defaults: STT 0.15% and exchange 0.03553% on options, older saved defaults moved up",
+          "sttPct: 0.15, exchPct: 0.03553" in dsrc and "sv.sttPct === 0.0625 || sv.sttPct === 0.1) sv.sttPct = 0.15" in dsrc)
 
 def test_entry_alert_discipline():
     """Trade-entry popup: a setup must stay ready 20 s / 3 reads; one move is
@@ -3909,7 +3910,7 @@ console.log(JSON.stringify({{alma: r.alma, dev: r.dev, atr: r.atr,
           and T["glow"]["width"] == 4 and T["glow"]["color"] == "trend" and T["keepPositions"] == 1 and len(js["pos"]) == 1)
     check("trend ribbon: drawn on the candle chart with a toggle (on by default)",
           'id="chk_ttr"' in d and "if (_ttrL) svg += _ttrL.under;" in d and "if (_ttrL) svg += _ttrL.over;" in d
-          and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
+          and "const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
 
 
 def test_ctx_clock():
@@ -4528,7 +4529,7 @@ console.log(JSON.stringify(R));
           'id="sqzPaneBody"' in d and 'id="chk_sqz"' in d and 'data-indset="sqz"' in d and "_indRegister('sqz'" in d
           and "key: 'sqzCfgV1'" in d and "'sqzCfgV1',            //" in d and "['sqzXM', 'sqz']" in d
           and "#sqzPaneBody g.xzc" in d and "${_xClip('xclipQ', W, padL, padR, H)}<g class=\"xzc\">" in d
-          and "'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
+          and "'turnTimes', 'emaX', 'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d)
     check("dashboard: divergences on closed bars, drawn in the pane and on the price (candles and Renko)",
           "const closedN = _chart.liveBar ? cs.length - 1 : cs.length;" in d
           and d.count("_sqzPriceDivSvg(cs, ") == 3 and "if (!_chart.show.sqz || !SQZ.div.onPrice" in d)
@@ -4632,15 +4633,15 @@ console.log(JSON.stringify(R));
           and "if (!onS && !onW) return '';" in pane)
     check("dashboard: WaveTrend toggle (default on) + ⚙, registered with its key, Reset Defaults clears it; pane grows when it is on",
           'id="chk_wt"' in d and 'data-indset="wt"' in d and "_indRegister('wt'" in d and "key: 'wtCfgV1'" in d
-          and "'wtCfgV1',             //" in d and "'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d
+          and "'wtCfgV1',             //" in d and "'ttr', 'sqz', 'wt', 'pdZones'" in d and "const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d
           and "Math.round(k.H * (_chart.show.wt ? 0.34 : 0.25)) + 10" in d)
 
     check("dashboard: γ-SUP/γ-RES have a toggle (default on) honoured by both the candle and Renko charts",
           'id="chk_gamLadder"' in d and "'pdPrep', 'gamLadder']" in d and d.count("show.gamLadder") == 2 and "k === 'gamLadder' && _chart.show[k] === undefined" in d)
 
-    check("dashboard: the Home chart defaults to Basic (so Reset Defaults restores it): the shipped show set is Basic's, and the Basic checkbox, the default and the rev 4 update share one list; Basic leaves only VWAP/Squeeze/WaveTrend/Zones/Prep card/Turn times/ribbon/EMA100/EMA200/Fib on, and is not persisted",
+    check("dashboard: the Home chart defaults to Basic (so Reset Defaults restores it): the shipped show set is Basic's, and the Basic checkbox, the default and the rev 4 update share one list; Basic leaves only VWAP/VWAP σ/Squeeze/WaveTrend/Zones/Prep card/Turn times/ribbon/EMA100/EMA200/Fib on, and is not persisted",
           "show: Object.assign(_chartBasicShow(), { pivotType: 'camarilla' })" in d
-          and "const _CHART_BASIC_KEEP = ['vwap', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d
+          and "const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];" in d
           and "const KEEP = _CHART_BASIC_KEEP, ALL = _CHART_BASIC_ALL;" in d
           and d.index("const _CHART_BASIC_ALL = [") < d.index("(function _defaultsRev() {")
           and 'id="chkBasic" data-nopersist="1"' in d and "[id]:not([data-nopersist])" in d)
@@ -4671,20 +4672,28 @@ x = localStorage.dump(); out.d = { m: x.masterMute, c: JSON.parse(x.chartCfg), h
 localStorage = mk({ defaultsRevV1: '2', nse_theme: 'dark', masterMute: '0', homeGridPrefV1: JSON.stringify({ c: false, n: 7 }) });
 """ + mig + """
 out.e = localStorage.dump();
+// rev 5: on the old Basic set / on it only in the replayed ticks / on a custom set
+const old = Object.assign(_chartBasicShow(), { vwapBand: false }), tick = s => Object.fromEntries(Object.entries(s).map(([k, v]) => ['chk_' + k, v]));
+const run5 = init => { localStorage = mk(Object.assign({ defaultsRevV1: '4' }, init));
+""" + mig + """
+  const x = localStorage.dump(); return [x.chartCfg ? JSON.parse(x.chartCfg).show.vwapBand : null, x.uiStateV1 ? JSON.parse(x.uiStateV1).chk.chk_vwapBand : null, x.defaultsRevV1]; };
+const J = JSON.stringify, cust = Object.assign({}, old, { cpr: true });
+out.f = [run5({ chartCfg: J({ show: old }), uiStateV1: J({ chk: tick(old) }) }), run5({ uiStateV1: J({ chk: tick(old) }) }), run5({ chartCfg: J({ show: cust }), uiStateV1: J({ chk: tick(cust) }) })];
 console.log(JSON.stringify(out));"""
         rd = subprocess.run(["node", "-e", jsd], capture_output=True, text=True, timeout=20)
         od = json.loads(rd.stdout or "null") or {"err": rd.stderr[-600:]}
         A = od.get("a") or {}
         BU = {"chk_" + k: v for k, v in BS.items()}
-        check("defaults update (once per browser per rev): rev 1 Fib on, Mute everything on, both strike grids Hide 50 off; rev 2 both grids Depth 20 and the Home grid collapsed; in the saved prefs and in uiStateV1; other saved settings untouched; rev 3 the bright theme (a saved dark choice dropped once, a later one kept); rev 4 the Home chart on Basic (saved overlays and replayed ticks, other ticks kept); a browser already on rev 1, 2 or 3 gets only the newer revs (its mute / Fib / Hide 50 / Depth / theme choices stay); runs once, so later choices stick; listed for Reset Defaults",
+        check("defaults update (once per browser per rev): rev 1 Fib on, Mute everything on, both strike grids Hide 50 off; rev 2 both grids Depth 20 and the Home grid collapsed; in the saved prefs and in uiStateV1; other saved settings untouched; rev 3 the bright theme (a saved dark choice dropped once, a later one kept); rev 4 the Home chart on Basic (saved overlays and replayed ticks, other ticks kept); rev 5 VWAP σ on where the chart is on the old Basic set, a custom set left alone; a browser already on rev 1, 2 or 3 gets only the newer revs (its mute / Fib / Hide 50 / Depth / theme choices stay); runs once, so later choices stick; listed for Reset Defaults",
               A.get("c") == {"interval": 3, "show": BS} and A.get("h") == {"c": True, "n": 20, "h50": False}
-              and A.get("p") == {"lots": 3, "gridN": 20, "hide50": False} and A.get("m") == "1" and A.get("r") == "4" and A.get("t") == ""
+              and A.get("p") == {"lots": 3, "gridN": 20, "hide50": False} and A.get("m") == "1" and A.get("r") == "5" and A.get("t") == ""
               and A.get("u") == {"chk": {"masterMute": True, "hgH50": False, **BU}, "sel": {"hgN": "20"}, "num": {}}
-              and od.get("b") == {"m": "0", "h": {"n": 3}, "t": "dark"} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "4"}
-              and od.get("e") == {"defaultsRevV1": "4", "masterMute": "0", "homeGridPrefV1": '{"c":false,"n":7}'}
+              and od.get("b") == {"m": "0", "h": {"n": 3}, "t": "dark"} and od.get("c") == {"masterMute": "1", "defaultsRevV1": "5"}
+              and od.get("e") == {"defaultsRevV1": "5", "masterMute": "0", "homeGridPrefV1": '{"c":false,"n":7}'}
               and od.get("d") == {"m": "0", "c": {"show": BS}, "h": {"c": True, "n": 20, "h50": True}, "p": {"lots": 2, "gridN": 20, "hide50": True},
-                                  "u": {"chk": {"hgH50": True, **BU}, "sel": {"hgN": "20"}}, "r": "4"}
-              and BS["vwap"] and BS["orbFib"] and not BS["cpr"] and not BS["walls"] and len(BK) == 10
+                                  "u": {"chk": {"hgH50": True, **BU}, "sel": {"hgN": "20"}}, "r": "5"}
+              and od.get("f") == [[True, True, "5"], [None, True, "5"], [False, False, "5"]]
+              and BS["vwap"] and BS["orbFib"] and not BS["cpr"] and not BS["walls"] and len(BK) == 11 and BS["vwapBand"]
               and d.index("(function _defaultsRev() {") < d.index("const _CHART_CFG = 'chartCfg';") and "'defaultsRevV1'," in d, str(od))
     except Exception as ex:  # noqa: BLE001
         check("defaults update runs in node", False, str(ex))
@@ -4926,6 +4935,89 @@ def test_header_spot_follows_ticks():
     k = d.index("function renderWatchlist()")
     check("header sync: a watchlist rebuild uses the live spot for the active symbol",
           "liveSp" in d[k:k + 1800] and "fmtPrice(liveSp)" in d[k:k + 3000])
+
+
+def test_index_switch_keeps_bars_apart():
+    """2026-12-14, seen live: after NIFTY -> BANKNIFTY the old index's ticks went into the new index's bars until its
+    chain arrived (range 38,752 pts, "first hour so far -38719 pts"), and a late bar reply could replace the chart."""
+    d = open(DASH, encoding="utf-8").read()
+    fn = lambda name: _js_func(d, name)
+    js = ("""
+const state = { symbol: 'BANKNIFTY', lastData: { symbol: 'NIFTY', underlying_value: 25950, strikes: [] } };
+let mode = 'index', replies = [], drawn = 0; const window = {}; const SEC = Math.floor(Date.now() / 1000);
+const anchor = Math.floor((SEC + 19800) / 86400) * 86400 - 19800 + 555 * 60, T = anchor + Math.floor((SEC - anchor) / 60) * 60;
+const bars = p => [{ t: T, o: p, h: p + 10, l: p - 10, c: p, v: 1 }];
+const _chart = { interval: 1, candles: bars(64500), optionMeta: null };
+let _tokMap = { 1: { spot: true } }, _tickRaf = 1, _tickStats = { n: 0, last: 0 };
+const _recordCtx = () => {}, _chartMode = () => mode, _chartStrikeSel = () => 64500, escapeHtml = x => x;
+const _todaySessionOnly = x => x, _dedupeSortCandles = x => x, renderPriceChart = () => { drawn++; };
+const _emaCrossCheck = () => {}, _priceMaCheck = () => {}, _warmEnsure = () => {}, _pdEnsure = () => {};
+const els = { serverUrl: { value: '' } }, box = { innerHTML: '' }, document = { getElementById: () => box };
+const fetch = () => new Promise(r => replies.push(p => r({ json: async () => p })));
+"""
+          + "\n".join(fn(n) for n in ("_applyTicks", "_chartLiveExtend", "_chartKey")) + "\nconst _fetchOptionCandles = () => {};\nasync " + fn("fetchCandles") + """
+(async () => {
+  const span = () => _chart.candles[0].h - _chart.candles[0].l, out = {};
+  _applyTicks({ 1: { ltp: 25955 } }); out.old = span(); out.oldSpot = state.lastData.underlying_value;
+  state.lastData = { symbol: 'BANKNIFTY', underlying_value: 64500, strikes: [] };
+  _applyTicks({ 1: { ltp: 64520 } }); out.own = span();
+  mode = 'CE'; _chart.candles = bars(120); _applyTicks({ 1: { ltp: 64520 } }); out.opt = span(); mode = 'index';
+  state.symbol = 'NIFTY'; _chart.candles = []; const a = fetchCandles(true);
+  state.symbol = 'BANKNIFTY'; _chart.candles = []; const b = fetchCandles(true);
+  replies[1]({ candles: bars(64500) }); await b; replies[0]({ candles: bars(25950) }); await a;
+  out.late = _chart.candles[0].c; out.drawn = drawn;
+  console.log(JSON.stringify(out));
+})();""")
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    try:
+        o = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:  # noqa: BLE001
+        o = {}
+    check("index switch: the old index's ticks do not touch the new index's bars; its own ticks do",
+          o.get("old") == 20 and o.get("oldSpot") == 25950 and o.get("own") == 30, str(o) + r.stderr[:400])
+    check("option chart: the index price is never written into option bars", o.get("opt") == 20, str(o))
+    check("index switch: a bar reply for the previous index is dropped when it arrives late", o.get("late") == 64500 and o.get("drawn") == 1, str(o))
+    pc = fn("_renderPriceChartInner")
+    check("day trend banner: drawn with the chart, from the same bars as its badge, and cleared on a switch",
+          "renderDayTrend();" in pc and "renderDayTrend();                            // \"waiting for candles\"" in d
+          and "else if (_tokSym !== state.symbol) _tokMap = {};" in d)
+
+
+def test_one_charge_table():
+    """Paper trades and the Builder charged STT at 0.0125% and a manual close charged the entry twice; every estimate
+    now uses nse_trade.CHARGES and the exit is costed on its own side and price."""
+    sys.path.insert(0, HERE)
+    import nse_chain_server as S, nse_trade as N
+    d = open(DASH, encoding="utf-8").read()
+    leg = lambda a, p, k=26000: {"action": a, "option_type": "CE", "strike": k, "qty_lots": 2, "premium": p, "expiry": "29-Dec-2026", "instrument_type": "OPTION"}
+    legs = [leg("SELL", 100), leg("BUY", 40, 26200)]
+    q = 130
+    entry = S._compute_brokerage_cost(legs, 65)
+    check("charges: a paper entry costs what nse_trade says: STT on the sold leg only",
+          abs(entry - N.est_charges(40 * q, 100 * q, 2)) < 0.01 and entry > 100 * q * 0.0015 + 40, str(entry))
+    out = S._paper_exit_cost(legs, 65, [(20.0, False), (5.0, False)])
+    held = S._paper_exit_cost(legs, 65, [(250.0, True), (50.0, True)])
+    mixed = S._paper_exit_cost(legs, 65, [(250.0, True), (50.0, False)])
+    check("charges: the exit is the other side at the exit price; a settled leg pays no order, only exercise STT when bought",
+          abs(out - N.est_charges(20 * q, 5 * q, 2)) < 0.01 and abs(held - 50 * q * 0.0015) < 0.01
+          and abs(mixed - N.est_charges(0, 50 * q, 1)) < 0.01, str((out, held, mixed)))
+    keep = S._cached_chain, S.RUN_DATA_SOURCE, S._leg_settlement
+    try:
+        S.RUN_DATA_SOURCE = "zerodha"; S._leg_settlement = lambda *a: (False, None)
+        S._cached_chain = lambda *a, **k: ({"strikes": [{"strike": 26000, "ce_ltp": 20}, {"strike": 26200, "ce_ltp": 5}]}, None)
+        marks = []
+        pnl = S._compute_open_trade_pnl({"id": "x", "symbol": "NIFTY", "lot_size": 65, "legs": legs}, marks)
+    finally:
+        S._cached_chain, S.RUN_DATA_SOURCE, S._leg_settlement = keep
+    check("charges: closing a paper trade prices the exit from the same quotes as its P&L",
+          pnl == (80 - 35) * q and marks == [(20.0, False), (5.0, False)]
+          and "_paper_exit_cost(trade[\"legs\"], trade[\"lot_size\"], marks)" in open(SRV, encoding="utf-8").read(), str((pnl, marks)))
+    js = re.search(r"const _CHG = .*?;\n", d).group(0) + _js_func(d, "computeBrokerageCost") + _js_func(d, "scCharges") + """
+const L = [{ action: 'SELL', premium: 100, qty_lots: 2 }, { action: 'BUY', premium: 40, qty_lots: 2 }];
+console.log(JSON.stringify([computeBrokerageCost(L, 65).total, scCharges(40 * 130, 100 * 130, 2)]));"""
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+    o = json.loads(r.stdout) if r.returncode == 0 else [0, 0]
+    check("charges: the Builder and the Scalping tab agree with the server", all(abs(x - entry) < 0.02 for x in o), str(o) + r.stderr[:300])
 
 
 def test_muted_price_alert_popup():
@@ -6547,8 +6639,8 @@ console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls
         o = json.loads(r.stdout.strip().splitlines()[-1])
     except Exception:  # noqa: BLE001
         o = {"err": r.stderr[-300:]}
-    check("chart settings: saved overlays merge over the defaults one level deep (a key the save predates keeps its default: squeeze / ribbon on, walls / VWAP bands off); a saved interval or poll the chart does not offer falls back; no save = Basic (VWAP, EMA200 on; cone, BB off)",
-          o.get("a") == [1, 5, False, False, False, True, True, 8, 13] and o.get("b") == [5, 2, False, False] and o.get("c") == 1
+    check("chart settings: saved overlays merge over the defaults one level deep (a key the save predates keeps its default: squeeze / ribbon / VWAP bands on, walls off); a saved interval or poll the chart does not offer falls back; no save = Basic (VWAP, EMA200 on; cone, BB off)",
+          o.get("a") == [1, 5, False, False, True, True, True, 8, 13] and o.get("b") == [5, 2, False, False] and o.get("c") == 1
           and o.get("e") == [False, True, True, False, "camarilla"], str(o))
 
     # NSE's lot-size CSV (since late 2026 a PDF at that address): a failure is remembered, so a chain poll does not re-download it
@@ -6639,7 +6731,7 @@ console.log(JSON.stringify({ a: [a.interval, a.pollSec, a.show.cpr, a.show.walls
 
 
 def main():
-    for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
+    for fn in (test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_aggressor_flow, test_iv_solver, test_no_shadowed_imports,
                test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_strike_picker, test_entry_alert_discipline, test_ctx_and_intervals, test_book_heavyweights, test_pcr_smooth, test_market_direction, test_traffic_light, test_turn_model, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_ema_cross, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_pd_structure_psychology, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes):
