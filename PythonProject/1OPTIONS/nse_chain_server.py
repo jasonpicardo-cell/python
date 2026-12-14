@@ -11375,6 +11375,8 @@ def main():
             _acc.wrap_listener(server, _acc.server_context(_cert, _key))
             server._tls = True
             _scheme = "https"
+            if _own:        # own thread: the password prompt must not hold up the server
+                threading.Thread(target=_acc.trust_cert, args=(_cert,), daemon=True).start()
             print(f"[tls] http://...:{args.port} redirects to https://...:{args.port}")
         except Exception as e:  # noqa: BLE001
             print(f"[tls] HTTPS could NOT be started ({type(e).__name__}: {e}) - exiting rather than serving plain http by mistake")

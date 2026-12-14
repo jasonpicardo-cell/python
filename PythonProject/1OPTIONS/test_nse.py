@@ -2573,6 +2573,44 @@ def test_remote_access():
         check("access: a self-signed certificate is made covering localhost, the LAN address and the public IP; reused; remade when the IP changes; loads as a TLS 1.2+ server context",
               "203.0.113.7" in ips and "127.0.0.1" in ips and "localhost" in dns and same and "203.0.113.8" in ips2
               and ctx.minimum_version == _ssl.TLSVersion.TLSv1_2 and oct(os.stat(key).st_mode & 0o777) == "0o600")
+        # every new certificate needs the owner's approval again, so a known address must not make one
+        m2 = os.path.getmtime(cert); body2 = open(cert, "rb").read()
+        os.environ["NSE_PUBLIC_IP"] = "203.0.113.7"
+        dns3, ips3 = A.ensure_cert(cert, key)
+        back = open(cert, "rb").read() == body2 and {"203.0.113.7", "203.0.113.8"} <= set(ips3)
+        os.utime(cert, (m2 - 780 * 86400,) * 2)
+        A.ensure_cert(cert, key)
+        check("access: going back to an earlier address keeps the certificate; one about to expire is remade",
+              back and open(cert, "rb").read() != body2)
+        # trusting it on a Mac: a fake `security`, the real keychain is never touched
+        import contextlib, io, types
+        def fake(trusted, add_rc=0):
+            st = {"ok": trusted, "cmds": [], "stdin": True}
+            def run(cmd, **kw):
+                st["cmds"].append(cmd); st["stdin"] = st["stdin"] and kw.get("stdin") is A.subprocess.DEVNULL
+                if cmd[1] == "add-trusted-cert":
+                    st["ok"] = add_rc == 0
+                    return types.SimpleNamespace(returncode=add_rc, stderr="User canceled")
+                return types.SimpleNamespace(returncode=0 if st["ok"] else 1, stderr="")
+            return st, run
+        def boom(cmd, **kw): raise A.subprocess.TimeoutExpired(cmd, 1)
+        plat = A.sys.platform
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                A.sys.platform = "darwin"
+                s1, r1 = fake(True); a1 = A.trust_cert(cert, r1)
+                s2, r2 = fake(False); a2 = A.trust_cert(cert, r2)
+                s3, r3 = fake(False, 1); a3 = A.trust_cert(cert, r3)
+                a4 = A.trust_cert(cert, boom)
+                A.sys.platform = "linux"
+                s5, r5 = fake(False); a5 = A.trust_cert(cert, r5)
+        finally:
+            A.sys.platform = plat
+        add = [c for c in s2["cmds"] if c[1] == "add-trusted-cert"]
+        check("access: the certificate is trusted only when it is not already, for SSL only; a refusal or timeout is reported, never raised; nothing off a Mac",
+              (a1, a2, a3, a4, a5) == ("trusted", "added", "failed", "failed", "") and len(s1["cmds"]) == 1 and not s5["cmds"]
+              and len(add) == 1 and add[0][add[0].index("-p") + 1] == "ssl" and "-d" not in add[0] and s2["stdin"]
+              and "User canceled" in out.getvalue(), str((a1, a2, a3, a4, a5)))
         # the openssl-command fallback (no 'cryptography' package) makes a usable one too
         c2, k2 = os.path.join(tmp, "o.crt"), os.path.join(tmp, "o.key")
         try:
@@ -2591,6 +2629,7 @@ def test_remote_access():
           ssrc.count("if not _acc.guard(self, getattr(self.server, \"_tls\", False)):") == 3)
     check("server: HTTPS is wired - handshake in the client's own thread, never plain http by mistake, own-loopback call follows the scheme",
           "_acc.wrap_listener(server, _acc.server_context(_cert, _key))" in ssrc and "_acc.handshake(request)" in ssrc
+          and "threading.Thread(target=_acc.trust_cert, args=(_cert,), daemon=True).start()" in ssrc
           and "exiting rather than serving plain http by mistake" in ssrc and "_ssl._create_unverified_context() if _tls else None" in ssrc)
 
 

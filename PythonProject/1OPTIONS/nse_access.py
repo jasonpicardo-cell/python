@@ -24,7 +24,8 @@ Rules (all enforced before any route runs):
 
 HTTPS: NSE_HTTPS=1 serves TLS 1.2+ with a certificate from tls/ (made for you
 on first start - self-signed, valid for localhost, this machine's LAN address
-and anything in NSE_PUBLIC_IP / NSE_PUBLIC_HOST), or with your own files via
+and anything in NSE_PUBLIC_IP / NSE_PUBLIC_HOST; on a Mac the server also has
+it trusted, see trust_cert), or with your own files via
 NSE_TLS_CERT / NSE_TLS_KEY (for example a Let's Encrypt certificate). A plain
 http:// request on the same port is sent to https:// (see redirect_plain_http).
 """
@@ -37,6 +38,7 @@ import re
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -327,18 +329,29 @@ def _make_with_openssl(cert, key, dns, ips, days):
 
 
 def ensure_cert(cert, key, days=800):
-    """Make the self-signed certificate if it is missing or no longer covers
-    this machine's names. Returns the names it covers."""
+    """Make the self-signed certificate if it is missing, about to expire or
+    does not cover this machine's names. Returns the names it covers.
+
+    Names it covered before are kept: every new certificate has to be trusted
+    again (trust_cert), so going back to a known Wi-Fi address must not make one."""
     dns, ips = wanted_names()
-    sig = ",".join(dns) + "|" + ",".join(ips)
     side = cert + ".names"
-    have = ""
+    had_dns, had_ips = set(), set()
     try:
-        have = open(side, encoding="utf-8").read()
+        with open(side, encoding="utf-8") as f:
+            a, _, b = f.read().strip().partition("|")
+        had_dns, had_ips = {n for n in a.split(",") if n}, {str(ipaddress.ip_address(i)) for i in b.split(",") if i}
     except Exception:
-        pass
-    if os.path.exists(cert) and os.path.exists(key) and have == sig:
+        had_dns, had_ips = set(), set()
+    covered = set(dns) <= had_dns and set(ips) <= had_ips
+    dns, ips = sorted(had_dns | set(dns)), sorted(had_ips | set(ips))
+    try:
+        fresh = os.path.exists(key) and time.time() - os.path.getmtime(cert) < (days - 30) * 86400
+    except OSError:
+        fresh = False
+    if covered and fresh:
         return dns, ips
+    sig = ",".join(dns) + "|" + ",".join(ips)
     os.makedirs(os.path.dirname(cert), exist_ok=True)
     try:
         _make_with_cryptography(cert, key, dns, ips, days)
@@ -351,6 +364,34 @@ def ensure_cert(cert, key, days=800):
     with open(side, "w", encoding="utf-8") as f:
         f.write(sig)
     return dns, ips
+
+
+def trust_cert(cert, run=subprocess.run):
+    """Mac only: have this machine's browsers accept our own certificate, so
+    Safari does not say "This connection is not private". Does nothing if it is
+    trusted already. Otherwise adds it to the login keychain, for SSL only;
+    macOS itself asks for the password or Touch ID, which a program cannot (and
+    should not) skip. Superseded certificates are left in the keychain: their
+    private key was overwritten, so nobody can use them.
+    Returns "trusted", "added", "failed" or "" (not a Mac)."""
+    if sys.platform != "darwin":
+        return ""
+    quiet = dict(stdin=subprocess.DEVNULL, capture_output=True, text=True)     # stdin is the Kite login's
+    check = ["/usr/bin/security", "verify-cert", "-c", cert, "-p", "ssl", "-s", "127.0.0.1", "-L", "-q"]
+    try:
+        if run(check, timeout=30, **quiet).returncode == 0:
+            return "trusted"
+        print("[tls] new certificate: approve the macOS password / Touch ID prompt so Safari trusts it")
+        r = run(["/usr/bin/security", "add-trusted-cert", "-r", "trustRoot", "-p", "ssl",
+                 "-k", os.path.expanduser("~/Library/Keychains/login.keychain-db"), cert], timeout=600, **quiet)
+        if r.returncode == 0 and run(check, timeout=30, **quiet).returncode == 0:
+            print("[tls] certificate trusted on this Mac - reload the page if Safari showed a warning")
+            return "added"
+        why = (r.stderr or "").strip() or f"exit {r.returncode}"
+    except Exception as e:  # noqa: BLE001
+        why = f"{type(e).__name__}: {e}"
+    print(f"[tls] certificate NOT trusted ({why}) - Safari will warn; asked again at the next start")
+    return "failed"
 
 
 def server_context(cert, key):
