@@ -1351,6 +1351,41 @@ def test_scalping_tab():
               and px[2] == '<td class="px">–</td>' and 'class="px pe ps"' in px[3] and "stale 40s" in px[3] and px[3].endswith('><b>46.00</b> <span>−8.0%</span></td>')
               and px[4].endswith('><b>1234.6</b></td>') and "data-f" not in "".join(px)
               and "t.get(\"ltp\"), t.get(\"prev_close\")]" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nse_adapter_zerodha.py"), encoding="utf-8").read(), str(px)[:900])
+        # grid extras: spot row, ITM tint, your positions / pending orders in the LTP cell, column picker, click-to-Scalper, strike-level lines
+        jsx6 = ("const fmtInt = x => String(x), escapeHtml = x => String(x); const state = { symbol: 'NIFTY', lastData: null }; const scBase = () => '';\n" +
+                d[d.index("  const _BF = {"):d.index("\n  }\n", d.index("function _bfGrid(o)")) + 5] + """
+        const rows = [24800, 24900, 25000, 25100, 25200].map(k => ({ strike: k, ce_symbol: 'C' + k, pe_symbol: 'P' + k, ce_ltp: 300 - (k - 24800) / 2, pe_ltp: 50 + (k - 24800) / 2 }));
+        const held = { positions: [{ inst: 'C25100', side: 'long', lots: 2, avg: 100, pnl: 1300 }, { inst: 'P25200', side: 'short', lots: 1, avg: 90, pnl: -250 }],
+                       pending: [{ spec: { inst: 'P24900', side: 'BUY', lots: 1 }, trig: { kind: 'premium', op: 'le', level: 50 } }] };
+        const h = _bfGrid({ d: { strikes: rows }, rows, atm: 25000, expiry: 'E', book: {}, spot: 25040, hide: ['rg', 'oi'], held, click: 'Open {k} on the Scalper' });
+        const trs = h.split('<tbody>')[1].split('<tr class="').slice(1).map(x => x.slice(0, x.indexOf('"')).trim() + '|' + ((x.match(/data-k="(\\d+)"/) || [])[1] || ''));
+        const row = k => h.split('<tr class=').find(x => x.includes('data-k="' + k + '"')) || '';
+        const full = _bfGrid({ d: { strikes: rows }, rows, atm: 25000, expiry: 'E', book: {}, spot: 24700 });
+        const out = { trs, spl: (h.match(/<tr class="spl"><td colspan="(\\d+)"><\\/td><td class="sk"><span[^>]*>spot ([^<]*)<\\/span><\\/td><td colspan="(\\d+)"><\\/td><\\/tr>/) || []).slice(1), outside: full.includes('class="spl"'),
+          heads: (h.match(/<th /g) || []).length, cs: (h.match(/colspan="(\\d+)" class="ce"/) || [])[1], noRange: !/>Range<|>OI</.test(h), rg: /class="rg/.test(h),
+          long: (row(25100).split('data-k')[0].match(/<td class="px ce[^"]*"[^>]*>.*?<\\/td>/) || [''])[0], short: (row(25200).split('data-k')[1].match(/<td class="px pe[^"]*"[^>]*>.*?<\\/td>/) || [''])[0],
+          pend: (row(24900).split('data-k')[1].match(/<td class="px pe[^"]*"[^>]*>.*?<\\/td>/) || [''])[0], tip: /data-k="25000" title="Open 25000 on the Scalper"/.test(h),
+          pick: _bfColPick(['rg', 'px'], k => `data-hc="${k}"`) };
+        const T0 = Date.now() / 1000; _BFL = { sym: 'NIFTY', at: T0, ce: { 25100: { rank: 1 } }, pe: { 25100: { rank: 2 }, 24900: { rank: 3 } } };
+        out.lv = _bfLevels('NIFTY'); out.other = _bfLevels('BANKNIFTY'); _BFL.at = T0 - 31; out.old = _bfLevels('NIFTY');
+        console.log(JSON.stringify(out));""")
+        r6 = _sp.run(["node", "-e", jsx6], capture_output=True, text=True, timeout=20)
+        o6 = json.loads(r6.stdout or "null") or {"err": r6.stderr[-800:]}
+        check("strike grids: a thin spot row between the two strikes around spot (none when spot is off the grid); ITM calls below / puts above tinted (itc / itp, not the ATM row); columns can be hidden (bid / offer / ratio always stay); your position (signed lots, P&L) and pending orders sit in the LTP cell; the Home grid's strike cell opens the Scalper",
+              o6.get("trs") == ["itc|24800", "itc|24900", "atm|25000", "spl|", "itp|25100", "itp|25200"] and o6.get("spl") == ["6", "25,040.00", "6"] and o6.get("outside") is False
+              and o6.get("heads") == 15 and o6.get("cs") == "6" and o6.get("noRange") and not o6.get("rg")
+              and 'class="px ce ps hd"' in o6.get("long", "") and '<em class="up" title="Long 2 lots @ 100.00 · P&amp;L' not in o6.get("long", "") and '<em class="up" title="Long 2 lots @ 100.00 · P&L ₹1,300 at the engine\'s mark">+2L +1.3k</em>' in o6.get("long", "")
+              and '<em class="dn" title="Short 1 lot @ 90.00 · P&L ₹−250 at the engine\'s mark">−1L −250</em>' in o6.get("short", "")
+              and '<em class="hq" title="Pending: buy 1 lot when the premium falls to 50">◷</em>' in o6.get("pend", "") and o6.get("tip")
+              and o6.get("pick", "").count('type="checkbox"') == 5 and '<input type="checkbox" data-hc="rg"> Range' in o6.get("pick", "") and '<input type="checkbox" data-hc="oi" checked> OI' in o6.get("pick", ""),
+              str(o6)[:1500])
+        check("strike-level lines: the last live grid's ranked strikes (_BFL, 30 s, same index only), one line per strike with both sides' ranks; Home 'Strike ranks' (chk_kLines, off in Basic) and the Scalper spot chart's 'Strike levels' (pref kLines, off by default, plus the OI walls) never stretch the price scale",
+              o6.get("lv") == [{"v": 25100, "rank": 1, "lab": "① CE · ② PE 25100 book rank"}, {"v": 24900, "rank": 3, "lab": "③ PE 24900 book rank"}] and o6.get("other") == [] and o6.get("old") == []
+              and 'id="chk_kLines"' in d and "const _CHART_BASIC_ALL = ['cpr', 'walls', 'kLines'," in d and "'kLines'" not in d[d.index("const _CHART_BASIC_KEEP"):d.index("const _CHART_BASIC_ALL")]
+              and "for (const k of ['cpr', 'walls', 'kLines', 'maxpain'," in d and "if (L.ref || L.v < lo * 0.985" in d and "gridHide: [], kLines: false," in d
+              and "for (const ln of lines) { if (ln.ref) continue;" in d and "if (ln.ref && !(price >= flo && price <= fhi)) continue;" in d and "row('kLines', 'Strike levels'" in d
+              and d.count("--g-itm: rgba") == 2 and "padding: 1px 8px; border-radius: 3px; background: var(--g-amber); color: var(--g-bg);" in d and "e.target.closest('#homeGrid td')" in d and "function scFlashGo(side)" in d and "if (td.classList.contains('px')) scFlashGo(g.side);" in d
+              and "_hgSt = { positions: j.positions || [], pending: j.pending || [] };" in d and "hide: SC.pref.gridHide, held: SC.st }));" in d, str(o6)[:600])
         # top 3 x B / x S per side: red / yellow / green box from the strike column to that side's edge (_bfMax -> tr.mxc mcN / tr.mxp mpN)
         jsm = ("const fmtInt = x => x, escapeHtml = x => x; let SYM = 'NIFTY'; const state = { get symbol() { return SYM; }, lastData: { expiry: '03-Nov-2026', underlying_value: 25012, strikes: [] } };\n" +
               "const scChainOk = () => true; const SC = { spot: 25012, book: {}, pref: { selCE: 'o0' } }; const el = { style: {} }; const $sc = () => el; const scSet = (e, h) => { e.h = h; };\n" +
@@ -1372,8 +1407,8 @@ def test_scalping_tab():
         rm = _sp.run(["node", "-e", jsm], capture_output=True, text=True, timeout=20)
         om = json.loads(rm.stdout or "null") or {"err": rm.stderr[-600:]}
         check("strike grids: the top 3 books per side off their own norm (|z|, so 5x S beats 3x B) are boxed traffic-light red / yellow / green (1st / 2nd / 3rd), filled green when that contract's book is more bid-heavy than its norm (buy lean) and red when more offer-heavy (fcb / fcs / fpb / fps, per contract, both themes), from the strike column out to the CE / PE edge; only strikes within 0.8% of spot, ITM or OTM (24800 / 24700 PE at 212+ pts are not ranked; 24900 CE, ITM, is); a book with no change from its norm is never ranked, so a cold start ranks nothing; one row can carry both (strike cell split); no box without book totals or on stale cells; dark and light colours",
-              om.get("a") == ["24900:mxc mc3 fcb", "25000:atm mxc mc2 fcb mxp mp1 fps", "25200:mxc mc1 fcs"]
-              and om.get("b") == ["24900:mxc mc2 fcs mxp mp2 fpb", "25000:atm mxc mc1 fcb mxp mp1 fps"] and om.get("c") == [] and om.get("cold") == []
+              om.get("a") == ["24900:itc mxc mc3 fcb", "25000:atm mxc mc2 fcb mxp mp1 fps", "25200:itp mxc mc1 fcs"]
+              and om.get("b") == ["24900:itc mxc mc2 fcs mxp mp2 fpb", "25000:atm mxc mc1 fcb mxp mp1 fps"] and om.get("c") == [] and om.get("cold") == []
               and ".sc-grid { --g-m1: #ff3b3b; --g-m2: #ffd400; --g-m3: #22e06b; } body.light-mode .sc-grid { --g-m1: #dc2626; --g-m2: #ca8a04; --g-m3: #16a34a; }" in d
               and ".sc-grid tr.mc1 { --g-mc: var(--g-m1); }" in d and ".sc-grid tr.fcb > td:not(.k):not(.k ~ td), .sc-grid tr.fpb > td.k ~ td { box-shadow: inset 0 0 0 999px var(--g-fb); }" in d
               and "body.light-mode .sc-grid { --g-fb: rgba(5,150,105,.20); --g-fs: rgba(220,38,38,.17); }" in d and "fill ${e.z > 0 ? `green: buyers building" in d and ".sc-grid tr.mp3 { --g-mp: var(--g-m3); }" in d
@@ -1462,7 +1497,7 @@ def test_scalping_tab():
         check("strike grids default to Depth +-20 with Hide 50 off (Scalper and Home; the Home grid starts collapsed), and the caption's book shift still averages only the backtested strikes (NIFTY round hundreds, ATM +-5; twin of bias_eval.grid_rows)",
               om.get("dflt") == {"n": 29, "has50": True, "lo": 24300, "hi": 25700, "sel20": True, "unchecked": True}
               and om.get("ag") == [24500, 24600, 24700, 24800, 24900, 25000, 25100, 25200, 25300, 25400, 25500]
-              and "e200: true, gridN: 20, hide50: false," in d and "Object.assign({ c: true, n: 20, h50: false }, JSON.parse(localStorage.getItem('homeGridPrefV1')" in d
+              and "e200: true, gridN: 20, hide50: false," in d and "Object.assign({ c: true, n: 20, h50: false, hide: [] }, JSON.parse(localStorage.getItem('homeGridPrefV1')" in d
               and "v >= 1 && v <= 20 ? Math.round(v) : 20; };" in d and "Math.round(+_hgPref.n) : 20;" in d and "Depth ±20 with Hide 50 OFF; the Home strike grid starts collapsed" in d
               and "SC.pref.hide50 === true;" in d and "h50 = isNf && _hgPref.h50 === true," in d and "if (AG.has(r.strike)) SCR[" in d, str(om))
         F = o4["fresh"]
@@ -1493,7 +1528,7 @@ console.log(JSON.stringify(out));"""
         og = json.loads(_sp.run(["node", "-e", jsg], capture_output=True, text=True, timeout=20).stdout)
         check("scalping grid: clicking a CE column opens that strike's CE chart, a PE column its PE chart, the strike cell keeps the side (CE unless PE is on show); rows without a strike are ignored",
               [x and x["side"] for x in og] == ["CE", "CE", "PE", "PE", "CE", "PE", None, None] and all(x["k"] == "24500" for x in og[:6])
-              and "const g = scGridPick(e.target.closest('td')); if (!g) return; SC.pref.selCE = SC.pref.selPE = 'k' + g.k; SC.pref.chart = g.side;" in d
+              and "const td = e.target.closest('td'), g = scGridPick(td); if (!g) return; SC.pref.selCE = SC.pref.selPE = 'k' + g.k; SC.pref.chart = g.side;" in d
               and ".sc-grid tr:has(td.k[data-k]) td { cursor: pointer; }" in d, str(og))
     except Exception as ex:  # noqa: BLE001
         check("scalping grid: CE / PE cell click opens that side's chart", False, str(ex))
@@ -1692,7 +1727,7 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
             check("strike grids: OI tag beside the day range (CE before the strike, PE after it) reads WRITE / BUY / COVER / DUMP from the 15-min OI change and taker side, blank under 1% OI or a 15% lean, coloured bullish / bearish for the index (CE BUY / COVER and PE WRITE / DUMP green, the reverse red), and matches bias_eval.oi_tag; bias_eval re-tests it ('oitag') with the aggressor-confirmed writer read ('wconf')",
                   got == want == ["BUY", "WRITE", "COVER", "DUMP", None, None, None, None, "BUY"]
                   and 'class="oi bu" title="PE last 15 min: writers opening (bullish for the index) · OI +8,000 (+4.0%) · taker volume 30% buyers · OI 2,00,000. Context' in oo["pe"] and oo["none"] == '<td class="oi"></td>'
-                  and d.count("_bfOi(d, r, p)") == 2 and "_bfOi(state.lastData" not in d and ".sc-grid td.oi { color: var(--g-muted);" in d and ".sc-grid td.oi.bu { color: var(--g-up);" in d and ".sc-grid td.oi.be { color: var(--g-dn);" in d
+                  and d.count("_bfOi(d, r, p)") == 1 and "_bfOi(state.lastData" not in d and ".sc-grid td.oi { color: var(--g-muted);" in d and ".sc-grid td.oi.bu { color: var(--g-up);" in d and ".sc-grid td.oi.be { color: var(--g-dn);" in d
                   and cols == ["bu", "be", "bu", "be", "be", "bu", "be", "bu"]
                   and "oiMin: 0.01, oiImb: 0.15" in blocks[0] and '"wconf", "oitag"' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bias_eval.py"), encoding="utf-8").read(),
                   str(got) + " " + str(want) + " " + str(cols) + " " + oo["pe"][:200])
