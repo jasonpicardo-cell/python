@@ -1293,7 +1293,7 @@ def test_scalping_tab():
               and o5.get("nW") == 2 and o5.get("wC") == 95 and o5.get("wH") == 112 and o5.get("wT") and o5.get("nW2") == 2 and o5.get("fill") and o5.get("intra") == [0, 125]
               and o5.get("per") == [True, False, True, False] and o5.get("lab") == ["28 Oct", "28 Oct 26", "Oct 26", "10:15", "09:15"], str(o5))
         check("chart: the session VWAP is not drawn on D / W / M, fills find their bar by period, Auto Trade refuses a chart timeframe over 15m",
-              "if (SC.pref.vwap && !isSpot && tf < SC_DAY)" in seg and "scPeriod(f.t * 1000, tf)" in seg and "autoTf = SC.pref.tf <= 900" in seg
+              "if ((isSpot ? SC.pref.svwap : SC.pref.vwap) && tf < SC_DAY) {" in seg and "scPeriod(f.t * 1000, tf)" in seg and "autoTf = SC.pref.tf <= 900" in seg
               and "tf: keep || !autoTf ? undefined" in seg and "action !== 'exit' && !autoTf" in seg)
         js3 = "const fmtInt = x => x;\n" + seg[seg.index("function scFills"):seg.index("\n  }\n", seg.index("function scFills")) + 5] + """
         const S = { trades: [
@@ -1459,6 +1459,50 @@ def test_scalping_tab():
             ok_dk = False; odk["pyerr"] = repr(_e)
         check("strike grids, desk reads: B/E = (spread + one-lot round-trip charges, the twin of nse_trade.est_charges) ÷ delta, amber past 20% of today's remaining 68% move; Move/h = √(2 × hourly decay ÷ gamma); risk-neutral chance of expiring ITM / touching in the δ tooltip; strike bars for the rest of today (_dayMove 68% / 90%) and 1 sd to expiry (straddle × √(π/2)); 25-delta RR and fly with their 15-minute change; your options' P&L at each strike (engine P&L + Black-Scholes change) and the book's greeks, options on this index only",
               ok_dk and "if (!k || (td.classList && td.classList.contains('bk'))) return null;" in d and ".sc-grid tr.mxp > td.k ~ td:not(.bk):has(+ td.bk)::after" in d, str(odk.get("failed")) + " " + str(odk.get("pyerr", "")) + " " + str({k: odk.get(k) for k in ("bk", "bkRows", "bkCells", "lo", "xs", "em", "sk2")})[:1200])
+        # Scalper spot chart VWAP: equal weight per bar (the index has no volume), twin of nse_autotrade.vwap_bands, restarting each session
+        _vf = seg[seg.index("  function scVwapFill(all, eq) {"):seg.index("\n  }\n", seg.index("  function scVwapFill(all, eq) {")) + 5]
+        _bars = []
+        for _day, _base in ((0, 25000.0), (1, 25300.0)):
+            for _i in range(40):
+                _c = _base + 30 * math.sin(_i / 5) + _i * 0.7
+                _bars.append({"t": (1765770300 + _day * 86400 + _i * 60) * 1000, "o": _c - 1, "h": _c + 4 + _i % 3, "l": _c - 5, "c": _c, "v": 0})
+        jvw = _vf + "\nconst all = " + json.dumps(_bars) + "; scVwapFill(all, true); const eq = all.map(b => [b.vw, b.vsd, !!b.dayStart]);\n" + \
+              "const v2 = all.map(b => Object.assign({}, b, { v: 10 })); scVwapFill(v2, false); console.log(JSON.stringify({ eq, vol: v2.map(b => [b.vw, b.vsd]) }));"
+        rvw = _sp.run(["node", "-e", jvw], capture_output=True, text=True, timeout=20)
+        ovw = json.loads(rvw.stdout or "null") or {"err": rvw.stderr[-600:]}
+        try:
+            import nse_autotrade as _na
+            _pv, _ps = [], []
+            for _k in (0, 40):
+                _a, _b = _na.vwap_bands(_bars[_k:_k + 40]); _pv += _a; _ps += _b
+            ok_vw = (len(ovw["eq"]) == 80 and all(abs(e[0] - a) < 1e-6 and abs(e[1] - b) < 1e-6 for e, a, b in zip(ovw["eq"], _pv, _ps))
+                     and [e[2] for e in ovw["eq"]].count(True) == 2 and ovw["eq"][40][2] and all(v[1] is None for v in ovw["vol"]))
+        except Exception as _e:
+            ok_vw = False; ovw["pyerr"] = repr(_e)
+        check("Scalper spot chart: VWAP is the equal-weight session line (the index has no volume) with ±1σ / ±2σ bands, bar for bar the twin of nse_autotrade.vwap_bands, restarting each session; option and futures charts keep the volume VWAP; new pref keys svwap / svb, on by default, and in the Indicators menu only on the spot chart",
+              ok_vw and "scVwapFill(all, isSpot); const ind = scIndicators(all);" in seg and "vwap: true, svwap: true, svb: true, cvd: true," in seg
+              and "(spot ? row('svwap', 'VWAP (equal-weight)'" in seg and "row('svb', 'VWAP σ bands'" in seg and "if ((isSpot ? SC.pref.svwap : SC.pref.vwap) && tf < SC_DAY) {" in seg
+              and "ttr: true, svwap: true, svb: true });" in seg and 'data-x="svwap"' in seg and "Not available on the spot chart." not in seg[seg.index("row('vwap', 'VWAP'"):seg.index("row('vwap', 'VWAP'") + 200],
+              str(ovw)[:600])
+        # Home chart index VWAP: equal weight per bar too (it weighted by samples per bar until 2026-12-15), twin of nse_autotrade.vwap_bands
+        _hv = d[d.index("  function _vwapVol() {"):d.index("\n  }\n", d.index("  function _vwapBands(cs) {")) + 5]
+        # uneven samples per bar and the near future's volume laid on (as Zerodha index candles carry): neither may move the index line
+        _hb = [dict(b, n=(1 + (i % 4) * 3), v=1000 + (i % 7) * 900) for i, b in enumerate(_bars[:40])]
+        jhv = ("const _IDX_LIST = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY']; const state = { symbol: 'NIFTY' }; const _chart = { hasVolume: true, optionMeta: null };\n" + _hv
+               + "\nconst cs = " + json.dumps(_hb) + "; const s = _vwapSeries(cs), b = _vwapBands(cs);"
+               + " _chart.optionMeta = { strike: 25000 }; const so = _vwapSeries(cs); _chart.optionMeta = null; state.symbol = 'RELIANCE'; const ss = _vwapSeries(cs);"
+               + " console.log(JSON.stringify({ s, b, so, ss }));")
+        rhv = _sp.run(["node", "-e", jhv], capture_output=True, text=True, timeout=20)
+        ohv = json.loads(rhv.stdout or "null") or {"err": rhv.stderr[-600:]}
+        try:
+            _a, _b = _na.vwap_bands(_bars[:40])
+            ok_hv = (all(abs(x - y) < 1e-6 for x, y in zip(ohv["s"], _a)) and all(abs(x - y) < 1e-6 for x, y in zip(ohv["b"]["vw"], _a))
+                     and all(abs(x - y) < 1e-6 for x, y in zip(ohv["b"]["sd"], _b)) and len(ohv["s"]) == 40
+                     and abs(ohv["so"][-1] - _a[-1]) > 0.01 and ohv["so"] == ohv["ss"])   # an option or a stock keeps its real volume VWAP
+        except Exception as _e:
+            ok_hv = False; ohv["pyerr"] = repr(_e)
+        check("Home chart: the index VWAP and its sigma bands weigh every bar the same (neither samples per bar nor the future's volume on Zerodha index candles count; options and stocks keep real volume), bar for bar the twin of nse_autotrade.vwap_bands and the Scalper spot line; the chart note says equal-weight",
+              ok_hv and "c.n || 1" not in d and "VWAP = equal-weight (no index volume published)" in d and "tick-weighted" not in d, str(ohv)[:500])
         # top 3 x B / x S per side: red / yellow / green box from the strike column to that side's edge (_bfMax -> tr.mxc mcN / tr.mxp mpN)
         jsm = ("const fmtInt = x => x, escapeHtml = x => x; let SYM = 'NIFTY'; const state = { get symbol() { return SYM; }, lastData: { expiry: '03-Nov-2026', underlying_value: 25012, strikes: [] } };\n" +
               "const scChainOk = () => true; const SC = { spot: 25012, book: {}, pref: { selCE: 'o0' } }; const el = { style: {} }; const $sc = () => el; const scSet = (e, h) => { e.h = h; };\n" +
@@ -4688,7 +4732,7 @@ def test_auto_enhancements():
     give_back = trend_up[:80] + [trend_up[79] - 4 * i for i in range(1, 70)]
     # 1. VWAP bands and day type: bar-for-bar the same as the dashboard's _vwapBands / _dayType
     drive_const = re.search(r"const _DRIVE = \{[^}]*\};", d).group(0)
-    js = "const _chart = { hasVolume: false }; const _hm = t => '';\n" + drive_const + "\n" + _js_func(d, "_driveThr") + "\n" + _js_func(d, "_vwapBands") + "\n" + _js_func(d, "_dayType") + f"""
+    js = "const _chart = { hasVolume: false }; const _hm = t => '';\n" + drive_const + "\n" + _js_func(d, "_driveThr") + "\n" + _js_func(d, "_vwapVol") + "\n" + _js_func(d, "_vwapBands") + "\n" + _js_func(d, "_dayType") + f"""
 const out = [];
 for (const cs of {json.dumps([mk(trend_up), mk(rng), mk(trend_up[:20]), mk(trend_up, T0 + 1200), mk(chop_drive), mk(give_back)])}) {{
   const b = _vwapBands(cs), k = [];
@@ -6309,7 +6353,7 @@ def test_trend_audit_fixes():
           "const escapeHtml = x => String(x); const _isHistorical = () => false; const _ls = {};\n"
           "const localStorage = { getItem: k => _ls[k] ?? null, setItem: (k, v) => { _ls[k] = String(v); } };\n"
           "const box = { innerHTML: '' }; const document = { getElementById: id => id === 'dayTrendBanner' ? box : null };\n"
-          "const renderTrendRule = () => {};\n" + drive_const + "\n" + fn("_driveThr") + "\n" + fn("_vwapBands") + "\n" + fn("_dayType") + "\n"
+          "const renderTrendRule = () => {};\n" + drive_const + "\n" + fn("_driveThr") + "\n" + fn("_vwapVol") + "\n" + fn("_vwapBands") + "\n" + fn("_dayType") + "\n"
           + fn("_dayTrendRead") + "\n" + fn("renderDayTrend") + f"""
 const out = {{}};
 _chart.candles = {json.dumps(mk(up))}; box._last = null; renderDayTrend(); out.up = box.innerHTML;

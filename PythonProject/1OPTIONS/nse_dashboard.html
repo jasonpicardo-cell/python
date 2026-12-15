@@ -18908,12 +18908,17 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     renderPdPrep();
   });
 
+  // Real volume to weigh by: an option, or a stock. An INDEX has none of its own: on Zerodha its candles carry the near future's
+  // volume (laid on by the adapter), and weighting by that drew a futures-volume VWAP ~13 points off the equal-weight line Auto
+  // Trade's VWAP sigma was tested on (nse_autotrade.vwap_bands). Since 2026-12-15 an index weighs every bar the same, here and on
+  // the Scalper spot chart (scVwapFill eq).
+  function _vwapVol() { return !!(_chart.hasVolume && (_chart.optionMeta || !_IDX_LIST.includes(String(state.symbol || 'NIFTY').toUpperCase()))); }
   function _vwapSeries(cs) {
     // With a broker feed carrying real traded volume this is a genuine VWAP.
     // On NSE data there is no volume, so the fallback below weights every
     // sample equally - honest, but not the same statistic, and the legend
     // says so rather than letting them look identical.
-    if (_chart.hasVolume && cs.some(c => c.v > 0)) {
+    if (_vwapVol() && cs.some(c => c.v > 0)) {
       const out = []; let pv = 0, vv = 0;
       for (const c of cs) {
         const tp = (c.h + c.l + c.c) / 3, v = c.v || 0;
@@ -18922,19 +18927,19 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       }
       return out;
     }
-    // Index feeds publish no traded volume, so this is weighted by TICK COUNT
-    // per bar (the only activity measure available). With a steady 1-sample/min
-    // feed that reduces to a typical-price running average — honest label below.
+    // Index feeds publish no traded volume, so every bar weighs the same: the session's running average of typical price
+    // (2026-12-15; it was weighted by samples per bar, which put busy minutes ahead and drew ~13 points off the line
+    // Auto Trade's VWAP sigma was tested on). Twin: nse_autotrade.vwap_bands and the Scalper spot chart (scVwapFill eq).
     let pv = 0, vol = 0;
     return cs.map(c => {
-      const tp = (c.h + c.l + c.c) / 3, w = c.n || 1;
+      const tp = (c.h + c.l + c.c) / 3, w = 1;
       pv += tp * w; vol += w;
       return vol ? pv / vol : null;
     });
   }
   // ── VWAP standard-deviation bands ──────────────────────────────────
   // The volume-weighted spread of typical price around VWAP, using the SAME
-  // weights as _vwapSeries (real volume when the feed has it, tick count
+  // weights as _vwapSeries (real volume when the feed has it, equal weight
   // otherwise), so the bands sit around exactly the line that is drawn.
   // Sums are taken relative to the first bar's price: squaring raw index
   // levels (~25,000) and subtracting two near-equal totals is where float
@@ -18942,12 +18947,12 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   function _vwapBands(cs) {
     const out = { vw: [], sd: [] };
     if (!cs?.length) return out;
-    const useV = _chart.hasVolume && cs.some(c => c.v > 0);
+    const useV = _vwapVol() && cs.some(c => c.v > 0);
     const ref = (cs[0].h + cs[0].l + cs[0].c) / 3;
     let sw = 0, s1 = 0, s2 = 0;
     for (const c of cs) {
       const tp = (c.h + c.l + c.c) / 3 - ref;
-      const w = useV ? (c.v || 0) : (c.n || 1);
+      const w = useV ? (c.v || 0) : 1;
       sw += w; s1 += w * tp; s2 += w * tp * tp;
       if (!sw) { out.vw.push(c.c); out.sd.push(0); continue; }
       const m = s1 / sw;
@@ -19328,7 +19333,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     // VWAP from the REAL candles even on Heikin Ashi: it is the average
     // price actually paid, and HA prices are averages that never traded.
     const vwSrc = (_chart.candles?.length === cs.length) ? _chart.candles : cs;
-    if (_chart.show.vwap) out.push({ lab: _chart.hasVolume ? 'VWAP' : 'VWAP*', col: '#00d2d3', vals: _vwapSeries(vwSrc), vwap: true, approx: !_chart.hasVolume });
+    if (_chart.show.vwap) out.push({ lab: _vwapVol() ? 'VWAP' : 'VWAP*', col: '#00d2d3', vals: _vwapSeries(vwSrc), vwap: true, approx: !_vwapVol() });
     return out;
   }
 
@@ -26308,7 +26313,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
            EMA is which. -->
       <div style="display:flex;gap:12px;flex-wrap:wrap;padding:1px 6px;font-size:9.5px;color:var(--muted);">
         ${_brickEmas.map(e => `<span><span style="display:inline-block;width:14px;border-top:2px solid ${e.col};"></span> EMA${e.p} <b>${fmtInt(Math.round(e.series[e.series.length - 1]))}</b></span>`).join('')}
-        ${_chart.show.vwap ? `<span><span style="display:inline-block;width:14px;border-top:2px dashed #00d2d3;"></span> ${_chart.hasVolume ? 'VWAP' : 'VWAP*'}</span>` : ''}
+        ${_chart.show.vwap ? `<span><span style="display:inline-block;width:14px;border-top:2px dashed #00d2d3;"></span> ${_vwapVol() ? 'VWAP' : 'VWAP*'}</span>` : ''}
         ${_chart.show.bb ? `<span><span style="display:inline-block;width:14px;border-top:2px solid #2979ff;"></span> BB 20,2</span>` : ''}
       </div>
       <div style="display:flex;gap:10px;align-items:center;padding:2px 6px 5px;font-size:9.5px;color:var(--muted);">
@@ -28342,7 +28347,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         ${series.map(s => {
           const last = [...s.vals].reverse().find(v => v != null);
           const rel = (last != null && spot) ? (spot >= last ? 'above' : 'below') : null;
-          return `<span style="display:flex;align-items:center;gap:4px;font-size:10px;" title="${s.vwap ? 'Tick-weighted session VWAP' : 'Exponential moving average over ' + s.period + ' candles of the current interval'}">
+          return `<span style="display:flex;align-items:center;gap:4px;font-size:10px;" title="${s.vwap ? (s.approx ? 'Equal-weight session VWAP: the index has no volume of its own, so every bar weighs the same (the line Auto Trade\'s VWAP σ was tested on)' : 'Volume-weighted session VWAP') : 'Exponential moving average over ' + s.period + ' candles of the current interval'}">
             <span style="width:16px;height:0;border-top:${s.vwap ? '2px dashed' : '2px solid'} ${s.col};display:inline-block;"></span>
             <b style="color:${s.col};">${s.lab}</b>
             <span style="color:#cdd;">${last != null ? fmtInt(Math.round(last)) : '—'}</span>
@@ -28403,7 +28408,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         ${/yahoo\(/.test(_chart.src || '') ? `<span style="color:var(--gold,#d4af37);" title="Part of this chart was filled from Yahoo Finance because NSE data was unavailable for those minutes. Yahoo is a derived feed: the shape is right, but prices will not match NSE tick for tick, so treat levels drawn from those minutes with that in mind.">⚠ partly Yahoo-filled</span>` : ''}
         ${_chart.coverage ? `<span title="Time span covered by the merged data">covers <b>${escapeHtml(_chart.coverage)}</b></span>` : ''}
         <span>last bar O ${fmtInt(Math.round(last.o))} H ${fmtInt(Math.round(last.h))} L ${fmtInt(Math.round(last.l))} C ${fmtInt(Math.round(last.c))}</span>
-        ${_chart.show.vwap ? '<span title="Index feeds carry no traded volume">VWAP = tick-weighted (no index volume published)</span>' : ''}
+        ${_chart.show.vwap && !_vwapVol() ? '<span title="Index feeds carry no traded volume, so every bar weighs the same: the line Auto Trade\'s VWAP σ was tested on, and the Scalper spot chart\'s">VWAP = equal-weight (no index volume published)</span>' : ''}
         ${m ? `<span>9:20 lines frozen at ${escapeHtml(m.frozenAt)} (spot ${fmtInt(Math.round(m.spot920))}, σ ${Math.round(m.sigma)} pts @ ${m.iv.toFixed(1)}% IV)</span>` : '<span>9:20 lines: waiting for 09:20</span>'}
       </div>
       <div id="chartHover" style="font-size:10px;color:#cdd;padding:2px 4px;min-height:14px;"></div>`;
@@ -36048,7 +36053,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // ======================================================================
   const SC = {
     st: null, quotes: {}, spot: 0, busy: false, legs: { CE: null, PE: null }, tape: {},
-    pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, gridHide: [], wallLines: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, sqz: true, wt: true, ttr: true, vwap: true, cvd: true, vol: true, macdOn: false, macdF: 12, macdS: 26, macdN: 9, riskAuto: false, riskRs: 2000, lots: 1, confirm: true,
+    pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, gridHide: [], wallLines: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, sqz: true, wt: true, ttr: true, vwap: true, svwap: true, svb: true, cvd: true, vol: true, macdOn: false, macdF: 12, macdS: 26, macdN: 9, riskAuto: false, riskRs: 2000, lots: 1, confirm: true,
             selCE: 'o0', selPE: 'o0', chart: 'CE', dock: 'pos', side: 'B', struct: 'single', sOff: 2, hedge: true, wing: 3,
             ladN: 5, ladH50: true, trig: false, tkind: 'px', top: 'le', tlevel: '', tag: '', focus: false, wide: false },
     pending: null, pendTimer: 0, sel: null, down: false, fails: 0, lastErr: '', mod: null, journal: null, seq: 0,
@@ -36363,13 +36368,18 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     }
     return out;
   }
-  // session VWAP from the candles themselves (typical price x volume), restarting each day
-  function scVwapFill(all) {
-    let day = null, pv = 0, vv = 0;
+  // session VWAP from the candles themselves (typical price x volume), restarting each day. eq (the spot chart: an index has no
+  // traded volume): every bar weighs 1, with its sigma (b.vsd), the twin of nse_autotrade.vwap_bands and of the Home chart's
+  // _vwapBands, so the spot line is the one Home draws and Auto Trade's VWAP sigma was tested on. Sums are taken from the
+  // session's first typical price, as there, so squaring index levels does not lose precision.
+  function scVwapFill(all, eq) {
+    let day = null, pv = 0, vv = 0, ref = 0, sw = 0, s1 = 0, s2 = 0;
     for (const b of all) {
-      const d = Math.floor((b.t + 19800000) / 86400000);
-      if (d !== day) { day = d; pv = 0; vv = 0; b.dayStart = true; }
-      pv += (b.h + b.l + b.c) / 3 * (b.v || 0); vv += b.v || 0; b.vw = vv > 0 ? pv / vv : null; b.day = d;
+      const d = Math.floor((b.t + 19800000) / 86400000), tp = (b.h + b.l + b.c) / 3;
+      if (d !== day) { day = d; pv = 0; vv = 0; ref = tp; sw = 0; s1 = 0; s2 = 0; b.dayStart = true; }
+      if (eq) { const x = tp - ref; sw += 1; s1 += x; s2 += x * x; const m = s1 / sw; b.vw = m + ref; b.vsd = Math.sqrt(Math.max(0, s2 / sw - m * m)); }
+      else { pv += tp * (b.v || 0); vv += b.v || 0; b.vw = vv > 0 ? pv / vv : null; b.vsd = null; }
+      b.day = d;
     }
   }
   function scBars(t, tf) {
@@ -36589,7 +36599,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
   function scRenderIndMenu(spot) {
     const P = SC.pref, menu = $sc('scIndMenu'), btn = $sc('scInd'); if (!menu) return;
-    const n = ['ema', 'e50', 'e100', 'e200', 'ttr', 'sqz', 'wt', 'rsi', 'vwap', 'vol', 'cvd', 'macdOn'].filter(k => P[k] && !(k === 'macdOn' && !P.rsi) && !(spot && ['vwap', 'vol', 'cvd'].includes(k))).length;
+    const n = ['ema', 'e50', 'e100', 'e200', 'ttr', 'sqz', 'wt', 'rsi', 'vwap', 'svwap', 'svb', 'vol', 'cvd', 'macdOn'].filter(k => P[k] && !(k === 'macdOn' && !P.rsi) && !(spot && ['vwap', 'vol', 'cvd'].includes(k)) && !(!spot && ['svwap', 'svb'].includes(k)) && !(k === 'svb' && !P.svwap)).length;
     scSet(btn, `ƒx Indicators${n ? `<span class="cnt">${n}</span>` : ''}`);
     btn.classList.toggle('on', !!SC.indOpen); menu.style.display = SC.indOpen ? '' : 'none';
     if (!SC.indOpen) return;
@@ -36609,7 +36619,9 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       row('macdOn', 'MACD on the RSI', 'The MACD line and its signal line, drawn over the RSI. Zero sits on the 50 line, and the lines are stretched to fit the bars on screen: read their crossings and which side of 50 they are on, not their RSI level. The values are in the legend. An indicator, not an entry signal.' + (P.rsi ? '' : ' Needs the RSI switched on.'),
         `<span class="sw" style="background:${SC_MACD}"></span>MACD ${num('macdF', P.macdF)} ${num('macdS', P.macdS)} <span class="sw" style="background:${SC_MSIG}"></span>signal ${num('macdN', P.macdN)}`, !P.rsi) +
       row('wallLines', 'OI walls', 'The call wall (most call OI above spot) and the put wall (most put OI at or below spot), as on the strike grid, drawn on the spot chart. Context, not a call; they never stretch the price scale.' + (spot ? '' : ' Only on the spot chart.'), '', !spot) +
-      row('vwap', 'VWAP', 'Volume-weighted average price of this contract since the page started collecting.' + (spot ? ' Not available on the spot chart.' : ''), '', spot) +
+      (spot ? row('svwap', 'VWAP (equal-weight)', 'The index has no traded volume, so on the spot chart every bar weighs the same: the session\'s running average of typical price, restarting at 09:15. It is the Home chart\'s VWAP and the line Auto Trade\'s VWAP σ was tested on (nse_autotrade.vwap_bands). Not drawn on D / W / M.', '')
+        + row('svb', 'VWAP σ bands', '±1σ and ±2σ of typical price around that line, the same bands as the Home chart\'s VWAP σ. Bands, not entries.', '', !P.svwap)
+        : row('vwap', 'VWAP', 'Volume-weighted average price of this contract since the page started collecting.', '')) +
       row('vol', 'Volume', 'Bars of traded volume, split into buyers and sellers.' + (spot ? ' Not available on the spot chart.' : ''), '', spot) +
       row('cvd', 'Order flow (cumulative delta)', 'Running total of buyer volume minus seller volume.' + (spot ? ' Not available on the spot chart.' : ''), '', spot));
   }
@@ -36672,7 +36684,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     // looking back: the chart is drawn as if the panned-to candle were the last, so indicators and the window need no other change
     SC.pan = Math.max(0, Math.min(full.length - 8, Math.round(SC.pan || 0)));
     const all = SC.pan ? full.slice(0, full.length - SC.pan) : full;
-    scVwapFill(all); const ind = scIndicators(all);
+    scVwapFill(all, isSpot); const ind = scIndicators(all);
     const cap = Math.max(8, SC.pref.nvis), vis = all.slice(-cap), nv = vis.length, off = cap - nv;
     { const lv = $sc('scLive'); if (lv) lv.style.display = SC.pan ? '' : 'none'; }
     const R = 74, L = 6, TOP = 8, BOT = 18, gap = 6;
@@ -36736,11 +36748,13 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
            `<path d="${scLinePath(vis, 'es', bx, y)}" fill="none" stroke="${SC_ES}" stroke-width="1.5"/><path d="${scLinePath(vis, 'ef', bx, y)}" fill="none" stroke="${SC_EF}" stroke-width="1.5"/>`;
       s += '</g>';
     }
-    if (SC.pref.vwap && !isSpot && tf < SC_DAY) {          // session VWAP: one per day, so nothing to draw on D / W / M
-      let d = '', pen = false;
-      vis.forEach((b, i) => { if (b.vw == null || b.vw < flo || b.vw > fhi) { pen = false; return; } d += `${pen ? 'L' : 'M'}${bx(i).toFixed(1)},${y(b.vw).toFixed(1)}`; pen = true; });
-      if (d) s += `<path d="${d}" fill="none" stroke="${SC_VWAP}" stroke-width="2.4"/>`;
-      const lb = vis[nv - 1].vw; if (lb != null && lb >= flo && lb <= fhi) s += `<text x="${x1 - 4}" y="${(y(lb) - 4).toFixed(1)}" text-anchor="end" fill="${SC_VWAP}" font-size="9.5">VWAP ${lb.toFixed(2)}</text>`;
+    if ((isSpot ? SC.pref.svwap : SC.pref.vwap) && tf < SC_DAY) {          // session VWAP: one per day, so nothing to draw on D / W / M. Spot: equal-weight (scVwapFill eq)
+      const path = f => { let d = '', pen = false; vis.forEach((b, i) => { const v = f(b); if (v == null || v < flo || v > fhi) { pen = false; return; } d += `${pen ? 'L' : 'M'}${bx(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; }); return d; };
+      if (isSpot && SC.pref.svb) for (const [k, op, da] of [[1, '.6', '4,3'], [2, '.4', '2,4']]) for (const sg of [1, -1]) {   // ±1σ / ±2σ, as the Home chart's VWAP σ
+        const d = path(b => b.vw == null || b.vsd == null ? null : b.vw + sg * k * b.vsd); if (d) s += `<path d="${d}" fill="none" stroke="${SC_VWAP}" stroke-width="1" stroke-dasharray="${da}" opacity="${op}"/>`;
+      }
+      const d = path(b => b.vw); if (d) s += `<path d="${d}" fill="none" stroke="${SC_VWAP}" stroke-width="2.4"/>`;
+      const lb = vis[nv - 1].vw; if (lb != null && lb >= flo && lb <= fhi) s += `<text x="${x1 - 4}" y="${(y(lb) - 4).toFixed(1)}" text-anchor="end" fill="${SC_VWAP}" font-size="9.5">${isSpot ? 'VWAP eq' : 'VWAP'} ${lb.toFixed(dec2)}</text>`;
     }
     if (ttrL) s += `<g clip-path="url(#scClipP)" pointer-events="none">${ttrL.over}</g>`;
     if (q.bid) s += `<line x1="${x0}" x2="${x1}" y1="${y(q.bid).toFixed(1)}" y2="${y(q.bid).toFixed(1)}" stroke="${SC_UP}" opacity=".5" stroke-dasharray="1,3"/>`;
@@ -36881,6 +36895,8 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     }
     if (P.e50) lgP += `<span class="sc-lg"><i style="background:${SC_E50}"></i>EMA 50 <b>${f1(rb.e50)}</b></span><button class="sc-lgx" data-x="e50" title="Remove EMA 50 from the chart" style="pointer-events:auto">✕</button>`;
     if (P.e100) lgP += `<span class="sc-lg"><i style="background:${SC_E100}"></i>EMA 100 <b>${f1(rb.e100)}</b></span><button class="sc-lgx" data-x="e100" title="Remove EMA 100 from the chart" style="pointer-events:auto">✕</button>`;
+    if (isSpot && P.svwap && tf < SC_DAY) lgP += `<span class="sc-lg" title="Equal-weight session average of typical price (the index has no traded volume): the Home chart's VWAP and the line Auto Trade's VWAP σ was tested on">`
+      + `<i style="background:${SC_VWAP}"></i>VWAP eq <b>${f1(rb.vw)}</b>${P.svb && rb.vsd != null ? ` σ <b>${rb.vsd.toFixed(1)}</b>` : ''}</span><button class="sc-lgx" data-x="svwap" title="Remove VWAP from the spot chart" style="pointer-events:auto">✕</button>`;
     if (P.e200) lgP += `<span class="sc-lg"><i style="background:${SC_E200}"></i>EMA 200 <b>${f1(rb.e200)}</b></span><button class="sc-lgx" data-x="e200" title="Remove EMA 200 from the chart" style="pointer-events:auto">✕</button>`;
     if (P.rsi) {
       const r = rb.rsi, zone = r == null ? '' : r >= 80 ? '<span class="sig dn">overbought</span>' : r <= 20 ? '<span class="sig up">oversold</span>' : r >= 70 ? '<span class="sig wu">above 70</span>' : r <= 30 ? '<span class="sig wu">below 30</span>' : '';
@@ -37780,7 +37796,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     $sc('scChTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SC.pan = 0; SC.pref.chart = b.dataset.c; scPrefSave(); scRenderAll(); });
     $sc('scTfs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; SC.pan = 0; save('tf', +b.dataset.tf); scRenderAll(); });
     $sc('scInd').addEventListener('click', e => { e.stopPropagation(); SC.indOpen = !SC.indOpen; scRenderChrome(); });
-    $sc('scIndMenu').addEventListener('click', e => { e.stopPropagation(); if (e.target.dataset.ind === 'reset') { Object.assign(SC.pref, { ema: true, e50: true, e100: true, e200: true, emaF: 5, emaS: 13, rsi: true, rsiN: 14, rsiM: 14, macdOn: false, macdF: 12, macdS: 26, macdN: 9, wt: true, sqz: true, ttr: true }); scPrefSave(); scRenderChrome(); scQueueDraw(); } });
+    $sc('scIndMenu').addEventListener('click', e => { e.stopPropagation(); if (e.target.dataset.ind === 'reset') { Object.assign(SC.pref, { ema: true, e50: true, e100: true, e200: true, emaF: 5, emaS: 13, rsi: true, rsiN: 14, rsiM: 14, macdOn: false, macdF: 12, macdS: 26, macdN: 9, wt: true, sqz: true, ttr: true, svwap: true, svb: true }); scPrefSave(); scRenderChrome(); scQueueDraw(); } });
     document.addEventListener('click', e => { if (SC.indOpen && !e.target.closest('#scOpts')) { SC.indOpen = false; scRenderChrome(); } });
     $sc('scIndMenu').addEventListener('change', e => {
       const o = e.target.dataset.o, nk = e.target.dataset.n;
