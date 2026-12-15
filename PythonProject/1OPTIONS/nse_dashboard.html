@@ -2311,9 +2311,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-chartwrap svg .sc-mk, .sc-chartwrap svg .sc-mk * { pointer-events: all; cursor: default; }
   /* the strike grid sits on the chart's lower left as ordinary page content: opaque, so nothing the chart or its indicators draw shows through, and it never scales with the chart */
   /* strike grid: its own palette per theme (the Home chart and the Scalper page are light in light mode) */
-  .sc-grid { --g-bg: #0b0d12; --g-line: #1b1f29; --g-head: #10131a; --g-text: #e8ebf2; --g-muted: #8b93a7; --g-up: #2ecc8f; --g-dn: #ff5d6c; --g-upbg: rgba(46,204,143,.12); --g-dnbg: rgba(255,93,108,.12); --g-atm: rgba(232,179,57,.10); --g-atmk: rgba(232,179,57,.22); --g-atmt: #ffd780; --g-amber: #e8b339; --g-rglo: rgba(120,138,168,.32); --g-rghi: rgba(232,179,57,.46); --g-rgt: rgba(255,255,255,.035); --g-cool: #6ea8ff; --g-itm: rgba(255,255,255,.05);
+  .sc-grid { --g-bg: #0b0d12; --g-line: #1b1f29; --g-head: #10131a; --g-text: #e8ebf2; --g-muted: #8b93a7; --g-up: #2ecc8f; --g-dn: #ff5d6c; --g-upbg: rgba(46,204,143,.12); --g-dnbg: rgba(255,93,108,.12); --g-atm: rgba(232,179,57,.10); --g-atmk: rgba(232,179,57,.22); --g-atmt: #ffd780; --g-amber: #e8b339; --g-rglo: rgba(120,138,168,.32); --g-rghi: rgba(232,179,57,.46); --g-rgt: rgba(255,255,255,.035); --g-cool: #6ea8ff; --g-itm: rgba(255,255,255,.085);
     position: absolute; left: 8px; bottom: 24px; z-index: 6; background: var(--g-bg); border: 1px solid var(--g-line); border-radius: 4px; padding: 0; box-shadow: 0 2px 10px rgba(0,0,0,.5); color: var(--g-text); }
-  body.light-mode .sc-grid { --g-bg: #ffffff; --g-line: #d9dce1; --g-head: #f3f4f6; --g-text: #111827; --g-muted: #4b5563; --g-up: #047857; --g-dn: #b91c1c; --g-upbg: rgba(5,150,105,.13); --g-dnbg: rgba(220,38,38,.11); --g-atm: rgba(217,119,6,.12); --g-atmk: rgba(217,119,6,.26); --g-atmt: #92400e; --g-amber: #b45309; --g-rglo: rgba(100,116,139,.24); --g-rghi: rgba(217,119,6,.34); --g-rgt: rgba(15,23,42,.035); --g-cool: #1d4ed8; --g-itm: rgba(15,23,42,.05); box-shadow: 0 2px 10px rgba(15,23,42,.18); }
+  body.light-mode .sc-grid { --g-bg: #ffffff; --g-line: #d9dce1; --g-head: #f3f4f6; --g-text: #111827; --g-muted: #4b5563; --g-up: #047857; --g-dn: #b91c1c; --g-upbg: rgba(5,150,105,.13); --g-dnbg: rgba(220,38,38,.11); --g-atm: rgba(217,119,6,.12); --g-atmk: rgba(217,119,6,.26); --g-atmt: #92400e; --g-amber: #b45309; --g-rglo: rgba(100,116,139,.24); --g-rghi: rgba(217,119,6,.34); --g-rgt: rgba(15,23,42,.035); --g-cool: #1d4ed8; --g-itm: rgba(15,23,42,.075); box-shadow: 0 2px 10px rgba(15,23,42,.18); }
   .sc-grid table { border-collapse: collapse; font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; color: var(--g-text); }
   .sc-grid th, .sc-grid td { border: 1px solid var(--g-line); padding: 2px 6px; text-align: right; white-space: nowrap; }
   .sc-grid th { background: var(--g-head); color: var(--g-muted); font-weight: 600; font-size: .9em; text-align: center; cursor: help; } .sc-grid tr.gh th { color: var(--g-text); font-weight: 700; letter-spacing: .04em; } .sc-grid th.k { vertical-align: middle; color: var(--g-text); }   /* column headers (_bfHead) */
@@ -2324,10 +2324,10 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-grid td.up { color: var(--g-up); background: var(--g-upbg); font-weight: 600; } .sc-grid td.dn { color: var(--g-dn); background: var(--g-dnbg); font-weight: 600; }
   .sc-grid td.gk, .sc-grid td.sp { color: var(--g-muted); font-size: .9em; } .sc-grid td.gk span { margin-left: 2px; } .sc-grid td.sp.sw { color: var(--g-amber); font-weight: 700; }   /* delta / decay per hour and bid-ask spread: costs, not calls */
   .sc-grid td.px b { color: var(--g-text); font-weight: 700; } .sc-grid td.px span { color: var(--g-muted); font-size: .82em; } .sc-grid td.px.pe { text-align: left; } .sc-grid td.px.ps { opacity: .45; }
-  .sc-grid td.px em { font-style: normal; font-size: .8em; font-weight: 700; margin-left: 4px; padding: 0 3px; border: 1px solid currentColor; border-radius: 3px; } .sc-grid td.px em.up { color: var(--g-up); } .sc-grid td.px em.dn { color: var(--g-dn); } .sc-grid td.px em.hq { color: var(--g-cool); } .sc-grid td.px.hd { outline: 2px solid var(--g-cool); outline-offset: -2px; opacity: 1; }   /* your position (lots, P&L: money, not the index) and pending orders on that contract (_bfHeld) */
+  .sc-grid td.px em, .sc-grid td.k em { font-style: normal; font-size: .8em; font-weight: 700; margin-left: 4px; padding: 0 3px; border: 1px solid var(--g-cool); border-radius: 3px; color: var(--g-text); } .sc-grid td.px em.hq, .sc-grid td.k em.hq { color: var(--g-cool); } .sc-grid td.px.hd { outline: 2px solid var(--g-cool); outline-offset: -2px; opacity: 1; }   /* your position (signed lots, ₹ P&L) and pending orders on that contract (_bfHeld): neutral, because the grid's green / red means the index; in the strike cell when the LTP column is hidden */
   .sc-grid tr.itc > td:not(.k):not(.k ~ td), .sc-grid tr.itp > td.k ~ td { background-color: var(--g-itm); }   /* in the money: calls below spot, puts above; the ATM row keeps its own tint */
   .sc-grid tr.spl td { position: relative; padding: 0; height: 19px; border-left: 0; border-right: 0; background: linear-gradient(to bottom, transparent calc(50% - 1px), var(--g-amber) calc(50% - 1px), var(--g-amber) calc(50% + 1px), transparent calc(50% + 1px)); } .sc-grid tr.spl td span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; font-size: 11px; line-height: 1.35; padding: 1px 8px; border-radius: 3px; background: var(--g-amber); color: var(--g-bg); font-weight: 800; letter-spacing: .02em; white-space: nowrap; box-shadow: 0 0 0 1px var(--g-bg); }   /* where spot sits between two strikes: a reversed-out box (amber fill, grid-background text) on the amber line */
-  .sc-grid .gcols label { margin-left: 4px; } #homeGrid td.k[data-k], #homeGrid td.px { pointer-events: auto; cursor: pointer; }   /* column picker; the Home grid's strike and LTP cells open that contract on the Scalper */
+  .sc-grid .gcols { margin-left: 12px; } .sc-grid .gcols label { margin-left: 4px; } #homeGrid td.k[data-k], #homeGrid td.px { pointer-events: auto; cursor: pointer; }   /* column picker; the Home grid's strike and LTP cells open that contract on the Scalper */
   .sc-go.flash { animation: scGoFlash 1.4s ease-out; } @keyframes scGoFlash { 0%, 45% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }   /* option LTP beside the strike (_bfPx): plain, the change is the premium's own */
   .sc-grid td.rg { color: var(--g-muted); } .sc-grid td.rg[style*="--p"] { --g-rgc: color-mix(in srgb, var(--g-rghi) var(--p, 0%), var(--g-rglo)); background: linear-gradient(to right, var(--g-rgc) var(--p, 0%), var(--g-rgt) var(--p, 0%)); }   /* heat by position: filled to the LTP, slate near the day low turning amber near the high; the rest a faint track */ .sc-grid td.rg.pe { text-align: left; }
   .sc-grid td.oi { color: var(--g-muted); font-size: .9em; text-align: center; min-width: 3.6em; } .sc-grid td.oi.bu { color: var(--g-up); font-weight: 600; } .sc-grid td.oi.be { color: var(--g-dn); font-weight: 600; } .sc-grid td[data-f] { opacity: .45; } .sc-grid .fd.ok { color: var(--g-up); } .sc-grid .fd.bad { color: var(--g-amber); }   /* OI tag (_bfOi): bullish / bearish for the index, context only */
@@ -2689,7 +2689,6 @@ body.compact-esoteric .lore-decorative { display: none !important; }
               <span style="display:flex;gap:7px;flex-wrap:wrap;font-size:9px;color:var(--muted,#789);">
                 <label><input type="checkbox" id="chk_m920"> 9:20 lines</label>
                 <label><input type="checkbox" id="chk_walls"> OI walls</label>
-                <label title="The strike grid's ranked books (①②③: red / yellow / green, a rank, not a direction) as lines. Drawn while a strike grid is open and live; they never stretch the price scale. Display only, untested as signals."><input type="checkbox" id="chk_kLines"> Strike ranks</label>
                 <label><input type="checkbox" id="chk_cpr"> CPR</label>
                 <label><input type="checkbox" id="chk_maxpain"> Max pain</label>
                 <label><input type="checkbox" id="chk_cone"> ±1σ</label>
@@ -5144,7 +5143,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // Home chart "Basic" set: the overlays Basic leaves on (_CHART_BASIC_KEEP) out of every toggled overlay (_CHART_BASIC_ALL).
   // Also the shipped default (_CHART_DEF), so Reset Defaults lands on Basic.
   const _CHART_BASIC_KEEP = ['vwap', 'vwapBand', 'sqz', 'wt', 'pdZones', 'pdPrep', 'turnTimes', 'ttr', 'ema100', 'ema200', 'orbFib'];
-  const _CHART_BASIC_ALL = ['cpr', 'walls', 'kLines', 'maxpain', 'cone', 'm920', 'pivots', 'gflip', 'orbFib', 'bb', 'ema5', 'ema10', 'ema15', 'ema20', 'ema50', 'ema100', 'ema200', 'vwap', 'vwapBand', 'pdhl', 'vprof', 'deskBox', 'turnTimes', 'ttr', 'sqz', 'wt', 'pdZones', 'pdOte', 'pdFvg', 'pdOb', 'pdLiq', 'pdPrep', 'gamLadder'];
+  const _CHART_BASIC_ALL = ['cpr', 'walls', 'maxpain', 'cone', 'm920', 'pivots', 'gflip', 'orbFib', 'bb', 'ema5', 'ema10', 'ema15', 'ema20', 'ema50', 'ema100', 'ema200', 'vwap', 'vwapBand', 'pdhl', 'vprof', 'deskBox', 'turnTimes', 'ttr', 'sqz', 'wt', 'pdZones', 'pdOte', 'pdFvg', 'pdOb', 'pdLiq', 'pdPrep', 'gamLadder'];
   const _chartBasicShow = () => Object.fromEntries(_CHART_BASIC_ALL.map(k => [k, _CHART_BASIC_KEEP.includes(k)]));
   (function _defaultsRev() {
     try {
@@ -23480,14 +23479,22 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     try { localStorage.setItem('homeGridPrefV1', JSON.stringify(_hgPref)); } catch (_) {}
     _hgLast = ''; homeGridRender();
   });
-  // A Home grid strike or LTP cell opens that contract on the Scalper (strike selected for the ticket, its chart on show);
+  // A Home grid strike or LTP cell opens that contract on the Scalper (strike selected for the ticket; its chart on show unless the
+  // Scalper is on the spot, futures or a position's chart);
   // nothing is ordered. The Buy button of that side flashes so the next click is obvious.
   document.addEventListener('click', e => {
     const td = e.target.closest && e.target.closest('#homeGrid td'); if (!td || typeof scGridPick !== 'function') return;
     const g = scGridPick(td); if (!g) return;
-    SC.pref.selCE = SC.pref.selPE = 'k' + g.k; SC.pref.chart = g.side; scPrefSave();
+    SC.pref.selCE = SC.pref.selPE = 'k' + g.k; if (SC.pref.chart === 'CE' || SC.pref.chart === 'PE') SC.pref.chart = g.side; scPrefSave();   // a spot / futures / position chart stays on show
     document.querySelector('.tab[data-tab="scalp"]')?.click();
     try { scClearPending(); scRenderAll(); scFlashGo(g.side); } catch (_) {}
+  });
+  // Those cells catch the pointer (for the click), so their moves are passed on to the chart: the crosshair keeps following.
+  document.addEventListener('mousemove', e => {
+    const td = e.target.closest && e.target.closest('#homeGrid td.k[data-k], #homeGrid td.px'); if (!td) return;
+    const sv = document.getElementById('chartSvg') || document.getElementById('renkoSvg'); if (!sv) return;
+    const b = sv.getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return;
+    sv.dispatchEvent(new MouseEvent('mousemove', { clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY }));
   });
   // Book-pressure shift, backtested on replay/ with bias_eval.py. The LEVEL of total bid vs offer did not predict the index
   // (it leaned contrarian), nor did premium vs yesterday or the OI buildup tag. What held up, weakly, for the next 1-3 minutes
@@ -23798,32 +23805,25 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // The column picker of either grid: attr(k) gives the checkbox's attributes. Ticked = shown.
   const _bfColPick = (hide, attr) => { const hs = new Set(hide || []); return `<span class="gcols" title="Columns to show">Cols${_BFHIDE.map(([k, l]) => `<label><input type="checkbox" ${attr(k)}${hs.has(k) ? '' : ' checked'}> ${l}</label>`).join('')}</span>`; };
   // Your open positions and pending orders on one contract, from the engine state the grid's poll already returns (positions carry
-  // the engine's own mark P&L). Lots signed (+ long, − short); the colour is the money, not the index.
-  const _bfHeld = (S, inst) => {
+  // the engine's own mark P&L). Lots signed (+ long, − short), ₹ P&L, no green / red (that means the index in this grid). tag = 'CE' / 'PE'
+  // when the badge goes in the strike cell (LTP column hidden).
+  const _bfHeld = (S, inst, tag) => {
     if (!S || !inst) return '';
     const ps = (S.positions || []).filter(x => x.inst === inst), pd = (S.pending || []).filter(x => x.spec && (x.spec.inst === inst || (x.spec.legs || []).some(l => l.inst === inst)));
     let h = '';
     if (ps.length) {
       const lots = ps.reduce((a, x) => a + (x.side === 'short' ? -1 : 1) * (+x.lots || 0), 0), pnl = ps.reduce((a, x) => a + (+x.pnl || 0), 0);
       const tip = ps.map(x => `${x.side === 'short' ? 'Short' : 'Long'} ${x.lots} lot${+x.lots === 1 ? '' : 's'} @ ${(+x.avg || 0).toFixed(2)}${x.role === 'hedge' ? ' (wing)' : ''}`).join(' · ') + ` · P&L ₹${pnl < 0 ? '−' : ''}${Math.round(Math.abs(pnl)).toLocaleString('en-IN')} at the engine's mark`;
-      h += ` <em class="${pnl >= 0 ? 'up' : 'dn'}" title="${escapeHtml(tip)}">${lots > 0 ? '+' : lots < 0 ? '−' : ''}${Math.abs(lots)}L ${pnl >= 0 ? '+' : '−'}${_bfK(Math.abs(Math.round(pnl)))}</em>`;
+      h += ` <em class="hp" title="${escapeHtml((tag ? tag + ' ' : '') + tip)}">${tag ? tag + ' ' : ''}${lots > 0 ? '+' : lots < 0 ? '−' : ''}${Math.abs(lots)}L ₹${pnl >= 0 ? '+' : '−'}${_bfK(Math.abs(Math.round(pnl)))}</em>`;
     }
     if (pd.length) {
       const tip = pd.map(x => `${x.spec.side === 'SELL' ? 'sell' : 'buy'} ${x.spec.lots} lot${+x.spec.lots === 1 ? '' : 's'} when ${x.trig && x.trig.kind === 'spot' ? 'the index' : 'the premium'} ${x.trig && x.trig.op === 'le' ? 'falls to' : 'rises to'} ${x.trig ? x.trig.level : '?'}`).join('; ');
-      h += ` <em class="hq" title="${escapeHtml(`Pending: ${tip}`)}">◷${pd.length > 1 ? pd.length : ''}</em>`;
+      h += ` <em class="hq" title="${escapeHtml(`${tag ? tag + ' p' : 'P'}ending: ${tip}`)}">${tag ? tag + ' ' : ''}◷${pd.length > 1 ? pd.length : ''}</em>`;
     }
     return h;
   };
-  // The last ranked strikes (①②③) of whichever grid rendered live, for the charts' strike-level lines (_chart.show.kLines on Home,
-  // SC.pref.kLines on the Scalper spot chart). Kept 30 s: with no grid open nothing is ranked, and nothing is drawn. Display only.
-  let _BFL = null;
-  const _bfLevels = sym => {
-    const L = _BFL; if (!L || L.sym !== sym || Date.now() / 1000 - L.at > 30) return [];
-    const by = {};
-    for (const [side, m] of [['CE', L.ce], ['PE', L.pe]]) for (const k of Object.keys(m || {})) { const rk = +m[k].rank; (by[k] = by[k] || []).push({ side, rk }); }
-    return Object.keys(by).map(k => { const xs = by[k].sort((a, b) => a.rk - b.rk);
-      return { v: +k, rank: xs[0].rk, lab: `${xs.map(x => `${'①②③'[x.rk - 1] || ''} ${x.side}`).join(' · ')} ${fmtInt(+k)} book rank` }; }).sort((a, b) => a.rank - b.rank);
-  };
+  // No chart lines at the ranked strikes (①②③): removed 2026-12-15 (Jason's choice) until rank_eval.py shows an edge; as lines
+  // they read as support / resistance, which the ranking is not tested to be.
   function _bfGrid(o) {
     const d = o.d, rows = o.rows, book = o.book || {}, now = Date.now() / 1000, spot = o.spot || (d && (d.underlying_value || d.atm)) || 0, SCR = {}, CL = _bfCols(o.hide);
     const live = (r, p) => { const lv = book[r[p + '_symbol']]; return lv ? [lv[0], lv[1]] : [r[p + '_tbq'], r[p + '_tsq']]; };
@@ -23844,18 +23844,17 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const fresh = (r, p) => { const s = SRC[r.strike + p]; return !!s && !_bfStale(s, FD.ok); };
     if (FD.ok) { if (now - _BFM.at > _BFH.gap) _BFM.held = {}; _BFM.at = now; }   // ranks carry over a Home / Scalper switch, not a longer absence
     const MX = !FD.ok ? { ce: {}, pe: {} } : _bfMax(rows, live, fresh, now, `${state.symbol || 'NIFTY'}|${o.expiry || ''}`, spot);   // top 3 books per side off their own norm: red / yellow / green box from the strike out to that side's edge
-    if (FD.ok) _BFL = { sym: state.symbol || 'NIFTY', at: now, ce: MX.ce, pe: MX.pe };   // for the charts' strike-level lines
     // in the money: calls below spot (itc), puts above (itp); the ATM row keeps its own tint. A thin spot row sits between the two strikes around spot.
     const itm = r => r.strike === o.atm || !(spot > 0) ? '' : r.strike < spot ? ' itc' : r.strike > spot ? ' itp' : '';
     const inR = spot > 0 && rows.length > 1 && spot >= rows[0].strike && spot < rows[rows.length - 1].strike;
     const spl = `<tr class="spl"><td colspan="${CL.ce.length}"></td><td class="sk"><span title="Index spot: it sits between the strikes above and below this line">spot ${spot > 0 ? spot.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}</span></td><td colspan="${CL.pe.length}"></td></tr>`;   // its own row, the chip over the strike column, so no strike or price is covered
     const ktip = k => typeof o.click === 'string' ? o.click.replace('{k}', fmtInt(k)) : `Show ${fmtInt(k)} on the chart`;
-    const tbl = rows.map((r, i) => (inR && i > 0 && rows[i - 1].strike <= spot && r.strike > spot ? spl : '') + `<tr class="${r.strike === o.atm ? 'atm' : ''}${itm(r)}${MX.ce[r.strike] ? ` mxc mc${MX.ce[r.strike].rank} fc${MX.ce[r.strike].z > 0 ? 'b' : 's'}` : ''}${MX.pe[r.strike] ? ` mxp mp${MX.pe[r.strike].rank} fp${MX.pe[r.strike].z > 0 ? 'b' : 's'}` : ''}${o.sel != null && o.sel !== '' && String(r.strike) === String(o.sel) ? ' sel' : ''}">${cell(r, false)}<td class="k"${o.click ? ` data-k="${r.strike}" title="${ktip(r.strike)}"` : ''}>${_bfMr(MX, r, 'ce')}${fmtInt(r.strike)}${_bfWall(d, r.strike, W)}${_bfIv(r)}${_bfMr(MX, r, 'pe')}</td>${cell(r, true)}</tr>`).join('');
+    const tbl = rows.map((r, i) => (inR && i > 0 && rows[i - 1].strike <= spot && r.strike > spot ? spl : '') + `<tr class="${r.strike === o.atm ? 'atm' : ''}${itm(r)}${MX.ce[r.strike] ? ` mxc mc${MX.ce[r.strike].rank} fc${MX.ce[r.strike].z > 0 ? 'b' : 's'}` : ''}${MX.pe[r.strike] ? ` mxp mp${MX.pe[r.strike].rank} fp${MX.pe[r.strike].z > 0 ? 'b' : 's'}` : ''}${o.sel != null && o.sel !== '' && String(r.strike) === String(o.sel) ? ' sel' : ''}">${cell(r, false)}<td class="k"${o.click ? ` data-k="${r.strike}" title="${ktip(r.strike)}"` : ''}>${_bfMr(MX, r, 'ce')}${fmtInt(r.strike)}${_bfWall(d, r.strike, W)}${_bfIv(r)}${CL.hs.has('px') ? _bfHeld(o.held, r.ce_symbol, 'CE') + _bfHeld(o.held, r.pe_symbol, 'PE') : ''}${_bfMr(MX, r, 'pe')}</td>${cell(r, true)}</tr>`).join('');
     return `<div class="cap">${o.ctl || ''}${escapeHtml(state.symbol || 'NIFTY')} ${escapeHtml(String(o.expiry || ''))} · ATM ${fmtInt(o.atm)}${_bfStr(d)}${_bfVol(d)}${FD.html}${any && FD.ok ? _bfAgg(Object.values(SCR), W) : ''}${_bfWallRead(W)}${_bfDesk(d, spot, now, W)}</div>` +
       (any ? '' : '<div class="cap warn">No order-book totals yet: Zerodha sends them while the market is open (09:15–${_sessHm(SESS.end)}), so they fill in when it opens.</div>') +
       `<table>${_bfHead(o.hide)}<tbody>${tbl}</tbody></table>`;
   }
-  let _hgLast = '', _hgBook = {}, _hgBookAt = 0, _hgFeed = null, _hgBusy = false, _hgNames = [], _hgSt = null, _hgColsKey = '';
+  let _hgLast = '', _hgBook = {}, _hgBookAt = 0, _hgFeed = null, _hgBusy = false, _hgNames = [], _hgSt = null, _hgColsKey = '', _hgSpot = { v: 0, sym: '', at: 0 };
   // Live totals: the local server's tick store (/api/trade/state?b=), memory only, no broker call.
   // Skipped while the Scalper tab is open (it polls the same thing), the page is hidden,
   // or nothing is showing the numbers: homeGridRender hides the grid on every other tab.
@@ -23865,8 +23864,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const sc = document.getElementById('tab-scalp'); if (sc && sc.classList.contains('active')) return;
     _hgBusy = true;
     try {
-      const r = await fetch(`${scBase()}/api/trade/state?b=${encodeURIComponent(_hgNames.join(','))}`, { signal: AbortSignal.timeout(3000) });
+      const sym = state.symbol || 'NIFTY', r = await fetch(`${scBase()}/api/trade/state?b=${encodeURIComponent(_hgNames.join(','))}&u=${encodeURIComponent(sym)}`, { signal: AbortSignal.timeout(3000) });
       const j = await r.json(); _hgBook = j.book || {}; _hgBookAt = Date.now() / 1000; _hgFeed = j.feed || null; _hgSt = { positions: j.positions || [], pending: j.pending || [] };
+      _hgSpot = { v: +j.spot || 0, sym, at: Date.now() / 1000 };   // the live index tick (0 when older than 10 s on the server)
       homeGridRender(); _bfFill();
     } catch (_) {} finally { _hgBusy = false; }
   }
@@ -23887,7 +23887,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         const why = !d ? 'waiting for the option chain…' : d._source !== 'zerodha' ? `the chain is coming from "${escapeHtml(String(d._source || 'unknown'))}", not Zerodha. The grid needs the Zerodha feed.` : 'the chain has no tradable strikes yet.';
         html = `<div class="cap">${escapeHtml(state.symbol || 'NIFTY')} strike grid: ${why}</div>`;
       } else {
-        const spot = d.underlying_value || d.atm; let ai = 0, bd = 1e12;
+        const lv = _hgSpot.v > 0 && _hgSpot.sym === (state.symbol || 'NIFTY') && Date.now() / 1000 - _hgSpot.at < 5, spot = lv ? _hgSpot.v : (d.underlying_value || d.atm); let ai = 0, bd = 1e12;   // live tick, as the Scalper grid (SC.spot)
         rows.forEach((r, i) => { const x = Math.abs(r.strike - spot); if (x < bd) { bd = x; ai = i; } });
         const show = rows.slice(Math.max(0, ai - HN), ai + HN + 1), atm = rows[ai].strike;   // low to high
         _hgNames = show.flatMap(r => [r.ce_symbol, r.pe_symbol]);
@@ -27004,9 +27004,6 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         if (w?.putWall)  L.push({ v: w.putWall,  lab: 'Put wall',  col: 'var(--pos,#26a69a)', dash: '6,3', wide: true });
       } catch (_) {}
     }
-    if (_chart.show.kLines) {   // the strike grid's ranked books (①②③, a rank, not a direction); ref: never stretches the scale
-      for (const l of _bfLevels(state.symbol || 'NIFTY')) L.push({ v: l.v, lab: l.lab, col: ['var(--neg,#ef5350)', 'var(--gold,#d4af37)', 'var(--pos,#26a69a)'][l.rank - 1] || 'var(--gold,#d4af37)', dash: '5,3', ref: true });
-    }
     if (_chart.show.maxpain && d.max_pain) L.push({ v: d.max_pain, lab: 'Max pain', col: '#d4af37', dash: '2,4' });
     if (_chart.show.cone) {
       try { const c = _pulseCone(d);
@@ -27693,7 +27690,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const visCs = _visMask && _visMask.some(Boolean) ? cs.filter((_, i) => _visMask[i]) : cs;
     let lo = Math.min(...visCs.map(c => c.l)), hi = Math.max(...visCs.map(c => c.h));
     // levels widen the fit only at the full day; zoomed in, the candles decide
-    if (!_xzOn) for (const L of levels) { if (L.ref || L.v < lo * 0.985 || L.v > hi * 1.015) continue; lo = Math.min(lo, L.v); hi = Math.max(hi, L.v); }
+    if (!_xzOn) for (const L of levels) { if (L.v < lo * 0.985 || L.v > hi * 1.015) continue; lo = Math.min(lo, L.v); hi = Math.max(hi, L.v); }
     // live price only when the latest candle is on screen
     if (spot && (!_visMask || (_visMask[_visMask.length - 1] && !(typeof _isHistorical === 'function' && _isHistorical())))) { lo = Math.min(lo, spot); hi = Math.max(hi, spot); }
     const series = _chartSeries(cs);
@@ -29128,7 +29125,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         fetchCandles();
       });
     });
-    for (const k of ['cpr', 'walls', 'kLines', 'maxpain', 'cone', 'm920', 'pivots', 'gflip', 'orbFib', 'bb', 'ema5', 'ema10', 'ema15', 'ema20', 'ema50', 'ema100', 'ema200', 'vwap', 'vwapBand', 'pdhl', 'vprof', 'deskBox', 'turnTimes', 'ttr', 'sqz', 'wt',
+    for (const k of ['cpr', 'walls', 'maxpain', 'cone', 'm920', 'pivots', 'gflip', 'orbFib', 'bb', 'ema5', 'ema10', 'ema15', 'ema20', 'ema50', 'ema100', 'ema200', 'vwap', 'vwapBand', 'pdhl', 'vprof', 'deskBox', 'turnTimes', 'ttr', 'sqz', 'wt',
                      'pdZones', 'pdOte', 'pdFvg', 'pdOb', 'pdLiq', 'pdPrep', 'gamLadder']) {
       const el = document.getElementById('chk_' + k);
       if (!el) continue;
@@ -35951,7 +35948,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // ======================================================================
   const SC = {
     st: null, quotes: {}, spot: 0, busy: false, legs: { CE: null, PE: null }, tape: {},
-    pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, gridHide: [], kLines: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, sqz: true, wt: true, ttr: true, vwap: true, cvd: true, vol: true, macdOn: false, macdF: 12, macdS: 26, macdN: 9, riskAuto: false, riskRs: 2000, lots: 1, confirm: true,
+    pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, gridHide: [], wallLines: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, sqz: true, wt: true, ttr: true, vwap: true, cvd: true, vol: true, macdOn: false, macdF: 12, macdS: 26, macdN: 9, riskAuto: false, riskRs: 2000, lots: 1, confirm: true,
             selCE: 'o0', selPE: 'o0', chart: 'CE', dock: 'pos', side: 'B', struct: 'single', sOff: 2, hedge: true, wing: 3,
             ladN: 5, ladH50: true, trig: false, tkind: 'px', top: 'le', tlevel: '', tag: '', focus: false, wide: false },
     pending: null, pendTimer: 0, sel: null, down: false, fails: 0, lastErr: '', mod: null, journal: null, seq: 0,
@@ -36356,8 +36353,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         }
       }
       for (const l of _trendLines()) mk('tr' + l.lab, l.v, l.lab === 'T stop' ? SC_AMB : /▲/.test(l.lab) ? SC_UP : SC_DN, l.dash || '8,2', false, () => `${l.lab} ${fmtInt(Math.round(l.v))}`);
-      if (SC.pref.kLines) {   // strike levels: the grid's ranked books and the OI walls. Reference only (ref): they never stretch the price scale
-        for (const l of _bfLevels(state.symbol || 'NIFTY')) mk('kr' + l.v, l.v, [SC_DN, SC_AMB, SC_UP][l.rank - 1] || SC_AMB, '5,3', false, () => l.lab, { ref: true });
+      if (SC.pref.wallLines) {   // OI call / put walls (the grid caption's _bfWalls). Reference only (ref): they never stretch the price scale
         const W = _bfWalls(state.lastData, spot);
         if (W && W.cw) mk('kcw', W.cw, SC_DN, '6,3', false, () => `call wall ${fmtInt(W.cw)}`, { ref: true });
         if (W && W.pw) mk('kpw', W.pw, SC_UP, '6,3', false, () => `put wall ${fmtInt(W.pw)}`, { ref: true });
@@ -36512,7 +36508,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         `<span class="sw" style="background:${SC_RSI}"></span>RSI ${num('rsiN', P.rsiN)} <span class="sw" style="background:${SC_RMA}"></span>MA ${num('rsiM', P.rsiM)}`) +
       row('macdOn', 'MACD on the RSI', 'The MACD line and its signal line, drawn over the RSI. Zero sits on the 50 line, and the lines are stretched to fit the bars on screen: read their crossings and which side of 50 they are on, not their RSI level. The values are in the legend. An indicator, not an entry signal.' + (P.rsi ? '' : ' Needs the RSI switched on.'),
         `<span class="sw" style="background:${SC_MACD}"></span>MACD ${num('macdF', P.macdF)} ${num('macdS', P.macdS)} <span class="sw" style="background:${SC_MSIG}"></span>signal ${num('macdN', P.macdN)}`, !P.rsi) +
-      row('kLines', 'Strike levels', 'The strike grid\'s ranked books (①②③, red / yellow / green: a rank, not a direction; drawn while a strike grid is live) and the OI call / put walls, as lines on the spot chart. They never stretch the price scale. Display only, untested as signals.' + (spot ? '' : ' Only on the spot chart.'), '', !spot) +
+      row('wallLines', 'OI walls', 'The call wall (most call OI above spot) and the put wall (most put OI at or below spot), as on the strike grid, drawn on the spot chart. Context, not a call; they never stretch the price scale.' + (spot ? '' : ' Only on the spot chart.'), '', !spot) +
       row('vwap', 'VWAP', 'Volume-weighted average price of this contract since the page started collecting.' + (spot ? ' Not available on the spot chart.' : ''), '', spot) +
       row('vol', 'Volume', 'Bars of traded volume, split into buyers and sellers.' + (spot ? ' Not available on the spot chart.' : ''), '', spot) +
       row('cvd', 'Order flow (cumulative delta)', 'Running total of buyer volume minus seller volume.' + (spot ? ' Not available on the spot chart.' : ''), '', spot));
@@ -36887,7 +36883,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const bCE = $sc('scBuyCE'), bPE = $sc('scBuyPE'), keyOn = SC.pending;
     bPE.style.display = struct ? 'none' : ''; $sc('scPair').classList.toggle('one', struct);
     const setBtn = (b, typ, label, sub, viewUp) => {
-      b.className = 'sc-go ' + (viewUp ? 'sc-buy' : 'sc-sell') + (sell ? ' sc-short' : '') + (keyOn === typ ? ' confirm' : '');
+      b.className = 'sc-go ' + (viewUp ? 'sc-buy' : 'sc-sell') + (sell ? ' sc-short' : '') + (keyOn === typ ? ' confirm' : '') + (SC.flashGo && SC.flashGo.typ === typ && Date.now() < SC.flashGo.until ? ' flash' : '');   // flash: a grid click just put this contract on the ticket (scFlashGo)
       if (keyOn !== typ) scTxt(b.firstElementChild, label);
       scTxt(b.querySelector('small'), sub);
     };
@@ -37383,7 +37379,10 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
   // Strike grid click: any CE-side column charts that strike's CE, any PE-side column its PE (the strike cell keeps the side on show).
   // The ticket's Buy (or Sell) button of one side flashes: an LTP click in either grid put that contract on the ticket.
-  function scFlashGo(side) { const b = $sc(side === 'PE' ? 'scBuyPE' : 'scBuyCE'); if (!b) return; b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
+  function scFlashGo(side) {   // state, not just a class: scRenderTicket rewrites the button's className on every poll
+    const typ = side === 'PE' ? 'PE' : 'CE', b = $sc(typ === 'PE' ? 'scBuyPE' : 'scBuyCE'); SC.flashGo = { typ, until: Date.now() + 1400 };
+    if (!b) return; b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash');
+  }
   function scGridPick(td) {
     const tr = td && td.closest('tr'), k = tr && tr.querySelector('td.k[data-k]'); if (!k) return null;
     return { k: k.dataset.k, side: td === k ? (SC.pref.chart === 'PE' ? 'PE' : 'CE') : td.cellIndex < k.cellIndex ? 'CE' : 'PE' };

@@ -1366,25 +1366,30 @@ def test_scalping_tab():
           long: (row(25100).split('data-k')[0].match(/<td class="px ce[^"]*"[^>]*>.*?<\\/td>/) || [''])[0], short: (row(25200).split('data-k')[1].match(/<td class="px pe[^"]*"[^>]*>.*?<\\/td>/) || [''])[0],
           pend: (row(24900).split('data-k')[1].match(/<td class="px pe[^"]*"[^>]*>.*?<\\/td>/) || [''])[0], tip: /data-k="25000" title="Open 25000 on the Scalper"/.test(h),
           pick: _bfColPick(['rg', 'px'], k => `data-hc="${k}"`) };
-        const T0 = Date.now() / 1000; _BFL = { sym: 'NIFTY', at: T0, ce: { 25100: { rank: 1 } }, pe: { 25100: { rank: 2 }, 24900: { rank: 3 } } };
-        out.lv = _bfLevels('NIFTY'); out.other = _bfLevels('BANKNIFTY'); _BFL.at = T0 - 31; out.old = _bfLevels('NIFTY');
+        const hk = _bfGrid({ d: { strikes: rows }, rows, atm: 25000, expiry: 'E', book: {}, spot: 25040, hide: ['px'], held });
+        out.kHeld = (hk.split('<tr class=').find(x => /<td class="k">25100\\b/.test(x)) || '').match(/<td class="k"[^>]*>.*?<\\/td>/)?.[0] || '';
+        out.kPend = (hk.split('<tr class=').find(x => /<td class="k">24900\\b/.test(x)) || '').match(/<td class="k"[^>]*>.*?<\\/td>/)?.[0] || '';
+        out.noPx = !/class="px/.test(hk);
         console.log(JSON.stringify(out));""")
         r6 = _sp.run(["node", "-e", jsx6], capture_output=True, text=True, timeout=20)
         o6 = json.loads(r6.stdout or "null") or {"err": r6.stderr[-800:]}
-        check("strike grids: a thin spot row between the two strikes around spot (none when spot is off the grid); ITM calls below / puts above tinted (itc / itp, not the ATM row); columns can be hidden (bid / offer / ratio always stay); your position (signed lots, P&L) and pending orders sit in the LTP cell; the Home grid's strike cell opens the Scalper",
+        check("strike grids: a thin spot row between the two strikes around spot (none when spot is off the grid); ITM calls below / puts above tinted (itc / itp, not the ATM row); columns can be hidden (bid / offer / ratio always stay); your position (signed lots, ₹ P&L, no index green / red) and pending orders sit in the LTP cell, in the strike cell when LTP is hidden; the Home grid's strike cell opens the Scalper",
               o6.get("trs") == ["itc|24800", "itc|24900", "atm|25000", "spl|", "itp|25100", "itp|25200"] and o6.get("spl") == ["6", "25,040.00", "6"] and o6.get("outside") is False
               and o6.get("heads") == 15 and o6.get("cs") == "6" and o6.get("noRange") and not o6.get("rg")
-              and 'class="px ce ps hd"' in o6.get("long", "") and '<em class="up" title="Long 2 lots @ 100.00 · P&amp;L' not in o6.get("long", "") and '<em class="up" title="Long 2 lots @ 100.00 · P&L ₹1,300 at the engine\'s mark">+2L +1.3k</em>' in o6.get("long", "")
-              and '<em class="dn" title="Short 1 lot @ 90.00 · P&L ₹−250 at the engine\'s mark">−1L −250</em>' in o6.get("short", "")
+              and 'class="px ce ps hd"' in o6.get("long", "") and '<em class="up" title="Long 2 lots @ 100.00 · P&amp;L' not in o6.get("long", "") and '<em class="hp" title="Long 2 lots @ 100.00 · P&L ₹1,300 at the engine\'s mark">+2L ₹+1.3k</em>' in o6.get("long", "")
+              and '<em class="hp" title="Short 1 lot @ 90.00 · P&L ₹−250 at the engine\'s mark">−1L ₹−250</em>' in o6.get("short", "")
+              and o6.get("noPx") and '<em class="hp" title="CE Long 2 lots @ 100.00 · P&L ₹1,300 at the engine\'s mark">CE +2L ₹+1.3k</em>' in o6.get("kHeld", "")
+              and '<em class="hq" title="PE pending: buy 1 lot when the premium falls to 50">PE ◷</em>' in o6.get("kPend", "")
+              and 'class="up" title="Long' not in o6.get("long", "") and ".sc-grid td.px em, .sc-grid td.k em {" in d
               and '<em class="hq" title="Pending: buy 1 lot when the premium falls to 50">◷</em>' in o6.get("pend", "") and o6.get("tip")
               and o6.get("pick", "").count('type="checkbox"') == 5 and '<input type="checkbox" data-hc="rg"> Range' in o6.get("pick", "") and '<input type="checkbox" data-hc="oi" checked> OI' in o6.get("pick", ""),
               str(o6)[:1500])
-        check("strike-level lines: the last live grid's ranked strikes (_BFL, 30 s, same index only), one line per strike with both sides' ranks; Home 'Strike ranks' (chk_kLines, off in Basic) and the Scalper spot chart's 'Strike levels' (pref kLines, off by default, plus the OI walls) never stretch the price scale",
-              o6.get("lv") == [{"v": 25100, "rank": 1, "lab": "① CE · ② PE 25100 book rank"}, {"v": 24900, "rank": 3, "lab": "③ PE 24900 book rank"}] and o6.get("other") == [] and o6.get("old") == []
-              and 'id="chk_kLines"' in d and "const _CHART_BASIC_ALL = ['cpr', 'walls', 'kLines'," in d and "'kLines'" not in d[d.index("const _CHART_BASIC_KEEP"):d.index("const _CHART_BASIC_ALL")]
-              and "for (const k of ['cpr', 'walls', 'kLines', 'maxpain'," in d and "if (L.ref || L.v < lo * 0.985" in d and "gridHide: [], kLines: false," in d
-              and "for (const ln of lines) { if (ln.ref) continue;" in d and "if (ln.ref && !(price >= flo && price <= fhi)) continue;" in d and "row('kLines', 'Strike levels'" in d
-              and d.count("--g-itm: rgba") == 2 and "padding: 1px 8px; border-radius: 3px; background: var(--g-amber); color: var(--g-bg);" in d and "e.target.closest('#homeGrid td')" in d and "function scFlashGo(side)" in d and "if (td.classList.contains('px')) scFlashGo(g.side);" in d
+        check("strike grids, wiring: no chart lines at the ranked strikes (removed until rank_eval.py shows an edge); the Scalper spot chart's 'OI walls' (pref wallLines, off by default) never stretch the price scale; the Home grid uses the live index tick for spot; a Home click keeps a spot / futures / position chart and passes pointer moves on to the chart's crosshair",
+              "kLines" not in d and "_bfLevels" not in d and "_BFL" not in d and "chk_kLines" not in d and "gridHide: [], wallLines: false," in d and "row('wallLines', 'OI walls'" in d
+              and "for (const ln of lines) { if (ln.ref) continue;" in d and "&u=${encodeURIComponent(sym)}" in d and "spot = lv ? _hgSpot.v : (d.underlying_value || d.atm)" in d
+              and "if (SC.pref.chart === 'CE' || SC.pref.chart === 'PE') SC.pref.chart = g.side;" in d and "sv.dispatchEvent(new MouseEvent('mousemove'" in d
+              and "--g-itm: rgba(255,255,255,.085)" in d and "--g-itm: rgba(15,23,42,.075)" in d and "if (ln.ref && !(price >= flo && price <= fhi)) continue;" in d
+              and d.count("--g-itm: rgba") == 2 and "padding: 1px 8px; border-radius: 3px; background: var(--g-amber); color: var(--g-bg);" in d and "e.target.closest('#homeGrid td')" in d and "function scFlashGo(side)" in d and "SC.flashGo = { typ, until: Date.now() + 1400 };" in d and "(SC.flashGo && SC.flashGo.typ === typ && Date.now() < SC.flashGo.until ? ' flash' : '')" in d and "if (td.classList.contains('px')) scFlashGo(g.side);" in d
               and "_hgSt = { positions: j.positions || [], pending: j.pending || [] };" in d and "hide: SC.pref.gridHide, held: SC.st }));" in d, str(o6)[:600])
         # top 3 x B / x S per side: red / yellow / green box from the strike column to that side's edge (_bfMax -> tr.mxc mcN / tr.mxp mpN)
         jsm = ("const fmtInt = x => x, escapeHtml = x => x; let SYM = 'NIFTY'; const state = { get symbol() { return SYM; }, lastData: { expiry: '03-Nov-2026', underlying_value: 25012, strikes: [] } };\n" +
@@ -1699,7 +1704,7 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
                   and "ATM 25100 straddle 180.00 (CE 80.00 + PE 100.00) · at the open: 24950 straddle 200.00" in st[0] and "√4.0 trading days" in st[0]
                   and strip(st[1]) == ' · straddle <b>180</b>' and "open straddle not available" in st[1] and st[2] == "" and st[3] == ""
                   and strip(st[4]).startswith(' · straddle <b>179</b> <b class="sv vd">−10.4%</b>')
-                  and d.count("${_bfIv(r)}${_bfMr(MX, r, 'pe')}</td>") == 1 and "${_bfStr(d)}${_bfVol(d)}${FD.html}" in d
+                  and d.count("${_bfIv(r)}${CL.hs.has('px') ? _bfHeld(o.held, r.ce_symbol, 'CE') + _bfHeld(o.held, r.pe_symbol, 'PE') : ''}${_bfMr(MX, r, 'pe')}</td>") == 1 and "${_bfStr(d)}${_bfVol(d)}${FD.html}" in d
                   and d.count("--g-cool: #") == 2 and ".sc-grid .iv.vu, .sc-grid .sv.vu { color: var(--g-amber);" in d,
                   str(ov)[:1500])
             rg = ob["rg"]
