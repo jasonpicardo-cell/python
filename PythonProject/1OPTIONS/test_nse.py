@@ -1326,16 +1326,16 @@ def test_scalping_tab():
         const fresh = { a: fdOf() }; SC.bookAt = Date.now() / 1000 - 60; scRenderGrid(); fresh.b = fdOf();
         SC.bookAt = Date.now() / 1000; SC.st = { feed: { connected: true, streaming: false } }; scRenderGrid(); fresh.c = fdOf(); SC.st = undefined; scRenderGrid(); fresh.d = fdOf();
         const r248 = el.h.split('<tr class=').find(x => x.includes('data-k="24800"')) || '', snapTip = /data-f="1" title="chain snapshot, not live ticks · /.test(r248);
-        console.log(JSON.stringify({ depth, order, order2, ceBuyers: /class="up">3.00× B/.test(row(25000).split('data-k')[0]), peSellers: /class="up">0.33× S/.test(row(25000)), ceSellers: /class="dn">0.33× S/.test(row(25100)), peBuyers: /class="dn">3.00× B/.test(row(25100)), no50: !order.some(k => k % 100), bankOk: !!bank && bank.rows.length === 11, noHeads: /<thead><tr class="gh"><th colspan="8" class="ce">CALLS<\\/th><th rowspan="2" class="k"[^>]*>Strike<\\/th><th colspan="8" class="pe">PUTS<\\/th><\\/tr><tr>(<th [^>]*>[^<]*<\\/th>){16}<\\/tr><\\/thead><tbody>/.test(h) && (h.match(/<th /g) || []).length === 19 && /title="CE [^"]*">Bid<\\/th>/.test(h) && /<th title="PE [^"]*">LTP<\\/th><th title="PE [^"]*">Spread<\\/th><th title="PE [^"]*">δ θ\\/h<\\/th>/.test(h) && /<th title="PE [^"]*">Ratio<\\/th><\\/tr>/.test(h) && !/· CE bid · offer/.test(h), 
+        console.log(JSON.stringify({ depth, order, order2, ceBuyers: /class="up">3.00× B/.test(row(25000).split('data-k')[0]), peSellers: /class="up">0.33× S/.test(row(25000)), ceSellers: /class="dn">0.33× S/.test(row(25100)), peBuyers: /class="dn">3.00× B/.test(row(25100)), no50: !order.some(k => k % 100), bankOk: !!bank && bank.rows.length === 11, noHeads: /<thead><tr class="gh"><th colspan="10" class="ce">CALLS<\\/th><th rowspan="2" class="k"[^>]*>Strike<\\/th><th colspan="10" class="pe">PUTS<\\/th><\\/tr><tr>(<th [^>]*>[^<]*<\\/th>){20}<\\/tr><\\/thead><tbody>/.test(h) && (h.match(/<th /g) || []).length === 23 && /title="CE [^"]*">Bid<\\/th>/.test(h) && /<th title="PE [^"]*">LTP<\\/th><th title="PE [^"]*">Move\\/h<\\/th><th title="PE [^"]*">B\\/E<\\/th><th title="PE [^"]*">Spread<\\/th><th title="PE [^"]*">δ θ\\/h<\\/th>/.test(h) && /<th title="PE [^"]*">Ratio<\\/th><\\/tr>/.test(h) && !/· CE bid · offer/.test(h), 
           atm: /atm/.test(row(25000)), blank: row(24900).includes('<td>–</td>'), fallback: /class="up">2.00× B/.test(row(24800)), none, names: (SYM = 'NIFTY', scGridNames().length),
-          fresh, snapTip, kq: row(25000).includes('<td>90,000</td><td>30,000</td>'), layout: /× B[^]*?<\\/td><td class="rg ce" style="--p:75%"[^>]*>50\\.0–150 <b class="">75%<\\/b><\\/td><td class="oi"><\\/td><td class="gk">–<\\/td><td class="sp">–<\\/td><td class="px ce ps" title="CE 25000 LTP 125\\.00 · chain snapshot[^"]*"><b>125\\.00<\\/b><\\/td><td class="k" data-k="25000"[^]*?<\\/td><td class="px">–<\\/td><td class="sp">–<\\/td><td class="gk">–<\\/td><td class="oi"><\\/td><td class="rg">–<\\/td><td>30,000<\\/td>/.test(row(25000)) }));""")
+          fresh, snapTip, kq: row(25000).includes('<td>90,000</td><td>30,000</td>'), layout: /× B[^]*?<\\/td><td class="rg ce" style="--p:75%"[^>]*>50\\.0–150 <b class="">75%<\\/b><\\/td><td class="oi"><\\/td><td class="gk">–<\\/td><td class="sp">–<\\/td><td class="be">–<\\/td><td class="mh">–<\\/td><td class="px ce ps" title="CE 25000 LTP 125\\.00 · chain snapshot[^"]*"><b>125\\.00<\\/b><\\/td><td class="k" data-k="25000"[^]*?<\\/td><td class="px">–<\\/td><td class="mh">–<\\/td><td class="be">–<\\/td><td class="sp">–<\\/td><td class="gk">–<\\/td><td class="oi"><\\/td><td class="rg">–<\\/td><td>30,000<\\/td>/.test(row(25000)) }));""")
         r4 = _sp.run(["node", "-e", js4], capture_output=True, text=True, timeout=20)
         o4 = json.loads(r4.stdout or "null") or {"err": r4.stderr[-600:]}
         assert "order" in o4, o4
         check("strike grid controls: depth dropdown sets +-N strikes, 'Hide 50' (NIFTY only) keeps 100-multiples; BANKNIFTY gets no checkbox",
               o4["depth"] == json.dumps({"d50": [24900, 24950, 25000, 25050, 25100], "d100": [24800, 24900, 25000, 25100, 25200], "bk50": 5, "bkCtl": False, "niCtl": True}, separators=(",", ":")) or json.loads(o4["depth"]) == {"d50": [24900, 24950, 25000, 25050, 25100], "d100": [24800, 24900, 25000, 25100, 25200], "bk50": 5, "bkCtl": False, "niCtl": True}, o4["depth"])
         check("chart indicators: EMA 200 is a menu item on by default (new pref key e200) and is drawn", "e200: true" in seg and "SC_E200" in seg and "b.e200 =" in seg)
-        check("strike grid: ATM plus and minus 5 round-hundred strikes (11 rows; header CALLS | Strike | PUTS over the 8+8 column names, in cell order) (the 50s are left out) with the highest strike on top, moving with the spot; CE buyers and PE sellers green, CE sellers and PE buyers red; empty books show a dash; shown for NIFTY and BANKNIFTY, hidden for the other indices",
+        check("strike grid: ATM plus and minus 5 round-hundred strikes (11 rows; header CALLS | Strike | PUTS over the 10+10 column names, in cell order) (the 50s are left out) with the highest strike on top, moving with the spot; CE buyers and PE sellers green, CE sellers and PE buyers red; empty books show a dash; shown for NIFTY and BANKNIFTY, hidden for the other indices",
               o4["no50"] and o4["order"] == [24500, 24600, 24700, 24800, 24900, 25000, 25100, 25200, 25300, 25400, 25500] and o4["order2"] == [24600, 24700, 24800, 24900, 25000, 25100, 25200, 25300, 25400, 25500, 25600]
               and o4["fallback"] and o4["kq"] and o4["layout"] and o4["ceBuyers"] and o4["peSellers"] and o4["ceSellers"] and o4["peBuyers"] and o4["atm"] and o4["blank"] and o4["none"] is None and o4["bankOk"] and o4["names"] == 22 and o4["noHeads"], str(o4))
         # option LTP beside the strike (_bfPx): live tick price and its own change from yesterday's close, chain snapshot dimmed (ps), not data-f
@@ -1367,22 +1367,22 @@ def test_scalping_tab():
           pend: (row(24900).split('data-k')[1].match(/<td class="px pe[^"]*"[^>]*>.*?<\\/td>/) || [''])[0], tip: /data-k="25000" title="Open 25000 on the Scalper"/.test(h),
           pick: _bfColPick(['rg', 'px'], k => `data-hc="${k}"`) };
         const hk = _bfGrid({ d: { strikes: rows }, rows, atm: 25000, expiry: 'E', book: {}, spot: 25040, hide: ['px'], held });
-        out.kHeld = (hk.split('<tr class=').find(x => /<td class="k">25100\\b/.test(x)) || '').match(/<td class="k"[^>]*>.*?<\\/td>/)?.[0] || '';
-        out.kPend = (hk.split('<tr class=').find(x => /<td class="k">24900\\b/.test(x)) || '').match(/<td class="k"[^>]*>.*?<\\/td>/)?.[0] || '';
+        out.kHeld = (hk.split('<tr class=').find(x => /<td class="k">(?:<i[^>]*><\\/i>)*25100\\b/.test(x)) || '').match(/<td class="k"[^>]*>.*?<\\/td>/)?.[0] || '';
+        out.kPend = (hk.split('<tr class=').find(x => /<td class="k">(?:<i[^>]*><\\/i>)*24900\\b/.test(x)) || '').match(/<td class="k"[^>]*>.*?<\\/td>/)?.[0] || '';
         out.noPx = !/class="px/.test(hk);
         console.log(JSON.stringify(out));""")
         r6 = _sp.run(["node", "-e", jsx6], capture_output=True, text=True, timeout=20)
         o6 = json.loads(r6.stdout or "null") or {"err": r6.stderr[-800:]}
         check("strike grids: a thin spot row between the two strikes around spot (none when spot is off the grid); ITM calls below / puts above tinted (itc / itp, not the ATM row); columns can be hidden (bid / offer / ratio always stay); your position (signed lots, ₹ P&L, no index green / red) and pending orders sit in the LTP cell, in the strike cell when LTP is hidden; the Home grid's strike cell opens the Scalper",
-              o6.get("trs") == ["itc|24800", "itc|24900", "atm|25000", "spl|", "itp|25100", "itp|25200"] and o6.get("spl") == ["6", "25,040.00", "6"] and o6.get("outside") is False
-              and o6.get("heads") == 15 and o6.get("cs") == "6" and o6.get("noRange") and not o6.get("rg")
+              o6.get("trs") == ["itc|24800", "itc|24900", "atm|25000", "spl|", "itp|25100", "itp|25200"] and o6.get("spl") == ["8", "25,040.00", "8"] and o6.get("outside") is False
+              and o6.get("heads") == 19 and o6.get("cs") == "8" and o6.get("noRange") and not o6.get("rg")
               and 'class="px ce ps hd"' in o6.get("long", "") and '<em class="up" title="Long 2 lots @ 100.00 · P&amp;L' not in o6.get("long", "") and '<em class="hp" title="Long 2 lots @ 100.00 · P&L ₹1,300 at the engine\'s mark">+2L ₹+1.3k</em>' in o6.get("long", "")
               and '<em class="hp" title="Short 1 lot @ 90.00 · P&L ₹−250 at the engine\'s mark">−1L ₹−250</em>' in o6.get("short", "")
               and o6.get("noPx") and '<em class="hp" title="CE Long 2 lots @ 100.00 · P&L ₹1,300 at the engine\'s mark">CE +2L ₹+1.3k</em>' in o6.get("kHeld", "")
               and '<em class="hq" title="PE pending: buy 1 lot when the premium falls to 50">PE ◷</em>' in o6.get("kPend", "")
               and 'class="up" title="Long' not in o6.get("long", "") and ".sc-grid td.px em, .sc-grid td.k em {" in d
               and '<em class="hq" title="Pending: buy 1 lot when the premium falls to 50">◷</em>' in o6.get("pend", "") and o6.get("tip")
-              and o6.get("pick", "").count('type="checkbox"') == 5 and '<input type="checkbox" data-hc="rg"> Range' in o6.get("pick", "") and '<input type="checkbox" data-hc="oi" checked> OI' in o6.get("pick", ""),
+              and o6.get("pick", "").count('type="checkbox"') == 7 and '<input type="checkbox" data-hc="rg"> Range' in o6.get("pick", "") and '<input type="checkbox" data-hc="oi" checked> OI' in o6.get("pick", ""),
               str(o6)[:1500])
         check("strike grids, wiring: no chart lines at the ranked strikes (removed until rank_eval.py shows an edge); the Scalper spot chart's 'OI walls' (pref wallLines, off by default) never stretch the price scale; the Home grid uses the live index tick for spot; a Home click keeps a spot / futures / position chart and passes pointer moves on to the chart's crosshair",
               "kLines" not in d and "_bfLevels" not in d and "_BFL" not in d and "chk_kLines" not in d and "gridHide: [], wallLines: false," in d and "row('wallLines', 'OI walls'" in d
@@ -1391,6 +1391,74 @@ def test_scalping_tab():
               and "--g-itm: rgba(255,255,255,.085)" in d and "--g-itm: rgba(15,23,42,.075)" in d and "if (ln.ref && !(price >= flo && price <= fhi)) continue;" in d
               and d.count("--g-itm: rgba") == 2 and "padding: 1px 8px; border-radius: 3px; background: var(--g-amber); color: var(--g-bg);" in d and "e.target.closest('#homeGrid td')" in d and "function scFlashGo(side)" in d and "SC.flashGo = { typ, until: Date.now() + 1400 };" in d and "(SC.flashGo && SC.flashGo.typ === typ && Date.now() < SC.flashGo.until ? ' flash' : '')" in d and "if (td.classList.contains('px')) scFlashGo(g.side);" in d
               and "_hgSt = { positions: j.positions || [], pending: j.pending || [] };" in d and "hide: SC.pref.gridHide, held: SC.st }));" in d, str(o6)[:600])
+        # desk reads: B/E after spread + charges, Move/h (gamma rent), chance ITM / touch, expected-move bars, 25-delta skew, your book's P&L by strike
+        import math as _m
+        _cb = d[d.index("  const _CHG = {"):d.index("\n  }\n", d.index("  function computeBrokerageCost(")) + 5]
+        jdk = ("const fmtInt = x => String(Math.round(x)), escapeHtml = x => String(x); let SYM = 'NIFTY'; const state = { get symbol() { return SYM; }, lastData: null }; const scBase = () => ''; let NOW = 1e6; Date.now = () => NOW * 1000;\n" + _cb + "\n" +
+               d[d.index("  const _BF = {"):d.index("\n  }\n", d.index("function _bfGrid(o)")) + 5] + """
+        const rows = []; for (let k = 24500; k <= 25500; k += 100) rows.push({ strike: k, ce_symbol: 'C' + k, pe_symbol: 'P' + k, ce_iv: 15 + 0.004 * (25000 - k), pe_iv: 15 + 0.004 * (25000 - k) });
+        const D = { dte: 7, dte_trading: 5, lot_size: 65, atm_iv: 15, expiry: 'E', strikes: rows }, r0 = rows.find(r => r.strike === 25000), r3 = rows.find(r => r.strike === 25300);
+        Object.assign(r0, { ce_bid: 100, ce_ask: 100.5, ce_ltp: 120, pe_ltp: 110 });
+        const DM = { left: 100, rem1s: 80, rem90: 140, ivSrc: 'VIX' }, G = _bfG(D, r0, 'ce', 25000), G3 = _bfG(D, r3, 'ce', 25000), out = {};
+        out.be = _bfBe(D, r0, 'ce', G, DM); out.beDear = _bfBe(D, r0, 'ce', G, { left: 100, rem1s: 10, rem90: 20 }); out.beNo = _bfBe(D, r3, 'ce', G3, DM);
+        out.mh = _bfMh(r0, 'ce', G); out.dl = G.a.dl; out.gm = G.a.gm; out.th = G.th;
+        out.ch3 = _bfChance(G3, 25000); out.chItm = _bfChance(_bfG(D, rows.find(r => r.strike === 24800), 'ce', 25000), 25000); out.p3 = G3.a.pitm;
+        out.xs = _bfXsd(D, 25000); out.em = [25050, 25100, 25400].map(k => _bfEm(k, 25000, DM, out.xs)); out.emCap = _bfEmCap(DM, out.xs); out.emShut = _bfEmCap({ left: 0, rem1s: 0 }, 0);
+        out.sk1 = _bfSkew(D, 25000, 1000); rows.forEach(r => { r.ce_iv -= 0.002 * (25000 - r.strike); r.pe_iv = r.ce_iv; }); out.sk2 = _bfSkew(D, 25000, 1900);
+        const held = { positions: [{ inst: 'C25000', typ: 'CE', strike: 25000, qty: 65, lots: 1, side: 'long', under: 'NIFTY', pnl: 100, avg: 110 }, { inst: 'X', typ: 'FUT', strike: 0, qty: 65, under: 'NIFTY' }, { inst: 'B', typ: 'PE', strike: 52000, qty: 30, under: 'BANKNIFTY' }] };
+        const BK = _bfBook(held, D, 25000, 'NIFTY'); out.bk = [BK.at(25000), BK.at(25100), BK.at(24900), BK.n]; out.bkCap = BK.cap; out.bkNone = _bfBook({ positions: [] }, D, 25000, 'NIFTY');
+        const h = _bfGrid({ d: D, rows, atm: 25000, expiry: 'E', book: {}, spot: 25000, held }); out.head = /<th rowspan="2" class="bk"[^>]*>Your P&amp;L<\\/th>/.test(h);
+        out.bkRows = (h.split('<tbody>')[1].match(/<tr /g) || []).length; out.bkCells = (h.split('<tbody>')[1].match(/<td class="bk/g) || []).length; out.lo = (h.match(/<td class="bk lo"/g) || []).length;
+        out.noBk = !/class="bk/.test(_bfGrid({ d: D, rows, atm: 25000, expiry: 'E', book: {}, spot: 25000 }));
+        console.log(JSON.stringify(out));""")
+        rdk = _sp.run(["node", "-e", jdk], capture_output=True, text=True, timeout=20)
+        odk = json.loads(rdk.stdout or "null") or {"err": rdk.stderr[-900:]}
+        try:
+            import nse_trade as _nt
+            _N = lambda x: 0.5 * (1 + _m.erf(x / _m.sqrt(2)))
+            def _bsg(S, K, T, v, call, r=0.07):
+                sd = v * _m.sqrt(T); d1 = (_m.log(S / K) + (r + v * v / 2) * T) / sd; d2 = d1 - sd
+                px = S * _N(d1) - K * _m.exp(-r * T) * _N(d2) if call else K * _m.exp(-r * T) * _N(-d2) - S * _N(-d1)
+                return px, (_N(d1) if call else _N(d1) - 1), _m.exp(-d1 * d1 / 2) / _m.sqrt(2 * _m.pi) / (S * sd), (_N(d2) if call else _N(-d2))
+            T0, hrs = 7 / 365, 5 * 6.25
+            px0, dl0, gm0, _ = _bsg(25000, 25000, T0, 0.15, True); px1 = _bsg(25000, 25000, T0 * (1 - 1 / hrs), 0.15, True)[0]
+            be_py = (0.5 + _nt.est_charges(100.5 * 65, 100 * 65, 2) / 65) / dl0; mh_py = _m.sqrt(2 * (px0 - px1) / gm0)
+            p3 = _bsg(25000, 25300, T0, (15 + 0.004 * (25000 - 25300)) / 100, True)[3]
+            num = lambda h: float(re.search(r">([\d.]+)</td>$", h).group(1))
+            _cks = [('abs(num(odk["be"]) - round(be_py, 1)) < 1e-9', abs(num(odk["be"]) - round(be_py, 1)) < 1e-9),
+                       ('\'class="be"\' in odk["be"]', 'class="be"' in odk["be"]),
+                       ('\'class="be sw"\' in odk["beDear"]', 'class="be sw"' in odk["beDear"]),
+                       ('odk["beNo"] == \'<td class="be">–</td>\'', odk["beNo"] == '<td class="be">–</td>'),
+                       ('abs(num(odk["mh"]) - round(mh_py)) < 1e-9', abs(num(odk["mh"]) - round(mh_py)) < 1e-9),
+                       ('abs(odk["dl"] - dl0) < 1e-6', abs(odk["dl"] - dl0) < 1e-6),
+                       ('abs(odk["gm"] - gm0) < 1e-9', abs(odk["gm"] - gm0) < 1e-9),
+                       ('abs(odk["p3"] - p3) < 1e-6', abs(odk["p3"] - p3) < 1e-6),
+                       ('f"expires ITM about {round(p3 * 100)}%, of spot touching 25300 before expiry about {round(2 * p3 * 100)}%" in odk["ch3"]', f"expires ITM about {round(p3 * 100)}%, of spot touching 25300 before expiry about {round(2 * p3 * 100)}%" in odk["ch3"]),
+                       ('"still ITM at expiry" in odk["chItm"]', "still ITM at expiry" in odk["chItm"]),
+                       ('abs(odk["xs"] - 230 * _m.sqrt(_m.pi / 2)) < 1e-9', abs(odk["xs"] - 230 * _m.sqrt(_m.pi / 2)) < 1e-9),
+                       ('odk["em"] == [\'<i class="emd e1"></i><i class="emx"></i>\', \'<i class="emd e2"></i><i class="emx"></i>\', \'\']', odk["em"] == ['<i class="emd e1"></i><i class="emx"></i>', '<i class="emd e2"></i><i class="emx"></i>', '']),
+                       ('">today ±80 / ±140<" in odk["emCap"]', ">today ±80 / ±140<" in odk["emCap"]),
+                       ('">expiry ±288<" in odk["emCap"]', ">expiry ±288<" in odk["emCap"]),
+                       ('odk["emShut"] == ""', odk["emShut"] == ""),
+                       ('"RR <b>−" in odk["sk1"]', "RR <b>−" in odk["sk1"]),
+                       ('"/15m" not in odk["sk1"]', "/15m" not in odk["sk1"]),
+                       ('"fly " in odk["sk1"]', "fly " in odk["sk1"]),
+                       ('re.search(r\'RR <b>−[\\d.]+</b> <span class="iv[^"]*">\\+[\\d.]+/15m</span>\', odk["sk2"])', re.search(r'RR <b>−[\d.]+</b> <span class="iv[^"]*">\+[\d.]+/15m</span>', odk["sk2"])),
+                       ('odk["bk"][0] == 100', odk["bk"][0] == 100),
+                       ('odk["bk"][1] > 100 > odk["bk"][2]', odk["bk"][1] > 100 > odk["bk"][2]),
+                       ('odk["bk"][3] == 1', odk["bk"][3] == 1),
+                       ('abs(odk["bk"][1] - 100 - 65 * (_bsg(25100, 25000, T0, 0.15, True)[0] - px0)) < 0.5', abs(odk["bk"][1] - 100 - 65 * (_bsg(25100, 25000, T0, 0.15, True)[0] - px0)) < 0.5),
+                       ('f"book Δ <b>+{round(dl0 * 65)}</b>" in odk["bkCap"]', f"book Δ <b>+{round(dl0 * 65)}</b>" in odk["bkCap"]),
+                       ('odk["bkNone"] is None', odk["bkNone"] is None),
+                       ('odk["head"]', odk["head"]),
+                       ('odk["bkRows"] == odk["bkCells"] == 12', odk["bkRows"] == odk["bkCells"] == 12),
+                       ('odk["lo"] == 1', odk["lo"] == 1),
+                       ('odk["noBk"]', odk["noBk"])]
+            odk['failed'] = [n for n, v in _cks if not v]; ok_dk = not odk['failed']
+        except Exception as _e:
+            ok_dk = False; odk["pyerr"] = repr(_e)
+        check("strike grids, desk reads: B/E = (spread + one-lot round-trip charges, the twin of nse_trade.est_charges) ÷ delta, amber past 20% of today's remaining 68% move; Move/h = √(2 × hourly decay ÷ gamma); risk-neutral chance of expiring ITM / touching in the δ tooltip; strike bars for the rest of today (_dayMove 68% / 90%) and 1 sd to expiry (straddle × √(π/2)); 25-delta RR and fly with their 15-minute change; your options' P&L at each strike (engine P&L + Black-Scholes change) and the book's greeks, options on this index only",
+              ok_dk and "if (!k || (td.classList && td.classList.contains('bk'))) return null;" in d and ".sc-grid tr.mxp > td.k ~ td:not(.bk):has(+ td.bk)::after" in d, str(odk.get("failed")) + " " + str(odk.get("pyerr", "")) + " " + str({k: odk.get(k) for k in ("bk", "bkRows", "bkCells", "lo", "xs", "em", "sk2")})[:1200])
         # top 3 x B / x S per side: red / yellow / green box from the strike column to that side's edge (_bfMax -> tr.mxc mcN / tr.mxp mpN)
         jsm = ("const fmtInt = x => x, escapeHtml = x => x; let SYM = 'NIFTY'; const state = { get symbol() { return SYM; }, lastData: { expiry: '03-Nov-2026', underlying_value: 25012, strikes: [] } };\n" +
               "const scChainOk = () => true; const SC = { spot: 25012, book: {}, pref: { selCE: 'o0' } }; const el = { style: {} }; const $sc = () => el; const scSet = (e, h) => { e.h = h; };\n" +
@@ -1415,7 +1483,7 @@ def test_scalping_tab():
               om.get("a") == ["24900:itc mxc mc3 fcb", "25000:atm mxc mc2 fcb mxp mp1 fps", "25200:itp mxc mc1 fcs"]
               and om.get("b") == ["24900:itc mxc mc2 fcs mxp mp2 fpb", "25000:atm mxc mc1 fcb mxp mp1 fps"] and om.get("c") == [] and om.get("cold") == []
               and ".sc-grid { --g-m1: #ff3b3b; --g-m2: #ffd400; --g-m3: #22e06b; } body.light-mode .sc-grid { --g-m1: #dc2626; --g-m2: #ca8a04; --g-m3: #16a34a; }" in d
-              and ".sc-grid tr.mc1 { --g-mc: var(--g-m1); }" in d and ".sc-grid tr.fcb > td:not(.k):not(.k ~ td), .sc-grid tr.fpb > td.k ~ td { box-shadow: inset 0 0 0 999px var(--g-fb); }" in d
+              and ".sc-grid tr.mc1 { --g-mc: var(--g-m1); }" in d and ".sc-grid tr.fcb > td:not(.k):not(.k ~ td), .sc-grid tr.fpb > td.k ~ td:not(.bk) { box-shadow: inset 0 0 0 999px var(--g-fb); }" in d
               and "body.light-mode .sc-grid { --g-fb: rgba(5,150,105,.20); --g-fs: rgba(220,38,38,.17); }" in d and "fill ${e.z > 0 ? `green: buyers building" in d and ".sc-grid tr.mp3 { --g-mp: var(--g-m3); }" in d
               and ".sc-grid tr.mxc:not(.mxp) > td.k::before { right: -1px;" in d and ".sc-grid tr.mxp:not(.mxc) > td.k::after { left: -1px;" in d
               and ".sc-grid tr.mxc.mxp > td.k::before { right: 50%; } .sc-grid tr.mxc.mxp > td.k::after { left: 50%; }" in d
@@ -1704,7 +1772,7 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
                   and "ATM 25100 straddle 180.00 (CE 80.00 + PE 100.00) · at the open: 24950 straddle 200.00" in st[0] and "√4.0 trading days" in st[0]
                   and strip(st[1]) == ' · straddle <b>180</b>' and "open straddle not available" in st[1] and st[2] == "" and st[3] == ""
                   and strip(st[4]).startswith(' · straddle <b>179</b> <b class="sv vd">−10.4%</b>')
-                  and d.count("${_bfIv(r)}${CL.hs.has('px') ? _bfHeld(o.held, r.ce_symbol, 'CE') + _bfHeld(o.held, r.pe_symbol, 'PE') : ''}${_bfMr(MX, r, 'pe')}</td>") == 1 and "${_bfStr(d)}${_bfVol(d)}${FD.html}" in d
+                  and d.count("${_bfIv(r)}${CL.hs.has('px') ? _bfHeld(o.held, r.ce_symbol, 'CE') + _bfHeld(o.held, r.pe_symbol, 'PE') : ''}${_bfMr(MX, r, 'pe')}</td>") == 1 and "${_bfStr(d)}${_bfVol(d)}${_bfSkew(d, spot, now)}${_bfEmCap(DM, XS)}${BK ? BK.cap : ''}${FD.html}" in d
                   and d.count("--g-cool: #") == 2 and ".sc-grid .iv.vu, .sc-grid .sv.vu { color: var(--g-amber);" in d,
                   str(ov)[:1500])
             rg = ob["rg"]
@@ -1714,7 +1782,7 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
                   and "<b" not in rg[3] and "--p" not in rg[3] and rg[3].endswith(">80.0–80.0 </td>") and rg[4].endswith('>40.0–60.0 <b class="">50%</b></td>')
                   and 'rec[f"{p}_high"] = float(d.get("high") or 0)' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nse_adapter_zerodha.py"), encoding="utf-8").read()
                   and "color-mix(in srgb, var(--g-rghi) var(--p, 0%), var(--g-rglo))" in d and "linear-gradient(to right, var(--g-rgc) var(--p, 0%), var(--g-rgt) var(--p, 0%))" in d
-                  and d.count("--g-rglo: rgba") == 2 and d.count("--g-rghi: rgba") == 2 and d.count("--g-rgt: rgba") == 2 and "--g-rg2" not in d and "const ce = ['bid', 'off', 'rat', 'rg', 'oi', 'gk', 'sp', 'px'], pe = ['px', 'sp', 'gk', 'oi', 'rg', 'bid', 'off', 'rat'];" in d and ".sc-grid th { background: var(--g-head)" in d, str(rg)[:900])
+                  and d.count("--g-rglo: rgba") == 2 and d.count("--g-rghi: rgba") == 2 and d.count("--g-rgt: rgba") == 2 and "--g-rg2" not in d and "const ce = ['bid', 'off', 'rat', 'rg', 'oi', 'gk', 'sp', 'be', 'mh', 'px'], pe = ['px', 'mh', 'be', 'sp', 'gk', 'oi', 'rg', 'bid', 'off', 'rat'];" in d and ".sc-grid th { background: var(--g-head)" in d, str(rg)[:900])
             # OI tag (_bfOi): 15-min OI change x 15-min taker side, context only; bias_eval.oi_tag is its twin
             cases = [(100000, 5000, 700, 300), (100000, 5000, 300, 700), (100000, -5000, 700, 300), (100000, -5000, 300, 700),
                      (100000, 500, 700, 300), (100000, 5000, 540, 460), (100000, 5000, 0, 0), (0, 5000, 700, 300), (100000, 1000, 575, 425)]
@@ -1768,10 +1836,10 @@ console.log(JSON.stringify([[1, 539], [1, 540], [3, 700], [5, 945], [5, 946], [6
                   and abs(og["nce"][0] - round(pd_ce, 2)) < 1e-9 and abs(og["npe"][0] - round(pd_pe, 2)) < 1e-9 and og["pe"].startswith('<td class="gk"') and "−.4" in og["pe"]
                   and abs(og["nce"][1] - round(hr, 1)) < 1e-9 and og["nfar"][1] < og["nce"][1] and abs(og["nlast"][1] - round(og["lastPx"], 1 if og["lastPx"] < 10 else 0)) < 1e-9
                   and "per lot of 65" in og["ce"] and og["dash"] == ['<td class="gk">–</td>', '<td class="gk">–</td>']
-                  and og["bs"][2] == {"px": 100, "dl": 1} and og["bs"][3] == {"px": 100, "dl": -1}, str({k: og[k] for k in ("nce", "npe", "nfar", "nlast", "lastPx", "bs")}) + f" py={pd_ce},{pd_pe},{hr}")
+                  and {k: og["bs"][2][k] for k in ("px", "dl", "gm")} == {"px": 100, "dl": 1, "gm": 0} and {k: og["bs"][3][k] for k in ("px", "dl", "gm")} == {"px": 100, "dl": -1, "gm": 0}, str({k: og[k] for k in ("nce", "npe", "nfar", "nlast", "lastPx", "bs")}) + f" py={pd_ce},{pd_pe},{hr}")
             check("strike grids: bid-ask spread per strike from the chain row (amber from 1% of mid), a dash with no two-sided quote",
                   st_(og["sp"][0]) == '<td class="sp">0.50</td>' and st_(og["sp"][1]) == '<td class="sp sw">0.50</td>' and "4.88% of mid" in og["sp"][1]
-                  and og["sp"][2] == og["sp"][3] == '<td class="sp">–</td>' and "_BFI = { iv: 0.5, str: 3, spr: 1 }" in d, str(og["sp"]))
+                  and og["sp"][2] == og["sp"][3] == '<td class="sp">–</td>' and "_BFI = { iv: 0.5, str: 3, spr: 1, be: 0.2 }" in d, str(og["sp"]))
             check("strike grids: caption shows ATM IV with its rank (amber from 70, blue to 30) and India VIX; nothing without them",
                   st_(og["vol"][0]) == ' · <span>IV 17.9 <b class="ivr vu">r82</b> · VIX 17.4</span>' and st_(og["vol"][1]) == ' · <span>IV 12.0 <b class="ivr vd">r20</b></span>'
                   and st_(og["vol"][2]) == ' · <span>IV 14.0</span>' and og["vol"][3] == "" and og["vol"][4] == "", str(og["vol"]))

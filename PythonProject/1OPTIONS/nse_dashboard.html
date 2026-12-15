@@ -2325,25 +2325,28 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-grid td.gk, .sc-grid td.sp { color: var(--g-muted); font-size: .9em; } .sc-grid td.gk span { margin-left: 2px; } .sc-grid td.sp.sw { color: var(--g-amber); font-weight: 700; }   /* delta / decay per hour and bid-ask spread: costs, not calls */
   .sc-grid td.px b { color: var(--g-text); font-weight: 700; } .sc-grid td.px span { color: var(--g-muted); font-size: .82em; } .sc-grid td.px.pe { text-align: left; } .sc-grid td.px.ps { opacity: .45; }
   .sc-grid td.px em, .sc-grid td.k em { font-style: normal; font-size: .8em; font-weight: 700; margin-left: 4px; padding: 0 3px; border: 1px solid var(--g-cool); border-radius: 3px; color: var(--g-text); } .sc-grid td.px em.hq, .sc-grid td.k em.hq { color: var(--g-cool); } .sc-grid td.px.hd { outline: 2px solid var(--g-cool); outline-offset: -2px; opacity: 1; }   /* your position (signed lots, ₹ P&L) and pending orders on that contract (_bfHeld): neutral, because the grid's green / red means the index; in the strike cell when the LTP column is hidden */
-  .sc-grid tr.itc > td:not(.k):not(.k ~ td), .sc-grid tr.itp > td.k ~ td { background-color: var(--g-itm); }   /* in the money: calls below spot, puts above; the ATM row keeps its own tint */
+  .sc-grid tr.itc > td:not(.k):not(.k ~ td), .sc-grid tr.itp > td.k ~ td:not(.bk) { background-color: var(--g-itm); }   /* in the money: calls below spot, puts above; the ATM row keeps its own tint */
   .sc-grid tr.spl td { position: relative; padding: 0; height: 19px; border-left: 0; border-right: 0; background: linear-gradient(to bottom, transparent calc(50% - 1px), var(--g-amber) calc(50% - 1px), var(--g-amber) calc(50% + 1px), transparent calc(50% + 1px)); } .sc-grid tr.spl td span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; font-size: 11px; line-height: 1.35; padding: 1px 8px; border-radius: 3px; background: var(--g-amber); color: var(--g-bg); font-weight: 800; letter-spacing: .02em; white-space: nowrap; box-shadow: 0 0 0 1px var(--g-bg); }   /* where spot sits between two strikes: a reversed-out box (amber fill, grid-background text) on the amber line */
-  .sc-grid .gcols { margin-left: 12px; } .sc-grid .gcols label { margin-left: 4px; } #homeGrid td.k[data-k], #homeGrid td.px { pointer-events: auto; cursor: pointer; }   /* column picker; the Home grid's strike and LTP cells open that contract on the Scalper */
+  .sc-grid .gcols { margin-left: 12px; }
+  .sc-grid td.be, .sc-grid td.mh { color: var(--g-muted); font-size: .9em; } .sc-grid td.be.sw { color: var(--g-amber); font-weight: 700; }   /* breakeven move after spread + charges, and the move an hour that pays the decay (_bfBe / _bfMh): costs, not calls */
+  .sc-grid td.k { position: relative; } .sc-grid td.k i.emd, .sc-grid td.k i.emx { position: absolute; top: 0; bottom: 0; width: 3px; pointer-events: none; } .sc-grid td.k i.emd { left: 0; } .sc-grid td.k i.emd.e1 { background: var(--g-amber); } .sc-grid td.k i.emd.e2 { background: color-mix(in srgb, var(--g-amber) 38%, transparent); } .sc-grid td.k i.emx { right: 0; background: var(--g-cool); }   /* expected move: left bar = rest of today (solid 68%, faint 90%, _dayMove), right bar = to expiry (1 sd from the straddle) */
+  .sc-grid th.bk, .sc-grid td.bk { background: var(--g-head); color: var(--g-text); font-weight: 600; border-left: 2px solid var(--g-cool); } .sc-grid td.bk.lo { color: var(--g-amber); }   /* your book's P&L if spot were at this strike now (_bfBook): money, neutral; amber = the worst row on show */ .sc-grid .gcols label { margin-left: 4px; } #homeGrid td.k[data-k], #homeGrid td.px { pointer-events: auto; cursor: pointer; }   /* column picker; the Home grid's strike and LTP cells open that contract on the Scalper */
   .sc-go.flash { animation: scGoFlash 1.4s ease-out; } @keyframes scGoFlash { 0%, 45% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }   /* option LTP beside the strike (_bfPx): plain, the change is the premium's own */
   .sc-grid td.rg { color: var(--g-muted); } .sc-grid td.rg[style*="--p"] { --g-rgc: color-mix(in srgb, var(--g-rghi) var(--p, 0%), var(--g-rglo)); background: linear-gradient(to right, var(--g-rgc) var(--p, 0%), var(--g-rgt) var(--p, 0%)); }   /* heat by position: filled to the LTP, slate near the day low turning amber near the high; the rest a faint track */ .sc-grid td.rg.pe { text-align: left; }
   .sc-grid td.oi { color: var(--g-muted); font-size: .9em; text-align: center; min-width: 3.6em; } .sc-grid td.oi.bu { color: var(--g-up); font-weight: 600; } .sc-grid td.oi.be { color: var(--g-dn); font-weight: 600; } .sc-grid td[data-f] { opacity: .45; } .sc-grid .fd.ok { color: var(--g-up); } .sc-grid .fd.bad { color: var(--g-amber); }   /* OI tag (_bfOi): bullish / bearish for the index, context only */
   .sc-grid td.rg b { display: inline-block; min-width: 3.4em; text-align: center; color: var(--g-text); font-weight: 700; } .sc-grid td.rg b.hi, .sc-grid td.rg b.lo { color: var(--g-amber); font-weight: 800; }
   .sc-grid { --g-m1: #ff3b3b; --g-m2: #ffd400; --g-m3: #22e06b; } body.light-mode .sc-grid { --g-m1: #dc2626; --g-m2: #ca8a04; --g-m3: #16a34a; }   /* top 3 books per side off their own norm (_bfMax): traffic light, 1st red, 2nd yellow, 3rd green; box from the strike to that side's edge. A rank, not a direction */
   .sc-grid tr.mc1 { --g-mc: var(--g-m1); } .sc-grid tr.mc2 { --g-mc: var(--g-m2); } .sc-grid tr.mc3 { --g-mc: var(--g-m3); } .sc-grid tr.mp1 { --g-mp: var(--g-m1); } .sc-grid tr.mp2 { --g-mp: var(--g-m2); } .sc-grid tr.mp3 { --g-mp: var(--g-m3); }
-  .sc-grid tr.mxc > td:not(.k ~ td), .sc-grid tr.mxp > td.k, .sc-grid tr.mxp > td.k ~ td { position: relative; }
-  .sc-grid tr.mxc > td:not(.k):not(.k ~ td)::after, .sc-grid tr.mxc > td.k::before, .sc-grid tr.mxp > td.k::after, .sc-grid tr.mxp > td.k ~ td::after { content: ''; position: absolute; inset: -1px 0; border-top: 2px solid; border-bottom: 2px solid; pointer-events: none; }
+  .sc-grid tr.mxc > td:not(.k ~ td), .sc-grid tr.mxp > td.k, .sc-grid tr.mxp > td.k ~ td:not(.bk) { position: relative; }
+  .sc-grid tr.mxc > td:not(.k):not(.k ~ td)::after, .sc-grid tr.mxc > td.k::before, .sc-grid tr.mxp > td.k::after, .sc-grid tr.mxp > td.k ~ td:not(.bk)::after { content: ''; position: absolute; inset: -1px 0; border-top: 2px solid; border-bottom: 2px solid; pointer-events: none; }
   .sc-grid tr.mxc > td:not(.k):not(.k ~ td)::after, .sc-grid tr.mxc > td.k::before { border-color: var(--g-mc); } .sc-grid tr.mxp > td.k::after, .sc-grid tr.mxp > td.k ~ td::after { border-color: var(--g-mp); }
-  .sc-grid tr.mxc > td:first-child:not(.k ~ td)::after { left: -1px; border-left: 2px solid var(--g-mc); } .sc-grid tr.mxp > td.k ~ td:last-child::after { right: -1px; border-right: 2px solid var(--g-mp); }
+  .sc-grid tr.mxc > td:first-child:not(.k ~ td)::after { left: -1px; border-left: 2px solid var(--g-mc); } .sc-grid tr.mxp > td.k ~ td:not(.bk):last-child::after, .sc-grid tr.mxp > td.k ~ td:not(.bk):has(+ td.bk)::after { right: -1px; border-right: 2px solid var(--g-mp); }
   .sc-grid tr.mxc:not(.mxp) > td.k::before { right: -1px; border-right: 2px solid var(--g-mc); } .sc-grid tr.mxp:not(.mxc) > td.k::after { left: -1px; border-left: 2px solid var(--g-mp); }
   .sc-grid td.k .mr { position: absolute; top: 50%; transform: translateY(-50%); z-index: 1; font-style: normal; font-size: 11px; font-weight: 800; line-height: 1; pointer-events: auto; cursor: help; } .sc-grid td.k .mr.c { left: 4px; color: var(--g-mc); } .sc-grid td.k .mr.p { right: 4px; color: var(--g-mp); }   /* rank badge ①②③ (_bfMr): the rank without relying on colour */
   #homeGrid td.k .mr { pointer-events: none; }   /* the Home grid floats over the chart: its badges must not catch the crosshair */
   .sc-grid tr.mxc.mxp > td.k::before { right: 50%; } .sc-grid tr.mxc.mxp > td.k::after { left: 50%; }   /* both sides on one row: the strike cell splits, CE colour left, PE colour right */
   .sc-grid { --g-fb: rgba(46,204,143,.24); --g-fs: rgba(255,93,108,.22); } body.light-mode .sc-grid { --g-fb: rgba(5,150,105,.20); --g-fs: rgba(220,38,38,.17); }
-  .sc-grid tr.fcb > td:not(.k):not(.k ~ td), .sc-grid tr.fpb > td.k ~ td { box-shadow: inset 0 0 0 999px var(--g-fb); } .sc-grid tr.fcs > td:not(.k):not(.k ~ td), .sc-grid tr.fps > td.k ~ td { box-shadow: inset 0 0 0 999px var(--g-fs); }   /* ranked box fill (_bfMax z): green = this contract's book more bid-heavy than its norm (buyers building: buy lean), red = more offer-heavy (sellers). Per contract, so a green PE box is a bearish lean for the index. Untested as a buy signal */
+  .sc-grid tr.fcb > td:not(.k):not(.k ~ td), .sc-grid tr.fpb > td.k ~ td:not(.bk) { box-shadow: inset 0 0 0 999px var(--g-fb); } .sc-grid tr.fcs > td:not(.k):not(.k ~ td), .sc-grid tr.fps > td.k ~ td:not(.bk) { box-shadow: inset 0 0 0 999px var(--g-fs); }   /* ranked box fill (_bfMax z): green = this contract's book more bid-heavy than its norm (buyers building: buy lean), red = more offer-heavy (sellers). Per contract, so a green PE box is a bearish lean for the index. Untested as a buy signal */
   .sc-grid .wl { font-size: 8.5px; font-weight: 800; padding: 0 2px; border-radius: 2px; border: 1px solid currentColor; opacity: .8; }
   .sc-grid .iv { font-size: .8em; font-weight: 500; color: var(--g-muted); margin-left: 3px; } .sc-grid .iv.vu, .sc-grid .sv.vu { color: var(--g-amber); font-weight: 700; } .sc-grid .iv.vd, .sc-grid .sv.vd { color: var(--g-cool); font-weight: 700; }   /* IV change / straddle: vol bid amber, vol offered blue (not a direction) */
   .sc-grid .bf.bu { color: var(--g-up); } .sc-grid .bf.be { color: var(--g-dn); } .sc-grid .bf.wq { color: var(--g-muted); font-weight: 500; }
@@ -23711,7 +23714,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // IV change at the strike over 15 minutes, in vol points (server rollup: ce_iv_15m / pe_iv_15m, one solved IV per strike on
   // Zerodha, so the two sides normally agree; their mean otherwise). Rising = volatility bid (helps premium buyers), falling =
   // offered (premium bleeds even when the direction is right). Bold from _BFI.iv points. Not a direction call.
-  const _BFI = { iv: 0.5, str: 3, spr: 1 };   // vol points; straddle % vs open; spread % of mid. Display only, not part of the backtested _BF
+  const _BFI = { iv: 0.5, str: 3, spr: 1, be: 0.2 };   // vol points; straddle % vs open; spread % of mid; B/E share of today's remaining 68% move. Display only, not part of the backtested _BF
   const _bfIv = r => {
     const v = [r.ce_iv_15m, r.pe_iv_15m].filter(x => x != null && isFinite(x)); if (!v.length) return '';
     const m = v.reduce((a, b) => a + b, 0) / v.length, c = m >= _BFI.iv ? ' vu' : m <= -_BFI.iv ? ' vd' : '', t = m >= 0.05 ? '+' + m.toFixed(1) : m <= -0.05 ? '−' + Math.abs(m).toFixed(1) : '0.0';
@@ -23741,18 +23744,32 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // Delta and decay per trading hour at the strike: Black-Scholes on the chain's IV (r 0.07, like bias_eval.py), no broker call.
   // Decay = price now minus the price one trading hour later at the same spot and IV, the remaining time spread evenly over the
   // trading hours left (dte_trading x 6.25), so a weekend is paid for during the sessions around it. Information, not a call.
-  const _bfBs = (S, K, T, s, call) => {
-    if (!(T > 0) || !(s > 0)) return { px: Math.max(0, call ? S - K : K - S), dl: call ? (S > K ? 1 : 0) : (S > K ? 0 : -1) };
+  const _bfBs = (S, K, T, s, call) => {   // px, delta, gamma a point, vega a vol point, risk-neutral chance of expiring ITM
+    if (!(T > 0) || !(s > 0)) return { px: Math.max(0, call ? S - K : K - S), dl: call ? (S > K ? 1 : 0) : (S > K ? 0 : -1), gm: 0, vg: 0, pitm: (call ? S > K : S < K) ? 1 : 0 };
     const er = x => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
     const N = x => 0.5 * (1 + er(x / Math.SQRT2)), sd = s * Math.sqrt(T), d1 = (Math.log(S / K) + (0.07 + s * s / 2) * T) / sd, d2 = d1 - sd, df = Math.exp(-0.07 * T);
-    return call ? { px: S * N(d1) - K * df * N(d2), dl: N(d1) } : { px: K * df * N(-d2) - S * N(-d1), dl: N(d1) - 1 };
+    const nd1 = Math.exp(-d1 * d1 / 2) / Math.sqrt(2 * Math.PI), gm = nd1 / (S * sd), vg = S * nd1 * Math.sqrt(T) / 100;
+    return call ? { px: S * N(d1) - K * df * N(d2), dl: N(d1), gm, vg, pitm: N(d2) } : { px: K * df * N(-d2) - S * N(-d1), dl: N(d1) - 1, gm, vg, pitm: N(-d2) };
   };
-  const _bfGk = (d, r, p, spot) => {
+  // One strike's greeks at spot: price now and one trading hour later (decay), on the chain IV. Shared by δ θ/h, B/E and Move/h.
+  const _bfG = (d, r, p, spot) => {
     const iv = +r[p + '_iv'] || 0, dte = d ? +d.dte || 0 : 0, hrs = d ? (+d.dte_trading || 0) * 6.25 : 0, K = +r.strike, call = p === 'ce';
-    if (!(iv > 0) || !(dte > 0) || !(spot > 0) || !(K > 0)) return '<td class="gk">–</td>';
-    const T = dte / 365, s = iv / 100, a = _bfBs(spot, K, T, s, call), b = _bfBs(spot, K, hrs > 1 ? T * (1 - 1 / hrs) : 0, s, call), th = Math.max(0, a.px - b.px);
+    if (!(iv > 0) || !(dte > 0) || !(spot > 0) || !(K > 0)) return null;
+    const T = dte / 365, s = iv / 100, a = _bfBs(spot, K, T, s, call), b = _bfBs(spot, K, hrs > 1 ? T * (1 - 1 / hrs) : 0, s, call);
+    return { iv, T, s, hrs, K, call, a, th: Math.max(0, a.px - b.px) };
+  };
+  // Risk-neutral chance (from the chain IV, not a forecast): expiring ITM, and for an OTM strike touching it first (about twice that).
+  const _bfChance = (G, spot) => {
+    if (!G) return '';
+    const itm = G.call ? spot > G.K : spot < G.K, pc = v => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
+    return itm ? ` · chance it is still ITM at expiry about ${pc(G.a.pitm)}` : ` · chance it expires ITM about ${pc(G.a.pitm)}, of spot touching ${fmtInt(G.K)} before expiry about ${pc(2 * G.a.pitm)}`;
+  };
+  const _bfGk = (d, r, p, spot, G0) => {
+    const G = G0 !== undefined ? G0 : _bfG(d, r, p, spot);
+    if (!G) return '<td class="gk">–</td>';
+    const { iv, hrs, K, a, th } = G;
     const dl = (a.dl < 0 ? '−' : '') + Math.abs(a.dl).toFixed(2).replace(/^0/, ''), lot = d && +d.lot_size || 0, f = v => v < 10 ? v.toFixed(1) : String(Math.round(v));
-    const tip = `${p.toUpperCase()} ${fmtInt(K)}: delta ${a.dl.toFixed(2)} (moves about ${Math.abs(a.dl).toFixed(2)} per index point) · decay about ₹${th.toFixed(2)} per trading hour${lot ? ` (₹${Math.round(th * lot).toLocaleString('en-IN')} per lot of ${lot})` : ''} at unchanged spot and IV ${iv.toFixed(1)} · Black-Scholes on the chain IV, ${hrs > 1 ? hrs.toFixed(1) + ' trading hours' : 'the last hour'} to expiry. Information, not a call.`;
+    const tip = `${p.toUpperCase()} ${fmtInt(K)}: delta ${a.dl.toFixed(2)} (moves about ${Math.abs(a.dl).toFixed(2)} per index point) · decay about ₹${th.toFixed(2)} per trading hour${lot ? ` (₹${Math.round(th * lot).toLocaleString('en-IN')} per lot of ${lot})` : ''} at unchanged spot and IV ${iv.toFixed(1)}${_bfChance(G, spot)} (risk-neutral, from the IV: not a forecast) · Black-Scholes on the chain IV, ${hrs > 1 ? hrs.toFixed(1) + ' trading hours' : 'the last hour'} to expiry. Information, not a call.`;
     return `<td class="gk" title="${tip}">${dl} <span>${f(th)}/h</span></td>`;
   };
   // The option's own price next to the strike: live LTP from the tick store (book_totals' 4th / 5th fields), else the chain row's,
@@ -23789,17 +23806,19 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     rat: ['Ratio', 'bid ÷ offer: × B more bids, × S more offers. Book level only, not a call; the ①②③ boxes rank books off their own norm'],
     rg: ['Range', 'day low–high and where the LTP sits in it'], oi: ['OI', '15-min OI change × taker side: BUY / WRITE / COVER / DUMP. Context, not a call'],
     gk: ['δ θ/h', 'delta and time decay per trading hour (Black-Scholes on the chain IV)'], sp: ['Spread', 'bid-ask spread (amber = wide)'],
-    px: ['LTP', "last traded price of the option (live ticks; chain snapshot otherwise, dimmed) and its change from yesterday's close"] };
+    px: ['LTP', "last traded price of the option (live ticks; chain snapshot otherwise, dimmed) and its change from yesterday's close"],
+    be: ['B/E', 'index points the index must move your way to cover the spread and the charges of a one-lot round trip (spread + charges) ÷ delta; amber = a large share of the rest of today\'s likely move'],
+    mh: ['Move/h', 'index points an hour (either way) a long option needs for its gamma to earn back that hour of decay: √(2 × decay ÷ gamma)'] };
   // Columns a grid may hide (_hgPref.hide on Home, SC.pref.gridHide on the Scalper); the book's bid / offer / ratio always show: the ranking reads them.
-  const _BFHIDE = [['rg', 'Range'], ['oi', 'OI'], ['gk', 'δ θ/h'], ['sp', 'Spread'], ['px', 'LTP']];
+  const _BFHIDE = [['rg', 'Range'], ['oi', 'OI'], ['gk', 'δ θ/h'], ['sp', 'Spread'], ['be', 'B/E'], ['mh', 'Move/h'], ['px', 'LTP']];
   const _bfCols = hide => {
     const hs = new Set(hide || []);
-    const ce = ['bid', 'off', 'rat', 'rg', 'oi', 'gk', 'sp', 'px'], pe = ['px', 'sp', 'gk', 'oi', 'rg', 'bid', 'off', 'rat'];
+    const ce = ['bid', 'off', 'rat', 'rg', 'oi', 'gk', 'sp', 'be', 'mh', 'px'], pe = ['px', 'mh', 'be', 'sp', 'gk', 'oi', 'rg', 'bid', 'off', 'rat'];
     return { ce: ce.filter(k => !hs.has(k)), pe: pe.filter(k => !hs.has(k)), hs };
   };
-  const _bfHead = hide => {
+  const _bfHead = (hide, bk) => {
     const th = (side, ks) => ks.map(k => `<th title="${side} ${_BFCOLS[k][1]}">${_BFCOLS[k][0]}</th>`).join(''), { ce, pe } = _bfCols(hide);
-    return `<thead><tr class="gh"><th colspan="${ce.length}" class="ce">CALLS</th><th rowspan="2" class="k" title="strike · wall mark · 15-min IV change">Strike</th><th colspan="${pe.length}" class="pe">PUTS</th></tr>` +
+    return `<thead><tr class="gh"><th colspan="${ce.length}" class="ce">CALLS</th><th rowspan="2" class="k" title="strike · wall mark · 15-min IV change · left bar: rest of today's move (solid 68%, faint 90%), right bar: 1 sd to expiry">Strike</th><th colspan="${pe.length}" class="pe">PUTS</th>${bk ? '<th rowspan="2" class="bk" title="Your open options on this index: P&L if spot were at this strike now (Black-Scholes on the chain IV, time and IV unchanged, from the engine\'s mark). Not a forecast.">Your P&amp;L</th>' : ''}</tr>` +
       `<tr>${th('CE', ce)}${th('PE', pe)}</tr></thead>`;
   };
   // The column picker of either grid: attr(k) gives the checkbox's attributes. Ticked = shown.
@@ -23824,11 +23843,89 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   };
   // No chart lines at the ranked strikes (①②③): removed 2026-12-15 (Jason's choice) until rank_eval.py shows an edge; as lines
   // they read as support / resistance, which the ranking is not tested to be.
+  // B/E: index points the index must move your way to scratch a one-lot round trip: buy at the ask, sell at the bid now, plus the
+  // charges of both orders (computeBrokerageCost: the page's copy of nse_trade.CHARGES), divided by delta. Amber when it is
+  // _BFI.be or more of the rest of today's 68% move (_dayMove). Costs, not a call.
+  const _bfBe = (d, r, p, G, DM) => {
+    const bid = +r[p + '_bid'] || 0, ask = +r[p + '_ask'] || 0, lot = d && +d.lot_size || 0;
+    if (!G || !(bid > 0) || !(ask >= bid) || !(lot > 0) || Math.abs(G.a.dl) < 0.03 || typeof computeBrokerageCost !== 'function') return '<td class="be">–</td>';
+    const ch = computeBrokerageCost([{ premium: ask, qty_lots: 1, action: 'BUY' }, { premium: bid, qty_lots: 1, action: 'SELL' }], lot).total / lot;
+    const prem = ask - bid + ch, pts = prem / Math.abs(G.a.dl), rem = DM && DM.left > 0 ? DM.rem1s : 0, dear = rem > 0 && pts >= _BFI.be * rem;
+    const tip = `${p.toUpperCase()} ${fmtInt(G.K)}: a one-lot round trip now (buy at the ask ${ask.toFixed(2)}, sell at the bid ${bid.toFixed(2)}) gives up the spread ${(ask - bid).toFixed(2)} plus charges of ₹${ch.toFixed(2)} a unit (₹${Math.round(ch * lot).toLocaleString('en-IN')} a lot: brokerage, STT, exchange, SEBI, stamp, GST), ${prem.toFixed(2)} of premium = about ${pts.toFixed(1)} index points at delta ${Math.abs(G.a.dl).toFixed(2)}. The index has to move that far your way just to scratch.${rem > 0 ? ` The rest of today's 68% move is ±${Math.round(rem)} points${dear ? ': costs are a large share of it' : ''}.` : ''} Costs, not a call.`;
+    return `<td class="be${dear ? ' sw' : ''}" title="${tip}">${pts < 10 ? pts.toFixed(1) : Math.round(pts)}</td>`;
+  };
+  // Move/h: the index move in one trading hour, either way, at which a long option's gamma pays that hour's decay
+  // (0.5 × gamma × move² = decay, IV unchanged). The desk's rent on gamma; smaller = cheaper to hold. Information, not a call.
+  const _bfMh = (r, p, G) => {
+    if (!G || !(G.a.gm > 0) || !(G.th > 0)) return '<td class="mh">–</td>';
+    const m = Math.sqrt(2 * G.th / G.a.gm);
+    return `<td class="mh" title="${p.toUpperCase()} ${fmtInt(G.K)}: decay about ₹${G.th.toFixed(2)} a trading hour, gamma ${G.a.gm.toFixed(4)} a point, so the index has to move about ${Math.round(m)} points in an hour (either way, IV unchanged) for a long option to earn back that hour's decay: 0.5 × gamma × move² = decay. A short option earns the decay while the index moves less. Information, not a call.">${Math.round(m)}</td>`;
+  };
+  // Expected move: the rest of today (_dayMove: 68% and 90% of days closed within) and to expiry (1 sd = ATM straddle × _STRADDLE_SD).
+  const _bfXsd = (d, spot) => {
+    const rows = d && Array.isArray(d.strikes) ? d.strikes.filter(r => +r.ce_ltp > 0 && +r.pe_ltp > 0) : [];
+    if (!rows.length || !(spot > 0)) return 0;
+    const a = rows.reduce((x, r) => Math.abs(r.strike - spot) < Math.abs(x.strike - spot) ? r : x);
+    return (+a.ce_ltp + +a.pe_ltp) * (typeof _STRADDLE_SD === 'number' ? _STRADDLE_SD : Math.sqrt(Math.PI / 2));
+  };
+  const _bfEm = (k, spot, DM, XS) => {
+    const x = Math.abs(k - spot); let h = '';
+    if (DM && DM.left > 0 && DM.rem1s > 0) h += x <= DM.rem1s ? '<i class="emd e1"></i>' : x <= DM.rem90 ? '<i class="emd e2"></i>' : '';
+    if (XS > 0 && x <= XS) h += '<i class="emx"></i>';
+    return h;
+  };
+  const _bfEmCap = (DM, XS) => {
+    const t = DM && DM.left > 0 && DM.rem1s > 0 ? `<span title="Rest of today: on 68% of days since 2018 the index closed within ±${Math.round(DM.rem1s)} points of where it was at this time, on 90% within ±${Math.round(DM.rem90)} (_dayMove, on ${DM.ivSrc}). The strike column's left bar marks those strikes (solid 68%, faint 90%). Not a forecast of direction.">today ±${Math.round(DM.rem1s)} / ±${Math.round(DM.rem90)}</span>` : '';
+    const x = XS > 0 ? `<span title="To expiry: one standard deviation priced by the ATM straddle (straddle × √(π/2)), about 68% of outcomes if the market prices it right. The strike column's right bar marks the strikes inside it.">expiry ±${Math.round(XS)}</span>` : '';
+    return t || x ? ' · ' + [t, x].filter(Boolean).join(' · ') : '';
+  };
+  // 25-delta risk reversal and butterfly from the chain's smile (one IV per strike on Zerodha), with their 15-minute change kept in
+  // page memory (_BFK, 40 min). RR < 0 = puts richer than calls (the usual index skew); falling = downside protection being bid.
+  // Fly = the wings over the 50-delta IV. Context, not a direction call.
+  const _BFK = {};
+  const _bfSkew = (d, spot, now) => {
+    const dte = d ? +d.dte || 0 : 0, rows = d && Array.isArray(d.strikes) ? d.strikes : [];
+    if (!(dte > 0) || !(spot > 0) || rows.length < 5) return '';
+    const T = dte / 365, pts = rows.map(r => ({ k: +r.strike, iv: +r.ce_iv || +r.pe_iv || 0 })).filter(x => x.iv > 0 && x.k > 0).sort((a, b) => a.k - b.k)
+      .map(x => Object.assign(x, { dc: _bfBs(spot, x.k, T, x.iv / 100, true).dl }));
+    const at = v => { for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; if ((a.dc - v) * (b.dc - v) <= 0 && a.dc !== b.dc) return a.iv + (b.iv - a.iv) * (v - a.dc) / (b.dc - a.dc); } return null; };
+    const c25 = at(0.25), p25 = at(0.75), m50 = at(0.5);   // put delta −0.25 = call delta 0.75
+    if (c25 == null || p25 == null || m50 == null) return '';
+    const rr = c25 - p25, bf = (c25 + p25) / 2 - m50, key = `${state.symbol || 'NIFTY'}|${d.expiry || ''}`, H = _BFK[key] = (_BFK[key] || []).filter(e => now - e[0] <= 2400);
+    if (!H.length || now - H[H.length - 1][0] >= 20) H.push([now, rr, bf]);
+    const old = H.filter(e => now - e[0] >= 840 && now - e[0] <= 1200).pop(), f = v => Math.abs(v) < 0.05 ? '0.0' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`;
+    const dRR = old ? rr - old[1] : null, dBF = old ? bf - old[2] : null;
+    const tip = `25-delta risk reversal: call IV ${c25.toFixed(1)} − put IV ${p25.toFixed(1)} = ${f(rr)} vol points (below 0 = puts richer, the usual index skew; falling = downside protection being bid, rising = calls being bid). Butterfly: wings ${((c25 + p25) / 2).toFixed(1)} over the 50-delta IV ${m50.toFixed(1)} = ${f(bf)} (higher = tails priced up).${old ? ` 15-minute change: RR ${f(dRR)}, fly ${f(dBF)}.` : ' The 15-minute change needs 15 minutes of this page open.'} From the chain's smile; context, not a direction call.`;
+    return ` · <span title="${tip}">RR <b>${f(rr)}</b>${dRR != null ? ` <span class="iv${dRR <= -_BFI.iv ? ' vu' : dRR >= _BFI.iv ? ' vd' : ''}">${f(dRR)}/15m</span>` : ''} · fly ${f(bf)}</span>`;
+  };
+  // Your open options on this index, priced at each strike row: P&L if spot were there now = the engine's P&L + the Black-Scholes change
+  // from spot now (chain IV at the leg's strike, time and IV unchanged), and the book's net greeks for the caption. Options only.
+  const _bfBook = (held, d, spot, sym) => {
+    const ps = (held && held.positions || []).filter(x => (x.typ === 'CE' || x.typ === 'PE') && +x.strike > 0 && +x.qty > 0 && String(x.under || '').toUpperCase() === sym);
+    if (!ps.length || !d || !(spot > 0)) return null;
+    const rows = Array.isArray(d.strikes) ? d.strikes : [], aiv = +d.atm_iv || 0, now = Date.now();
+    const legs = ps.map(x => {
+      const r = rows.find(y => +y.strike === +x.strike), iv = (r && +r[x.typ.toLowerCase() + '_iv']) || aiv;
+      const ex = x.expiry && /^\d{4}-\d\d-\d\d/.test(x.expiry) ? Date.parse(String(x.expiry).slice(0, 10) + 'T15:30:00+05:30') : NaN;
+      const T = isFinite(ex) ? Math.max(0, ex - now) / (365 * 864e5) : Math.max(0, +d.dte || 0) / 365;
+      return { x, iv, T, sg: (x.side === 'short' ? -1 : 1) * (+x.qty), call: x.typ === 'CE' };
+    }).filter(l => l.iv > 0);
+    if (!legs.length) return null;
+    const val = S => legs.reduce((a, l) => a + l.sg * _bfBs(S, +l.x.strike, l.T, l.iv / 100, l.call).px, 0), v0 = val(spot), pnl0 = legs.reduce((a, l) => a + (+l.x.pnl || 0), 0);
+    const hpy = +d.dte > 0 && +d.dte_trading > 0 ? +d.dte_trading * 6.25 / (+d.dte / 365) : 252 * 6.25;   // trading hours per year of option time, from the chain's own clock
+    const g = legs.reduce((a, l) => { const b = _bfBs(spot, +l.x.strike, l.T, l.iv / 100, l.call), hrs = Math.max(1, l.T * hpy), b1 = _bfBs(spot, +l.x.strike, l.T * (1 - 1 / hrs), l.iv / 100, l.call);
+      a.dl += l.sg * b.dl; a.gm += l.sg * b.gm; a.vg += l.sg * b.vg; a.th += l.sg * (b1.px - b.px); return a; }, { dl: 0, gm: 0, vg: 0, th: 0 });
+    const rs = v => `₹${v >= 0 ? '+' : '−'}${_bfK(Math.abs(Math.round(v)))}`;
+    const cap = ` · <span class="bkc" title="Your open options on ${sym} (${legs.length} leg${legs.length > 1 ? 's' : ''}): delta ${g.dl >= 0 ? '+' : '−'}${Math.round(Math.abs(g.dl))} = ₹ per index point; gamma ${g.gm >= 0 ? '+' : '−'}${Math.abs(g.gm).toFixed(1)} = change in that delta per point; decay ${rs(g.th)} a trading hour; vega ${rs(g.vg)} a vol point. Black-Scholes on the chain IV; the Your P&amp;L column prices the book at each strike.">book Δ <b>${g.dl >= 0 ? '+' : '−'}${Math.round(Math.abs(g.dl))}</b> Γ ${g.gm >= 0 ? '+' : '−'}${Math.abs(g.gm).toFixed(1)} θ ${rs(g.th)}/h ν ${rs(g.vg)}</span>`;
+    return { at: S => pnl0 + val(S) - v0, rs, cap, n: legs.length };
+  };
   function _bfGrid(o) {
     const d = o.d, rows = o.rows, book = o.book || {}, now = Date.now() / 1000, spot = o.spot || (d && (d.underlying_value || d.atm)) || 0, SCR = {}, CL = _bfCols(o.hide);
     const live = (r, p) => { const lv = book[r[p + '_symbol']]; return lv ? [lv[0], lv[1]] : [r[p + '_tbq'], r[p + '_tsq']]; };
     const SRC = {}; rows.forEach(r => ['ce', 'pe'].forEach(p => { const [b, x] = live(r, p); if (b > 0 && x > 0) SRC[r.strike + p] = _bfSrc(book[r[p + '_symbol']], o.bookAt, now); }));
     const FD = _bfFeed(Object.values(SRC), o.feed), W = _bfWalls(d, spot), AG = _bfAggSet(d, spot);
+    const DM = typeof _dayMove === 'function' && d ? (() => { try { return _dayMove(d); } catch (_) { return null; } })() : null, XS = _bfXsd(d, spot);
+    const BK = _bfBook(o.held, d, spot, String(state.symbol || 'NIFTY').toUpperCase());
     _bfGap(rows.flatMap(r => ['ce', 'pe'].filter(p => SRC[r.strike + p] && !_bfStale(SRC[r.strike + p], FD.ok)).map(p => r[p + '_symbol'])), now);   // before this render updates the averages
     const ratio = (b, x, put, r, st) => {
       if (!(b > 0) || !(x > 0)) return '<td>–</td>';
@@ -23837,8 +23934,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     };
     const cell = (r, put) => {
       const p = put ? 'pe' : 'ce', [b, x] = live(r, p), s = SRC[r.strike + p], st = s ? _bfStale(s, FD.ok) : '', q = `${_bfQ(b, st)}${_bfQ(x, st)}${ratio(b, x, put, r, st)}`, H = CL.hs;
-      const gk = H.has('gk') ? '' : _bfGk(d, r, p, spot), sp = H.has('sp') ? '' : _bfSpr(r, p), px = H.has('px') ? '' : _bfPx(r, p, book[r[p + '_symbol']], st, _bfHeld(o.held, r[p + '_symbol'])), oi = H.has('oi') ? '' : _bfOi(d, r, p), rg = H.has('rg') ? '' : _bfRange(r, p);
-      return put ? px + sp + gk + oi + rg + q : q + rg + oi + gk + sp + px;
+      const G = H.has('gk') && H.has('be') && H.has('mh') ? null : _bfG(d, r, p, spot), be = H.has('be') ? '' : _bfBe(d, r, p, G, DM), mh = H.has('mh') ? '' : _bfMh(r, p, G);
+      const gk = H.has('gk') ? '' : _bfGk(d, r, p, spot, G), sp = H.has('sp') ? '' : _bfSpr(r, p), px = H.has('px') ? '' : _bfPx(r, p, book[r[p + '_symbol']], st, _bfHeld(o.held, r[p + '_symbol'])), oi = H.has('oi') ? '' : _bfOi(d, r, p), rg = H.has('rg') ? '' : _bfRange(r, p);
+      return put ? px + mh + be + sp + gk + oi + rg + q : q + rg + oi + gk + sp + be + mh + px;
     };
     const any = rows.some(r => (live(r, 'ce')[0] > 0) || (live(r, 'pe')[0] > 0));
     const fresh = (r, p) => { const s = SRC[r.strike + p]; return !!s && !_bfStale(s, FD.ok); };
@@ -23847,12 +23945,14 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     // in the money: calls below spot (itc), puts above (itp); the ATM row keeps its own tint. A thin spot row sits between the two strikes around spot.
     const itm = r => r.strike === o.atm || !(spot > 0) ? '' : r.strike < spot ? ' itc' : r.strike > spot ? ' itp' : '';
     const inR = spot > 0 && rows.length > 1 && spot >= rows[0].strike && spot < rows[rows.length - 1].strike;
-    const spl = `<tr class="spl"><td colspan="${CL.ce.length}"></td><td class="sk"><span title="Index spot: it sits between the strikes above and below this line">spot ${spot > 0 ? spot.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}</span></td><td colspan="${CL.pe.length}"></td></tr>`;   // its own row, the chip over the strike column, so no strike or price is covered
+    const spl = `<tr class="spl"><td colspan="${CL.ce.length}"></td><td class="sk"><span title="Index spot: it sits between the strikes above and below this line">spot ${spot > 0 ? spot.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''}</span></td><td colspan="${CL.pe.length}"></td>${BK ? '<td class="bk"></td>' : ''}</tr>`;   // its own row, the chip over the strike column, so no strike or price is covered
     const ktip = k => typeof o.click === 'string' ? o.click.replace('{k}', fmtInt(k)) : `Show ${fmtInt(k)} on the chart`;
-    const tbl = rows.map((r, i) => (inR && i > 0 && rows[i - 1].strike <= spot && r.strike > spot ? spl : '') + `<tr class="${r.strike === o.atm ? 'atm' : ''}${itm(r)}${MX.ce[r.strike] ? ` mxc mc${MX.ce[r.strike].rank} fc${MX.ce[r.strike].z > 0 ? 'b' : 's'}` : ''}${MX.pe[r.strike] ? ` mxp mp${MX.pe[r.strike].rank} fp${MX.pe[r.strike].z > 0 ? 'b' : 's'}` : ''}${o.sel != null && o.sel !== '' && String(r.strike) === String(o.sel) ? ' sel' : ''}">${cell(r, false)}<td class="k"${o.click ? ` data-k="${r.strike}" title="${ktip(r.strike)}"` : ''}>${_bfMr(MX, r, 'ce')}${fmtInt(r.strike)}${_bfWall(d, r.strike, W)}${_bfIv(r)}${CL.hs.has('px') ? _bfHeld(o.held, r.ce_symbol, 'CE') + _bfHeld(o.held, r.pe_symbol, 'PE') : ''}${_bfMr(MX, r, 'pe')}</td>${cell(r, true)}</tr>`).join('');
-    return `<div class="cap">${o.ctl || ''}${escapeHtml(state.symbol || 'NIFTY')} ${escapeHtml(String(o.expiry || ''))} · ATM ${fmtInt(o.atm)}${_bfStr(d)}${_bfVol(d)}${FD.html}${any && FD.ok ? _bfAgg(Object.values(SCR), W) : ''}${_bfWallRead(W)}${_bfDesk(d, spot, now, W)}</div>` +
+    const bkv = BK ? rows.map(r => BK.at(r.strike)) : [], bkLo = bkv.length ? Math.min(...bkv) : 0;
+    const bkc = i => BK ? `<td class="bk${bkv[i] === bkLo && bkLo < 0 ? ' lo' : ''}" title="Your ${BK.n} open option leg${BK.n > 1 ? 's' : ''}: P&amp;L about ${BK.rs(bkv[i])} if ${escapeHtml(state.symbol || 'NIFTY')} were at ${fmtInt(rows[i].strike)} now (time and IV unchanged)${bkv[i] === bkLo && bkLo < 0 ? '; the worst row on show' : ''}. Not a forecast.">${BK.rs(bkv[i])}</td>` : '';
+    const tbl = rows.map((r, i) => (inR && i > 0 && rows[i - 1].strike <= spot && r.strike > spot ? spl : '') + `<tr class="${r.strike === o.atm ? 'atm' : ''}${itm(r)}${MX.ce[r.strike] ? ` mxc mc${MX.ce[r.strike].rank} fc${MX.ce[r.strike].z > 0 ? 'b' : 's'}` : ''}${MX.pe[r.strike] ? ` mxp mp${MX.pe[r.strike].rank} fp${MX.pe[r.strike].z > 0 ? 'b' : 's'}` : ''}${o.sel != null && o.sel !== '' && String(r.strike) === String(o.sel) ? ' sel' : ''}">${cell(r, false)}<td class="k"${o.click ? ` data-k="${r.strike}" title="${ktip(r.strike)}"` : ''}>${_bfEm(r.strike, spot, DM, XS)}${_bfMr(MX, r, 'ce')}${fmtInt(r.strike)}${_bfWall(d, r.strike, W)}${_bfIv(r)}${CL.hs.has('px') ? _bfHeld(o.held, r.ce_symbol, 'CE') + _bfHeld(o.held, r.pe_symbol, 'PE') : ''}${_bfMr(MX, r, 'pe')}</td>${cell(r, true)}${bkc(i)}</tr>`).join('');
+    return `<div class="cap">${o.ctl || ''}${escapeHtml(state.symbol || 'NIFTY')} ${escapeHtml(String(o.expiry || ''))} · ATM ${fmtInt(o.atm)}${_bfStr(d)}${_bfVol(d)}${_bfSkew(d, spot, now)}${_bfEmCap(DM, XS)}${BK ? BK.cap : ''}${FD.html}${any && FD.ok ? _bfAgg(Object.values(SCR), W) : ''}${_bfWallRead(W)}${_bfDesk(d, spot, now, W)}</div>` +
       (any ? '' : '<div class="cap warn">No order-book totals yet: Zerodha sends them while the market is open (09:15–${_sessHm(SESS.end)}), so they fill in when it opens.</div>') +
-      `<table>${_bfHead(o.hide)}<tbody>${tbl}</tbody></table>`;
+      `<table>${_bfHead(o.hide, !!BK)}<tbody>${tbl}</tbody></table>`;
   }
   let _hgLast = '', _hgBook = {}, _hgBookAt = 0, _hgFeed = null, _hgBusy = false, _hgNames = [], _hgSt = null, _hgColsKey = '', _hgSpot = { v: 0, sym: '', at: 0 };
   // Live totals: the local server's tick store (/api/trade/state?b=), memory only, no broker call.
@@ -37384,7 +37484,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     if (!b) return; b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash');
   }
   function scGridPick(td) {
-    const tr = td && td.closest('tr'), k = tr && tr.querySelector('td.k[data-k]'); if (!k) return null;
+    const tr = td && td.closest('tr'), k = tr && tr.querySelector('td.k[data-k]'); if (!k || (td.classList && td.classList.contains('bk'))) return null;
     return { k: k.dataset.k, side: td === k ? (SC.pref.chart === 'PE' ? 'PE' : 'CE') : td.cellIndex < k.cellIndex ? 'CE' : 'PE' };
   }
   function scNote() {
