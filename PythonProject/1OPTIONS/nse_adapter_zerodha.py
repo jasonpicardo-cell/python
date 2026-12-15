@@ -2323,14 +2323,16 @@ def constituent_quotes(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
 # ── diagnostics, in the shapes /api/data-audit and friends read ──────
 def book_totals(keys: List[str]) -> Dict[str, List[Any]]:
     """Total bid and total offer quantity of each contract's whole book, as the exchange
-    reports them in the full-mode tick: {key: [total_buy, total_sell, age_s]}. Memory only."""
+    reports them in the full-mode tick, plus the contract's last traded price and yesterday's close from
+    the same tick store (the strike grid's LTP column): {key: [total_buy, total_sell, age_s, ltp, prev_close]}. Memory only."""
     now = time.time()
     out: Dict[str, List[Any]] = {}
     with _lock:
         for k in keys:
             v = _depth.get(k)
             if v and v.get("tts"):
-                out[k] = [v.get("tbq"), v.get("tsq"), round(now - v["tts"], 1)]
+                t = _ticks.get(k) or {}
+                out[k] = [v.get("tbq"), v.get("tsq"), round(now - v["tts"], 1), t.get("ltp"), t.get("prev_close")]
     return out
 
 

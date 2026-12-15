@@ -2323,6 +2323,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-grid tr:has(td.k[data-k]) td { cursor: pointer; }   /* Scalper grid: every CE / PE cell opens that strike's chart (scGridPick) */
   .sc-grid td.up { color: var(--g-up); background: var(--g-upbg); font-weight: 600; } .sc-grid td.dn { color: var(--g-dn); background: var(--g-dnbg); font-weight: 600; }
   .sc-grid td.gk, .sc-grid td.sp { color: var(--g-muted); font-size: .9em; } .sc-grid td.gk span { margin-left: 2px; } .sc-grid td.sp.sw { color: var(--g-amber); font-weight: 700; }   /* delta / decay per hour and bid-ask spread: costs, not calls */
+  .sc-grid td.px b { color: var(--g-text); font-weight: 700; } .sc-grid td.px span { color: var(--g-muted); font-size: .82em; } .sc-grid td.px.pe { text-align: left; } .sc-grid td.px.ps { opacity: .45; }   /* option LTP beside the strike (_bfPx): plain, the change is the premium's own */
   .sc-grid td.rg { color: var(--g-muted); } .sc-grid td.rg[style*="--p"] { --g-rgc: color-mix(in srgb, var(--g-rghi) var(--p, 0%), var(--g-rglo)); background: linear-gradient(to right, var(--g-rgc) var(--p, 0%), var(--g-rgt) var(--p, 0%)); }   /* heat by position: filled to the LTP, slate near the day low turning amber near the high; the rest a faint track */ .sc-grid td.rg.pe { text-align: left; }
   .sc-grid td.oi { color: var(--g-muted); font-size: .9em; text-align: center; min-width: 3.6em; } .sc-grid td.oi.bu { color: var(--g-up); font-weight: 600; } .sc-grid td.oi.be { color: var(--g-dn); font-weight: 600; } .sc-grid td[data-f] { opacity: .45; } .sc-grid .fd.ok { color: var(--g-up); } .sc-grid .fd.bad { color: var(--g-amber); }   /* OI tag (_bfOi): bullish / bearish for the index, context only */
   .sc-grid td.rg b { display: inline-block; min-width: 3.4em; text-align: center; color: var(--g-text); font-weight: 700; } .sc-grid td.rg b.hi, .sc-grid td.rg b.lo { color: var(--g-amber); font-weight: 800; }
@@ -23730,6 +23731,16 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const tip = `${p.toUpperCase()} ${fmtInt(K)}: delta ${a.dl.toFixed(2)} (moves about ${Math.abs(a.dl).toFixed(2)} per index point) · decay about ₹${th.toFixed(2)} per trading hour${lot ? ` (₹${Math.round(th * lot).toLocaleString('en-IN')} per lot of ${lot})` : ''} at unchanged spot and IV ${iv.toFixed(1)} · Black-Scholes on the chain IV, ${hrs > 1 ? hrs.toFixed(1) + ' trading hours' : 'the last hour'} to expiry. Information, not a call.`;
     return `<td class="gk" title="${tip}">${dl} <span>${f(th)}/h</span></td>`;
   };
+  // The option's own price next to the strike: live LTP from the tick store (book_totals' 4th / 5th fields), else the chain row's,
+  // dimmed (class ps, not the book cells' data-f, which counts book freshness) when it is the snapshot or stale. The change is the premium's own move from yesterday's close
+  // (a PE rising is the index falling), so it is plain text, not the grid's index-meaning green / red. Information only.
+  const _bfPx = (r, p, lv, st) => {
+    const tk = lv && +lv[3] > 0, v = tk ? +lv[3] : +r[p + '_ltp'] || 0, pc = (tk && +lv[4] > 0 ? +lv[4] : 0) || +r[p + '_prev_close'] || 0;
+    if (!(v > 0)) return '<td class="px">–</td>';
+    const ch = pc > 0 ? (v - pc) / pc * 100 : null, cs = ch == null ? '' : `${ch >= 0 ? '+' : '−'}${Math.abs(ch) < 10 ? Math.abs(ch).toFixed(1) : Math.round(Math.abs(ch))}%`;
+    const dim = !tk || st, tip = `${p.toUpperCase()} ${fmtInt(r.strike)} LTP ${v.toFixed(2)}${pc > 0 ? ` · yesterday's close ${pc.toFixed(2)} (${cs})` : ''} · ${tk ? 'live tick' : 'chain snapshot'}${st ? ' · ' + st : ''}. The premium's own change, not the index's.`;
+    return `<td class="px ${p}${dim ? ' ps' : ''}" title="${tip}"><b>${v < 1000 ? v.toFixed(2) : v.toFixed(1)}</b>${cs ? ` <span>${cs}</span>` : ''}</td>`;
+  };
   // Bid-ask spread at the strike from the chain row (refreshed with the chain): what a marketable order gives up. Amber from _BFI.spr % of mid.
   const _bfSpr = (r, p) => {
     const b = +r[p + '_bid'] || 0, a = +r[p + '_ask'] || 0;
@@ -23748,14 +23759,15 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // ONE renderer for both strike grids (Home overlay: homeGridRender; Scalper: scRenderGridBody), so the backtested reads
   // cannot drift apart. o: { d, rows (low to high), atm, expiry, book {sym: [bid, offer, age]}, bookAt, feed, spot,
   // ctl (caption prefix HTML), sel (selected strike), click (strike cells carry data-k) }.
-  // Column headers, in the order _bfGrid's cell() emits: CE bid · offer · ratio · range · OI · δ θ/h · spread | strike | PE spread · δ θ/h · OI · range · bid · offer · ratio.
+  // Column headers, in the order _bfGrid's cell() emits: CE bid · offer · ratio · range · OI · δ θ/h · spread · LTP | strike | PE LTP · spread · δ θ/h · OI · range · bid · offer · ratio.
   const _BFCOLS = { bid: ['Bid', 'total bid quantity in the book (live ticks; dimmed = snapshot or stale)'], off: ['Offer', 'total offer quantity in the book'],
     rat: ['Ratio', 'bid ÷ offer: × B more bids, × S more offers. Book level only, not a call; the ①②③ boxes rank books off their own norm'],
     rg: ['Range', 'day low–high and where the LTP sits in it'], oi: ['OI', '15-min OI change × taker side: BUY / WRITE / COVER / DUMP. Context, not a call'],
-    gk: ['δ θ/h', 'delta and time decay per trading hour (Black-Scholes on the chain IV)'], sp: ['Spread', 'bid-ask spread (amber = wide)'] };
+    gk: ['δ θ/h', 'delta and time decay per trading hour (Black-Scholes on the chain IV)'], sp: ['Spread', 'bid-ask spread (amber = wide)'],
+    px: ['LTP', "last traded price of the option (live ticks; chain snapshot otherwise, dimmed) and its change from yesterday's close"] };
   const _bfHead = () => {
     const th = (side, ks) => ks.map(k => `<th title="${side} ${_BFCOLS[k][1]}">${_BFCOLS[k][0]}</th>`).join('');
-    const ce = ['bid', 'off', 'rat', 'rg', 'oi', 'gk', 'sp'], pe = ['sp', 'gk', 'oi', 'rg', 'bid', 'off', 'rat'];
+    const ce = ['bid', 'off', 'rat', 'rg', 'oi', 'gk', 'sp', 'px'], pe = ['px', 'sp', 'gk', 'oi', 'rg', 'bid', 'off', 'rat'];
     return `<thead><tr class="gh"><th colspan="${ce.length}" class="ce">CALLS</th><th rowspan="2" class="k" title="strike · wall mark · 15-min IV change">Strike</th><th colspan="${pe.length}" class="pe">PUTS</th></tr>` +
       `<tr>${th('CE', ce)}${th('PE', pe)}</tr></thead>`;
   };
@@ -23771,8 +23783,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       const z0 = _bfZ(r[(put ? 'pe' : 'ce') + '_symbol'], b, x, now), z = z0 == null ? null : put ? -z0 : z0; if (AG.has(r.strike)) SCR[r.strike + (put ? 'p' : 'c')] = z; return _bfCell(b, x, put, z);
     };
     const cell = (r, put) => {
-      const p = put ? 'pe' : 'ce', [b, x] = live(r, p), s = SRC[r.strike + p], st = s ? _bfStale(s, FD.ok) : '', q = `${_bfQ(b, st)}${_bfQ(x, st)}${ratio(b, x, put, r, st)}`, gk = _bfGk(d, r, p, spot), sp = _bfSpr(r, p);
-      return put ? sp + gk + _bfOi(d, r, p) + _bfRange(r, p) + q : q + _bfRange(r, p) + _bfOi(d, r, p) + gk + sp;
+      const p = put ? 'pe' : 'ce', [b, x] = live(r, p), s = SRC[r.strike + p], st = s ? _bfStale(s, FD.ok) : '', q = `${_bfQ(b, st)}${_bfQ(x, st)}${ratio(b, x, put, r, st)}`, gk = _bfGk(d, r, p, spot), sp = _bfSpr(r, p), px = _bfPx(r, p, book[r[p + '_symbol']], st);
+      return put ? px + sp + gk + _bfOi(d, r, p) + _bfRange(r, p) + q : q + _bfRange(r, p) + _bfOi(d, r, p) + gk + sp + px;
     };
     const any = rows.some(r => (live(r, 'ce')[0] > 0) || (live(r, 'pe')[0] > 0));
     const fresh = (r, p) => { const s = SRC[r.strike + p]; return !!s && !_bfStale(s, FD.ok); };
