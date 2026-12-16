@@ -6918,7 +6918,7 @@ def test_phone_bot():
     finds the public bot gets no reply), drops commands older than 2 minutes, sets / lists / deletes / re-arms alerts,
     shows P&L, positions and status, and has one trading control: /kill <PIN> turns the kill switch ON (PIN from
     alert_config.json, locked after 3 wrong PINs, the PIN message deleted). No orders, no closing, no kill OFF."""
-    import importlib
+    import importlib, shutil
     sys.path.insert(0, HERE)
     B = importlib.import_module("nse_tgbot")
     pa_ = B.parse_alert
@@ -6969,7 +6969,7 @@ def test_phone_bot():
         def __init__(self, o): self.o = o
         def json(self): return self.o
     class Http:
-        def post(self, url, json=None, timeout=None): sent.append((url.rsplit("/", 1)[-1], json)); return Resp({"ok": True})
+        def post(self, url, json=None, timeout=None, **kw): sent.append((url.rsplit("/", 1)[-1], json if json is not None else kw)); return Resp({"ok": True})
     bot3 = B.TgBot(lambda: cfg, bot.h, http=Http(), clock=lambda: clk[0])
     msg = lambda chat, text, typ="private", age=1: {"update_id": 1, "message": {"message_id": 77, "date": clk[0] - age, "text": text, "chat": {"id": chat, "type": typ, "first_name": "X"}}}
     bot3.dispatch(msg(999, "/pnl"), "T", "42"); bot3.dispatch(msg(42, "/pnl", typ="group"), "T", "42"); bot3.dispatch(msg(42, "/pnl", age=600), "T", "42")
@@ -6990,11 +6990,43 @@ def test_phone_bot():
     check("phone bot: the server starts it with the alert loop, wires kill ON without closing positions, falls back to the bot's last private chat on Connect, and the config has the switch and the PIN key",
           "_tg_bot().start()" in sv and 'eng.set_kill(True, flatten=False, why="phone (/kill)")' in sv and 'lp.get("tok") == tok' in sv
           and '"telegram_commands": True' in al and '"telegram_kill_pin": ""' in al)
+    # /chart
+    pc = B.parse_chart
+    cg = [pc(""), pc("BN 5"), pc("26000CE"), pc("BN 59000 PE 3"), pc("nifty 15m"), pc("NIFTY 7"), pc("xyz")]
+    check("phone bot: /chart defaults to NIFTY 50 at 1 minute; takes BN / BANKNIFTY, a strike (26000CE or 26000 CE) and 1 / 3 / 5 / 15 minutes; anything else is refused",
+          cg[0] == {"sym": "NIFTY", "typ": "IDX", "strike": None, "tf": 1} and cg[1] == {"sym": "BANKNIFTY", "typ": "IDX", "strike": None, "tf": 5}
+          and cg[2] == {"sym": "NIFTY", "typ": "CE", "strike": 26000.0, "tf": 1} and cg[3] == {"sym": "BANKNIFTY", "typ": "PE", "strike": 59000.0, "tf": 3}
+          and cg[4]["tf"] == 15 and "error" in cg[5] and "error" in cg[6], str(cg))
+    chart_calls, sent[:] = [], []
+    bot4 = B.TgBot(lambda: cfg, dict(bot.h, chart=lambda sp: (chart_calls.append(sp), {"png": b"\x89PNG-fake", "caption": "NIFTY 50 · 1 min"})[1]), http=Http(), clock=lambda: clk[0])
+    bot4.dispatch(msg(42, "/chart"), "T", "42")
+    bot5 = B.TgBot(lambda: cfg, dict(bot.h, chart=lambda sp: {"msg": "no candles yet"}), http=Http(), clock=lambda: clk[0])
+    nc = bot5.handle_text("42", "/chart BN")[0]
+    check("phone bot: /chart shows 'sending a photo', then sends the picture with its caption; a failure is said in words",
+          chart_calls == [{"sym": "NIFTY", "typ": "IDX", "strike": None, "tf": 1}] and [k for k, _ in sent] == ["sendChatAction", "sendPhoto"]
+          and sent[1][1]["data"] == {"chat_id": "42", "caption": "NIFTY 50 · 1 min"} and sent[1][1]["files"]["photo"][1] == b"\x89PNG-fake" and nc == "No chart: no candles yet", str(sent))
+    C = importlib.import_module("nse_tgchart")
+    T0 = (1797393900 // 86400) * 86400 - 19800 + 33300        # 09:15 IST of a session
+    bars = [{"t": T0 + 60 * i, "o": 26000 + i % 7, "h": 26004 + i % 7, "l": 25996 + i % 7, "c": 26001 + i % 5} for i in range(120)]
+    svg = C.chart_svg(bars, "NIFTY 50", 1, prev_close=25950.0, vwap=[26000.0] * 120,
+                      lines=[{"price": 26010.0, "label": "🔔 rises to <x>", "col": C.AMB}, {"price": 27000.0, "label": "🔔 far", "col": C.AMB}], now=T0 + 7200)
+    import xml.dom.minidom as _md
+    try:
+        _md.parseString(svg); wf = True
+    except Exception:  # noqa: BLE001
+        wf = False
+    check("phone bot: the chart SVG is well formed, titles the last price and change vs the previous close, draws an alert line, marks an alert far off the day's range at the edge (not squashing the candles), escapes labels, no NaN",
+          wf and "NIFTY 50  26,005.0" in svg and "+55.0 (+0.21%)" in svg and "🔔 rises to &lt;x&gt;" in svg and "▲ 🔔 far 27,000.0" in svg
+          and "prev close 25,950.0" in svg and "nan" not in svg.lower() and "09:15" in svg, svg[:300])
+    if shutil.which("qlmanage"):
+        png = C.svg_to_png(svg)
+        check("phone bot: macOS Quick Look turns the chart into a square PNG", bool(png) and png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 20000, str(len(png or b"")))
     # server: a phone option alert takes the current expiry and refuses a strike that is not listed
     S = importlib.import_module("nse_chain_server"); P = importlib.import_module("nse_price_alerts")
-    import types, tempfile, shutil
-    tmp = tempfile.mkdtemp(); keep = (S._zmod, S.RUN_DATA_SOURCE, S._pa_obj)
+    import types, tempfile
+    tmp = tempfile.mkdtemp(); keep = (S._zmod, S.RUN_DATA_SOURCE, S._pa_obj, S._trade_engine)
     try:
+        S._trade_engine = lambda: None                       # never build the real engine (it journals to trade_log/)
         z = types.SimpleNamespace(_price_hook=None)
         z.set_price_hook = lambda fn: setattr(z, "_price_hook", fn)
         z.alert_contracts = lambda sym: {"expiries": ["2026-12-22", "2026-12-29"], "strikes": {"2026-12-22": [25950.0, 26000.0], "2026-12-29": [26000.0]}}
@@ -7004,11 +7036,22 @@ def test_phone_bot():
         S._pa_obj = P.PriceAlerts(path=os.path.join(tmp, "pa.json"), send=None, worker=False)
         r1 = S._pa_add_body({"sym": "NIFTY", "typ": "CE", "strike": 26000.0, "cond": "auto", "price": 85.0, "note": ""})[1]
         r2 = S._pa_add_body({"sym": "NIFTY", "typ": "PE", "strike": 26010.0, "cond": "auto", "price": 85.0, "note": ""})[1]
+        S._pa_obj.add("NSE:NIFTY 50", "NIFTY 50", ">=", 26100.0, ltp=26005.0, sym="NIFTY", typ="IDX")
+        z.fetch_bars = lambda key, tf, back_days=7, sessions=2: [dict(b, t=b["t"] - 86400) for b in bars[-5:]] + bars
+        z.alert_key = lambda sym, typ, exp="", k=0: "NSE:NIFTY 50" if typ == "IDX" else f"NFO:{sym}{exp}{int(k)}{typ}"
+        svgs = []; keep_png = C.svg_to_png; C.svg_to_png = lambda sv: (svgs.append(sv), b"PNG")[1]
+        try:
+            ch = S._tg_chart({"sym": "NIFTY", "typ": "IDX", "strike": None, "tf": 1}); ch2 = S._tg_chart({"sym": "NIFTY", "typ": "CE", "strike": 26010.0, "tf": 1})
+        finally:
+            C.svg_to_png = keep_png
     finally:
-        S._zmod, S.RUN_DATA_SOURCE, S._pa_obj = keep; shutil.rmtree(tmp, ignore_errors=True)
+        S._zmod, S.RUN_DATA_SOURCE, S._pa_obj, S._trade_engine = keep; shutil.rmtree(tmp, ignore_errors=True)
     check("phone bot: an option alert from the phone takes the current expiry; a strike that is not listed is refused with the expiry named",
           r1.get("ok") and r1["alert"]["expiry"] == "2026-12-22" and r1["alert"]["label"] == "NIFTY 26000 CE 22 Dec" and r1["alert"]["cond"] == "<="
           and not r2.get("ok") and "26010 PE is not listed for 22 Dec" in r2.get("msg", ""), str((r1, r2)))
+    check("phone bot: /chart on the server draws today's session with the previous session's close, your armed alert and VWAP on the index; an unlisted strike is refused",
+          ch.get("png") == b"PNG" and ch["caption"].startswith("NIFTY 50 · 1 min") and svgs and "🔔 rises to" in svgs[0] and "prev close 26,005.0" in svgs[0]
+          and "VWAP eq" in svgs[0] and "not listed" in ch2.get("msg", ""), str((ch, ch2)))
 
 
 def test_desk_gaps_2026_12_16():

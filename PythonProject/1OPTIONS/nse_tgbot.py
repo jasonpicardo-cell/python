@@ -17,6 +17,7 @@ that carried the PIN. Switching the kill switch OFF, orders and closing position
   /alerts                       armed and fired alerts, with Re-arm / Delete buttons
   /del 2  /rearm 2              by the number in the last /alerts (or the alert's id)
   /pnl  /pos  /status  /help
+  /chart  /chart BN 5  /chart 26000CE   today's candles as a picture (NIFTY 50, 1 min by default)
   /kill 1234                    kill switch ON (PIN); off only on the page
 
 Messages older than 2 minutes when they arrive (Telegram keeps undelivered updates for 24 h) are dropped, so a
@@ -34,7 +35,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 STALE_S = 120
 SYMS = {"NIFTY": "NIFTY", "NF": "NIFTY", "N": "NIFTY", "BANKNIFTY": "BANKNIFTY", "BNF": "BANKNIFTY", "BN": "BANKNIFTY"}
 CONDS = {">": ">=", ">=": ">=", "<": "<=", "<=": "<=", "X": "x", "⇅": "x"}
-COMMANDS = [("alert", "Set a price alert: /alert NIFTY 26100 or /alert 26000CE 85"), ("alerts", "List alerts (Re-arm / Delete)"),
+COMMANDS = [("chart", "Today's chart: /chart (NIFTY 50, 1 min) · /chart BN 5 · /chart 26000CE"), ("alert", "Set a price alert: /alert NIFTY 26100 or /alert 26000CE 85"), ("alerts", "List alerts (Re-arm / Delete)"),
             ("pnl", "Today's P&L"), ("pos", "Open positions"), ("status", "Feed, Kite token, alerts"),
             ("kill", "Kill switch ON: /kill PIN (off only on the page)"), ("help", "Commands")]
 HELP = ("<b>1OPTIONS bot</b> (alerts and read-only; no orders, no kill switch)\n"
@@ -42,6 +43,7 @@ HELP = ("<b>1OPTIONS bot</b> (alerts and read-only; no orders, no kill switch)\n
         "  level alone = rises to if above the price now, falls to if below, crosses if at it; &gt; rises to, &lt; falls to, x crosses\n"
         "  options: current expiry; NIFTY unless BN / BANKNIFTY comes first\n"
         "/alerts · /del 2 · /rearm 2\n/pnl · /pos · /status\n"
+        "/chart · /chart BN · /chart 26000CE · /chart NIFTY 5 (minutes: 1, 3, 5, 15; NIFTY 50, 1 min by default)\n"
         "/kill PIN: kill switch ON (no new orders; open positions keep their stops). Off only on the page.")
 
 
@@ -82,6 +84,27 @@ def parse_alert(args: str) -> Dict[str, Any]:
     if not price or price <= 0:
         return {"error": "The level must be above zero"}
     return {"sym": sym or "NIFTY", "typ": typ, "strike": strike, "cond": cond, "price": price, "note": " ".join(t[i + 1:])[:120]}
+
+
+def parse_chart(args: str) -> Dict[str, Any]:
+    """'/chart' arguments -> {sym, typ, strike, tf} (NIFTY 50, 1 minute by default) or {error}."""
+    t = (args or "").split()
+    sym, typ, strike, tf, i = "NIFTY", "IDX", None, 1, 0
+    while i < len(t):
+        u = t[i].upper()
+        m = re.match(r"^(\d{3,6})(CE|PE)$", u)
+        if u in SYMS:
+            sym = SYMS[u]
+        elif m:
+            strike, typ = float(m.group(1)), m.group(2)
+        elif re.match(r"^\d{3,6}$", u) and i + 1 < len(t) and t[i + 1].upper() in ("CE", "PE"):
+            strike, typ, i = float(u), t[i + 1].upper(), i + 1
+        elif re.match(r"^\d{1,2}(M|MIN)?$", u) and int(re.sub(r"\D", "", u)) in (1, 3, 5, 15):
+            tf = int(re.sub(r"\D", "", u))
+        else:
+            return {"error": f"Not understood: {t[i]}. e.g. /chart, /chart BN 5, /chart 26000CE"}
+        i += 1
+    return {"sym": sym, "typ": typ, "strike": strike, "tf": tf}
 
 
 def cond_txt(c: str, short: bool = False) -> str:
@@ -202,6 +225,14 @@ class TgBot:
             return fmt_status(self.h["status"]()), None
         if cmd == "/kill":
             return self._kill(args.strip()), None
+        if cmd == "/chart":
+            sp = parse_chart(args)
+            if sp.get("error"):
+                return e(sp["error"]), None
+            r = self.h["chart"](sp) or {}
+            if r.get("png"):
+                return {"photo": r["png"], "caption": r.get("caption") or ""}, None
+            return f"No chart: {e(r.get('msg') or 'failed')}", None
         return "Unknown command. /help lists them.", None
 
     def _kill(self, pin: str) -> str:
@@ -293,13 +324,22 @@ class TgBot:
             return
         if self.clock() - float(m.get("date") or 0) > STALE_S:
             return
+        if m["text"].strip().lower().startswith("/chart"):
+            self._api(tok, "sendChatAction", chat_id=mine, action="upload_photo")
         txt, kb = self.handle_text(mine, m["text"])
         if m["text"].strip().lower().startswith("/kill"):          # do not leave the PIN in the chat
             try:
                 self._api(tok, "deleteMessage", chat_id=mine, message_id=m.get("message_id"))
             except Exception:  # noqa: BLE001
                 pass
-        self.send(tok, mine, txt, kb)
+        if isinstance(txt, dict) and txt.get("photo"):
+            self._photo(tok, mine, txt["photo"], txt.get("caption") or "")
+        else:
+            self.send(tok, mine, txt, kb)
+
+    def _photo(self, tok: str, chat: str, png: bytes, caption: str) -> None:
+        self._s().post(f"https://api.telegram.org/bot{tok}/sendPhoto", data={"chat_id": chat, "caption": caption[:1000]},
+                       files={"photo": ("chart.png", png, "image/png")}, timeout=60)
 
     def start(self) -> None:
         if self._thread is None:

@@ -7651,6 +7651,64 @@ def _tg_kill():
     return eng.set_kill(True, flatten=False, why="phone (/kill)")
 
 
+def _tg_chart(sp):
+    """/chart: one session of candles as a PNG (nse_tgchart.py). Bars from the adapter's cache shared with the Scalper
+    chart (completed sessions once a day, today's at most every 15 s): at most one history call."""
+    if RUN_DATA_SOURCE != "zerodha":
+        return {"msg": "charts need DATA_SOURCE=zerodha"}
+    import nse_tgchart as _ntc
+    z, pa, sym, typ, tf = _zmod(), _pa(), sp["sym"], sp["typ"], int(sp.get("tf") or 1)
+    if typ == "IDX":
+        fkey, akey, exp, k = sym, z.alert_key(sym, "IDX"), "", None
+    else:
+        c = z.alert_contracts(sym) or {}
+        if not c.get("expiries"):
+            return {"msg": "instrument list not available (Kite not connected?)"}
+        exp, k = c["expiries"][0], float(sp["strike"])
+        if k not in (c.get("strikes") or {}).get(exp, []):
+            return {"msg": f"{sym} {int(k)} {typ} is not listed for the current expiry"}
+        fkey = akey = z.alert_key(sym, typ, exp, k)
+    title = _pa_label(sym, typ, exp, k)
+    try:
+        bars = z.fetch_bars(fkey, tf, back_days=7, sessions=2)
+    except Exception as e:  # noqa: BLE001
+        return {"msg": f"candles unavailable: {type(e).__name__}"}
+    if not bars:
+        return {"msg": "no candles yet"}
+    D = 86400
+    days = sorted({(b["t"] + 19800) // D for b in bars})
+    last = [b for b in bars if (b["t"] + 19800) // D == days[-1]]
+    prevs = [b for b in bars if (b["t"] + 19800) // D == days[-2]] if len(days) > 1 else []
+    vw = _auto_mod.vwap_bands(last)[0] if typ == "IDX" else None
+    lines = []
+    today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
+    for r in pa.view():
+        if r.get("key") != akey:
+            continue
+        if r.get("state") == "armed":
+            lines.append({"price": r["price"], "label": f"🔔 {_ntc_cond(r['cond'])}" + (f" · {r['note'][:30]}" if r.get("note") else ""), "col": _ntc.AMB})
+        elif r.get("state") == "fired" and r.get("fired_at") and time.strftime("%Y-%m-%d", time.gmtime(r["fired_at"] + 19800)) == today:
+            lines.append({"price": r["price"], "label": f"🔔✓ fired {time.strftime('%H:%M', time.gmtime(r['fired_at'] + 19800))}", "col": _ntc.DIM, "dash": "2 5"})
+    eng = _trade_engine()
+    if eng is not None and typ != "IDX":
+        for p_ in (eng.state().get("positions") or []):
+            if ("NFO:" + str(p_.get("inst") or "").replace("NFO:", "")) != akey:
+                continue
+            lines.append({"price": p_["avg"], "label": f"entry {p_.get('side')} {p_.get('qty')}", "col": "#2563eb", "dash": "1 0"})
+            if p_.get("eff_sl"):
+                lines.append({"price": p_["eff_sl"], "label": "stop", "col": _ntc.DN, "dash": "1 0"})
+            if (p_.get("exits") or {}).get("tp"):
+                lines.append({"price": p_["exits"]["tp"], "label": "target", "col": _ntc.UP, "dash": "1 0"})
+    png = _ntc.svg_to_png(_ntc.chart_svg(last, title, tf, prev_close=prevs[-1]["c"] if prevs else None, vwap=vw, lines=lines))
+    if not png:
+        return {"msg": "the picture needs macOS Quick Look (qlmanage)"}
+    return {"png": png, "caption": f"{title} · {tf} min" + ("" if days[-1] == (time.time() + 19800) // D else " · last session")}
+
+
+def _ntc_cond(c):
+    return {">=": "rises to", "<=": "falls to", "x": "crosses"}.get(c, "")
+
+
 def _tg_bot():
     """The phone bot (nse_tgbot.py): alerts and read-only commands, plus /kill with the PIN. Your chat id only."""
     global _tg_bot_obj
@@ -7661,7 +7719,7 @@ def _tg_bot():
         _tg_bot_obj = _ntb.TgBot(nse_alerts.load_config, {
             "alert_add": lambda sp: _pa_add_body({"sym": sp["sym"], "typ": sp["typ"], "strike": sp["strike"], "cond": sp["cond"],
                                                   "price": sp["price"], "note": sp["note"]})[1],
-            "alerts": pa.view, "delete": pa.delete, "rearm": _pa_rearm, "state": eng_state, "status": _tg_status, "kill": _tg_kill})
+            "alerts": pa.view, "delete": pa.delete, "rearm": _pa_rearm, "state": eng_state, "status": _tg_status, "kill": _tg_kill, "chart": _tg_chart})
     return _tg_bot_obj
 
 
