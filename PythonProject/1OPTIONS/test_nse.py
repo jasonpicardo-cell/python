@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6674,6 +6674,116 @@ console.log(JSON.stringify({ same, a1, keptNode, unchecked: inp.checked === fals
           o is not None and o["same"] and o["keptNode"] and o["a1"] == 1 and o["unchecked"] and o["rm"] == 3 and o["shrink"] == 1, err or str(o))
     check("strike grids: the Scalper grid and the Home grid redraw through _bfPatch, not a full innerHTML rebuild",
           "held: SC.st }), true);" in d and "_bfPatch(document.getElementById('homeGridBody'), html)" in d and "if (patch) _bfPatch(el, html)" in d)
+
+
+def test_desk_gaps_2026_12_16():
+    """2026-12-16 desk review: the engine's events reach the phone from the server (exits, failed exits, live refusals,
+    halts, kill, waiting orders, a held contract without a live price); Analytics reads the journal over 7 / 30 / 90 days
+    with paper and live apart, and tracks the trend rule's forward log; three untested direction labels are gone."""
+    import importlib, calendar as _cal, tempfile, shutil, json as _json
+    sys.path.insert(0, HERE)
+    N = importlib.import_module("nse_trade"); S = importlib.import_module("nse_chain_server")
+    d = open(DASH, encoding="utf-8").read()
+    # 1. labels removed, not hidden
+    check("desk: the order book, volume profile and FII flow no longer make untested direction calls",
+          not any(x in d for x in ("downward pressure", "upward pressure", "fades tend to work", "trends tend to work", "and fades work", "? 'Bullish' : todayNet"))
+          and "['ASK-HEAVY', " in d and "'net buyer' : todayNet < 0 ? 'net seller'" in d)
+    # 2. phone lines
+    tn = S._trade_note
+    lines = [tn({"ev": "fill", "mode": "paper", "why": "stop", "side": "SELL", "qty": 65, "inst": "NFO:NIFTY26D2225800CE", "price": 180.5, "net": -520.4}),
+             tn({"ev": "fill", "mode": "live", "src": "auto", "side": "BUY", "qty": 130, "inst": "NFO:A<B>", "price": 10}),
+             tn({"ev": "fill", "mode": "live", "src": "manual", "side": "BUY", "qty": 65, "inst": "NFO:A", "price": 10}),
+             tn({"ev": "reject", "mode": "paper", "msg": "x"}), tn({"ev": "reject", "mode": "live", "msg": "RMS"}),
+             tn({"ev": "exit_failed", "mode": "live", "inst": "NFO:A", "why": "stop", "msg": "timeout"}), tn({"ev": "halt", "mode": "live", "why": "book differs"}),
+             tn({"ev": "stale", "mode": "live", "inst": "NFO:A", "secs": 15}), tn({"ev": "modify", "mode": "live"}), tn({"ev": "trade", "mode": "live"})]
+    check("desk: exits, auto entries, failed exits, live refusals, halts and stale prices become phone lines (HTML-escaped); manual entries, paper refusals, edits and the trade row do not",
+          lines[0] == "🔻 [paper] stop: sold 65 NIFTY26D2225800CE @ 180.5 · net ₹-520" and lines[1] == "🟢 [LIVE] auto entry: bought 130 A&lt;B&gt; @ 10"
+          and lines[2] is None and lines[3] is None and "order refused: RMS" in lines[4] and "EXIT FAILED A (stop): timeout. The position is still open." in lines[5]
+          and "HALTED: book differs" in lines[6] and "no live price for A for 15 s" in lines[7] and lines[8] is None and lines[9] is None, str(lines))
+    sv = open(SRV, encoding="utf-8").read()
+    check("desk: the engine is wired to the notifier, which reads alert_config.json's telegram_chat_id (the /api/notify relay now does too) and its trade_events switch",
+          "eng.on_event = _trade_notify" in sv and 'chat = cfg.get("telegram_chat_id") or cfg.get("chat_id")' in sv
+          and 'cfg.get("trade_events", True)' in sv and '"trade_events": True' in open(os.path.join(HERE, "nse_alerts.py"), encoding="utf-8").read())
+    # 3. engine: on_event, stale / fresh in session, the full trade row
+    T0 = _cal.timegm((2026, 10, 29, 5, 30, 0))                 # Thu 11:00 IST
+    class Clk:
+        t = T0
+        def __call__(self): return self.t
+    clk = Clk()
+    class Feed:
+        def __init__(self): self.q = {}
+        def quote(self, i): return self.q.get(i)
+        def meta(self, i): return {"under": "NIFTY", "typ": "CE", "strike": 25000, "expiry": "2026-11-03", "lot": 65, "ts": "X"}
+        def spot(self, u): return 25000.0
+        def depth(self, i):
+            q = self.q.get(i)
+            return q and {"asks": [{"p": q["ask"], "q": 650}], "bids": [{"p": q["bid"], "q": 650}]}
+    I = "NFO:NIFTY25000CE"; f = Feed(); f.q[I] = dict(bid=99.0, ask=99.5, ltp=99.2, ts=T0)
+    jd = tempfile.mkdtemp()
+    try:
+        e = N.Engine(f, None, N.Config(env={"NSE_TRADE_MODE": "paper"}), clock=clk, async_exits=False, sleep=lambda s: None, journal_dir=jd)
+        got = []; e.on_event = got.append
+        e.buy(I, 1, {}, req_id="a")
+        clk.t = T0 + 10; e.step(); s10 = [r["ev"] for r in got if r["ev"] in ("stale", "fresh")]
+        clk.t = T0 + 30; e.step(); clk.t = T0 + 31; e.step(); s31 = [r["ev"] for r in got if r["ev"] in ("stale", "fresh")]
+        f.q[I].update(ts=clk.t); e.step(); s32 = [r["ev"] for r in got if r["ev"] in ("stale", "fresh")]
+        e.exit(I, 100, "manual")
+        tr = [r for r in got if r["ev"] == "trade"]
+        check("desk: the engine hands every journal row to on_event, journals one 'stale' after 15 s without a live price in session (not again) and 'fresh' when it is back",
+              s10 == [] and s31 == ["stale"] and s32 == ["stale", "fresh"] and got[0]["ev"] in ("order", "fill"), str([r["ev"] for r in got]))
+        check("desk: a closed round trip is journalled whole (R risk, MFE, slippage, hold, setup tag) for the history",
+              len(tr) == 1 and all(k in tr[0] for k in ("net", "fee", "held_s", "risk", "mfe", "slip", "tag", "opened", "typ")) and tr[0]["held_s"] >= 31, str(tr)[:300])
+        e.on_event = lambda r: 1 / 0; e.log("x")          # a failing callback must not break the engine
+        # 4. history: full rows, and older days rebuilt from fills (first in, first out)
+        old = [{"t": 100, "ev": "fill", "mode": "paper", "inst": "NFO:X25000PE", "side": "BUY", "qty": 130, "price": 50, "src": "manual", "tag": "brk"},
+               {"t": 160, "ev": "fill", "mode": "paper", "inst": "NFO:X25000PE", "side": "SELL", "qty": 65, "price": 55, "gross": 325, "net": 280, "why": "partial"},
+               {"t": 200, "ev": "fill", "mode": "paper", "inst": "NFO:X25000PE", "side": "SELL", "qty": 65, "price": 45, "gross": -325, "net": -370, "why": "stop"},
+               {"t": 300, "ev": "fill", "mode": "paper", "inst": "NFO:X25000PE", "side": "BUY", "qty": 65, "price": 40, "src": "pending"},
+               {"t": 330, "ev": "fill", "mode": "paper", "inst": "NFO:X25000PE", "side": "SELL", "qty": 65, "price": 41, "gross": 65, "net": 20, "why": "target"}]
+        with open(os.path.join(jd, "2026-09-01.jsonl"), "w") as fh: fh.write("\n".join(_json.dumps(r) for r in old) + "\nnot json\n")
+        h_all, h_7 = S._trade_history(0, jdir=jd, today="2026-10-29"), S._trade_history(7, jdir=jd, today="2026-10-29")
+        reb = [t for t in h_all["trades"] if t["day"] == "2026-09-01"]
+        check("desk: /api/trade/history reads every journalled day (or the last N), full trade rows as they are, older days paired first in first out",
+              h_all["days"] == 2 and len(h_7["trades"]) == 1 and h_7["trades"][0]["day"] == "2026-10-29"
+              and [(t["why"], t["held_s"], t["fee"], t["tag"], t["src"], t["typ"]) for t in reb] == [("partial", 60, 45, "brk", "manual", "PE"), ("stop", 100, 45, "brk", "manual", "PE"), ("target", 30, 45, "", "pending", "PE")],
+              str(reb)[:500])
+    finally:
+        shutil.rmtree(jd, ignore_errors=True)
+    # 5. trend record: averages, standard errors, goal
+    keep = dict(S._trend_logged)
+    try:
+        S._trend_logged.clear(); S._trend_logged[""] = {"in": 1, "out": 1}
+        for i, (pts, opt) in enumerate([(30, 10), (-20, -15), (40, 12)]):
+            S._trend_logged[f"2026-12-1{i}|NIFTY|1|1"] = {"in": {}, "out": {"pts": pts, "opt_net": opt}}
+        rec = S._trend_record("NIFTY")
+    finally:
+        S._trend_logged.clear(); S._trend_logged.update(keep)
+    check("desk: the trend rule's live record carries averages with standard errors, the ~100-trade goal and the first day",
+          rec["n"] == 3 and rec["pts_avg"] == 16.7 and rec["opt_avg"] == 2.3 and rec["opt_se"] == 8.7 and rec["goal"] == 100 and rec["since"] == "2026-12-10", str(rec))
+    # 6. page: range and mode picker, journal history, per-day table, forward log, no NaN without a hold time
+    js = ("const escapeHtml = x => String(x), scRs = v => 'R' + Math.round(v), scRsS = v => (v >= 0 ? '+' : '-') + 'R' + Math.abs(Math.round(v)), scCls = v => v > 0 ? 'p' : v < 0 ? 'n' : '';\n"
+          "const scRof = x => (x.risk > 0 ? x.net / x.risk : null), SC_UP = 'u', SC_DN = 'd', scHeld2 = s => Math.round(s) + 's', scReason = w => w, scBase = () => '';\n"
+          "const SC = { pref: { anl: '30', am: 'paper', dock: 'stats' }, st: { mode: 'paper', trades: [{ net: 5, mode: 'paper' }] }, hist: { rng: '30', at: Date.now(), days: 2, trades: [\n"
+          "  { day: '2026-12-01', t: 1, mode: 'paper', net: 100, gross: 120, fee: 20, held_s: null, why: 'stop', typ: 'CE', side: 'long' },\n"
+          "  { day: '2026-12-02', t: 2, mode: 'live', net: -50, gross: -30, fee: 20, held_s: 40, why: 'target', typ: 'PE', side: 'long' },\n"
+          "  { day: '2026-12-02', t: 3, mode: 'paper', net: -40, gross: -20, fee: 20, held_s: 50, why: 'stop', typ: 'PE', side: 'long' }] },\n"
+          "  trendRec: { at: Date.now(), r: { NIFTY: { record: { n: 3, goal: 100, since: '2026-12-14', win: 33, pts_avg: -10.2, pts_se: 20.1, opt_avg: -12.5, opt_se: 8, opt_n: 2 }, tested: { win: 44, bp: 4.8, opt_pts: 4.0, real: [18, -5.7] } } } } };\n"
+          + "\n".join(_js_func(d, n) for n in ("scDockStats", "scAnlCtl", "scAnlTrades", "scAnlDays", "scTrendLive"))
+          + "\nconst SC_ANL = [['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['all', 'All']], SC_AM = [['all', 'Paper + live'], ['paper', 'Paper'], ['live', 'Live']];\n"
+          + "const T = scAnlTrades(), h = scDockStats(T, true), days = scAnlDays(T), ctl = scAnlCtl(), tl = scTrendLive(); SC.pref.anl = 'today'; SC.pref.am = 'all'; const td = scAnlTrades();\n"
+          + "console.log(JSON.stringify({ n: T.length, nan: /NaN/.test(h + days), days, ctl, tl, td: td.length, tdMode: td[0].mode }));")
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    try:
+        o = json.loads(r.stdout.strip().splitlines()[-1]); err = ""
+    except Exception:  # noqa: BLE001
+        o, err = None, r.stderr[:600]
+    check("desk: Analytics filters the journal by range and paper / live, adds a per-day table, shows no NaN for trades without a hold time, and tracks the trend rule's forward log against what was tested",
+          o is not None and o["n"] == 2 and not o["nan"] and "<td>2026-12-02</td><td>1</td><td>0</td>" in o["days"] and o["days"].index("2026-12-02") < o["days"].index("2026-12-01")
+          and 'class="sc-btn sc-mini on" data-anl="30"' in o["ctl"] and 'data-am="paper">Paper' in o["ctl"] and "2 trading days journalled" in o["ctl"]
+          and "3 / 100 trades since 2026-12-14" in o["tl"] and "width:3%" in o["tl"] and "(tested 44%)" in o["tl"] and "−12.5 ± 8.0 pts/trade on 2" in o["tl"]
+          and "recorded chains −5.7 on 18" in o["tl"] and "Judge it at ~100 trades" in o["tl"] and o["td"] == 1 and o["tdMode"] == "paper", err or str(o)[:900])
+    check("desk: the dock wires the picker (prefs anl / am, new keys) and the Analytics tab renders the range, the forward log and the stats",
+          "dock: 'pos', anl: 'today', am: 'all'," in d and "scAnlCtl() + scTrendLive() + (T == null ?" in d and "button[data-anl], button[data-am]" in d and "/api/trade/history?days=" in d)
 
 
 if __name__ == "__main__":

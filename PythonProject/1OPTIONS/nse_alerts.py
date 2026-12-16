@@ -53,6 +53,7 @@ ALERT_CONFIG_TEMPLATE = {
     "pcr_extreme_low": 0.7,
     "vix_spike_pct": 10.0,
     "min_seconds_between_alerts": 120,
+    "trade_events": True,      # the Scalping engine's exits, refusals, halts and stale prices: true, "live" (live only) or false
 }
 
 # in-memory state: last-alerted values per symbol, so we only alert on

@@ -108,6 +108,7 @@ class Config:
         self.slip_min = 0.5
         self.ops = 5                    # orders per second (Zerodha allows 10)
         self.stale_s = 6                # a quote older than this is flagged NO PRICE
+        self.stale_tell_s = 15          # a held contract without a fresh quote this long is journalled as 'stale' (and sent to the phone)
         self.entry_from = 9 * 60 + 15
         self.entry_to = 15 * 60 + 15
         self.flatten_at = 15 * 60 + 15  # MIS is squared off here, before Zerodha's own 15:20 square-off
@@ -142,6 +143,8 @@ class Pos:
         self.exit_note = ""
         self.retry_at = 0.0
         self.stale = False
+        self.stale_since = 0.0                      # when its quote went stale (0: fresh)
+        self.stale_told = False                     # a 'stale' row was journalled (and sent to the phone) for this stretch
         self.managed = True
         self.risk_ps = 0.0                          # initial stop distance per unit (for R multiples)
         self.slip = 0.0                             # rupees given up to slippage getting in
@@ -195,6 +198,7 @@ class Engine:
         self.pending = []                   # conditional entries waiting for their level
         self.pend_log = []                  # what happened to the last few of them
         self.groups = {}                    # structures (straddle, strangle): legs + combined stop / target
+        self.on_event = None                # called with every journal row (the server sends exits, refusals, halts and stale prices to the phone); must not block
         self._seq = 0
         self._stop = threading.Event()
         self._thread = None
@@ -235,6 +239,12 @@ class Engine:
                 with open(os.path.join(self.jdir, f"{self._day()}.jsonl"), "a") as f:
                     f.write(json.dumps(row, default=str, separators=(",", ":")) + "\n")
             except Exception:
+                pass
+        cb = self.on_event
+        if cb:
+            try:
+                cb(row)
+            except Exception:  # noqa: BLE001
                 pass
         return row
 
@@ -855,6 +865,7 @@ class Engine:
                   "mae": round(sg * (p.avg - p.worst) * sold, 2), "slip": round(p.slip * share + xslip, 2)}
             p.slip -= p.slip * share
             self.trades.append(tr)
+            self.log("trade", **{k: v for k, v in tr.items() if k != "t"})        # the full round trip, for the Analytics tab's history
             del self.trades[:-400]
             if p.grp and p.grp in self.groups:
                 self.groups[p.grp]["real"] += gross
@@ -929,6 +940,15 @@ class Engine:
                 continue
             q = self._quote(p.inst)
             p.stale = not (q and q.get("fresh"))
+            if p.stale and wd < 5 and 555 <= mins < 930:           # in session only: a quiet feed after hours is normal
+                p.stale_since = p.stale_since or now
+                if not p.stale_told and now - p.stale_since >= self.cfg.stale_tell_s:
+                    p.stale_told = True
+                    self.log("stale", inst=p.inst, secs=round(now - p.stale_since))
+            elif not p.stale:
+                if p.stale_told:
+                    self.log("fresh", inst=p.inst, secs=round(now - p.stale_since))
+                p.stale_since, p.stale_told = 0.0, False
             lot = max(1, int(p.meta.get("lot") or 1))
             sg = p.side
             # end of day first: it needs no price

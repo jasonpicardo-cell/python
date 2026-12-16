@@ -7293,8 +7293,20 @@ def _trend_record(sym):
     opt = [x["opt_net"] for x in done if x.get("opt_net") is not None]
     syn = [x["syn_net"] for x in done if x.get("syn_net") is not None]
     n = len(done)
+
+    def avg_se(v):      # mean and its standard error (None under 2 trades)
+        if not v:
+            return None, None
+        m = sum(v) / len(v)
+        se = (sum((x - m) ** 2 for x in v) / (len(v) - 1) / len(v)) ** 0.5 if len(v) > 1 else None
+        return round(m, 1), (round(se, 1) if se is not None else None)
+    pa, ps = avg_se([x["pts"] for x in done])
+    oa, os_ = avg_se(opt)
+    sa, ss = avg_se(syn)
+    first = min((k.split("|")[0] for k, e in (_trend_logged or {}).items() if k and k.split("|")[1:2] == [sym]), default=None)
     return {"n": n, "win": round(100 * sum(x["pts"] > 0 for x in done) / n) if n else None,
-            "pts": round(sum(x["pts"] for x in done), 1), "opt_n": len(opt), "opt_pts": round(sum(opt), 1), "syn_n": len(syn), "syn_pts": round(sum(syn), 1)}
+            "pts": round(sum(x["pts"] for x in done), 1), "opt_n": len(opt), "opt_pts": round(sum(opt), 1), "syn_n": len(syn), "syn_pts": round(sum(syn), 1),
+            "pts_avg": pa, "pts_se": ps, "opt_avg": oa, "opt_se": os_, "syn_avg": sa, "syn_se": ss, "goal": 100, "since": first}
 
 
 def _trend_loop():
@@ -7324,6 +7336,144 @@ def _trend_payload(sym):
     return r
 
 
+# ── the engine's events on the phone ──
+# Stops, targets and the square-off run on the server, so what they do must reach you without the page open: exits, failed
+# exits, refusals of live orders, halts, the kill switch, waiting orders, and a held contract without a live price. Sent to
+# Telegram from alert_config.json (enabled, telegram_token, telegram_chat_id); "trade_events": true (paper and live),
+# "live" (live only) or false. No broker call; queued, batched and sent off the engine's thread.
+_tn_q = None
+_tn_lock = threading.Lock()
+
+
+def _trade_note(row):
+    """One engine journal row -> a line for the phone, or None for rows you saw yourself (manual entries, prompts)."""
+    import html as _html
+    ev, mode = row.get("ev"), row.get("mode")
+    tag = "LIVE" if mode == "live" else "paper"
+    nm = lambda i: str(i or "").replace("NFO:", "")      # noqa: E731
+    rs = lambda v: f"₹{v:+,.0f}" if isinstance(v, (int, float)) else ""      # noqa: E731
+    if ev == "fill" and row.get("why"):
+        net = row.get("net")
+        icon = "✅" if isinstance(net, (int, float)) and net > 0 else "🔻"
+        out = f"{icon} [{tag}] {row['why']}: {'sold' if row.get('side') == 'SELL' else 'covered'} {row.get('qty')} {nm(row.get('inst'))} @ {row.get('price')} · net {rs(net)}"
+    elif ev == "fill":
+        if (row.get("src") or "manual") == "manual":
+            return None
+        out = f"🟢 [{tag}] {row.get('src')} entry: {'bought' if row.get('side') == 'BUY' else 'sold'} {row.get('qty')} {nm(row.get('inst'))} @ {row.get('price')}"
+    elif ev == "exit_failed":
+        out = f"🛑 [{tag}] EXIT FAILED {nm(row.get('inst'))} ({row.get('why')}): {row.get('msg')}. The position is still open."
+    elif ev == "reject":
+        if mode != "live":
+            return None
+        out = f"⚠️ [{tag}] order refused: {row.get('msg')}"
+    elif ev == "halt":
+        out = f"🛑 [{tag}] HALTED: {row.get('why')}"
+    elif ev == "kill":
+        out = f"⛔ [{tag}] kill switch {'ON' if row.get('on') else 'off'}" + (f" ({row['why']})" if row.get("why") else "") + (" · flattening" if row.get("flatten") else "")
+    elif ev == "pending_done":
+        out = f"⏱ [{tag}] waiting order {'sent' if row.get('ok') else 'NOT sent'}: {row.get('msg')}"
+    elif ev == "group_exit":
+        out = f"{'✅' if (row.get('pnl') or 0) > 0 else '🔻'} [{tag}] structure closed ({row.get('why')}) {rs(row.get('pnl'))}"
+    elif ev == "stale":
+        out = f"📡 [{tag}] no live price for {nm(row.get('inst'))} for {row.get('secs')} s: its stop and target cannot fire"
+    elif ev == "fresh":
+        out = f"📡 [{tag}] live price back for {nm(row.get('inst'))} after {row.get('secs')} s"
+    else:
+        return None
+    return _html.escape(out, quote=False)
+
+
+def _trade_notify(row):
+    """Engine.on_event: format and queue, never block the engine."""
+    global _tn_q
+    try:
+        msg = _trade_note(row)
+        if not msg:
+            return
+        with _tn_lock:
+            if _tn_q is None:
+                import queue as _queue
+                _tn_q = _queue.Queue(maxsize=500)
+                threading.Thread(target=_tn_worker, name="trade-notify", daemon=True).start()
+        _tn_q.put_nowait((msg, row.get("mode")))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _tn_worker():
+    """Batch what arrives within 2 s into one message (Telegram allows about one a second per chat)."""
+    import queue as _queue
+    while True:
+        batch = [_tn_q.get()]
+        end = time.time() + 2.0
+        while time.time() < end:
+            try:
+                batch.append(_tn_q.get(timeout=max(0.05, end - time.time())))
+            except _queue.Empty:
+                break
+        try:
+            cfg = nse_alerts.load_config()
+            chat, want = cfg.get("telegram_chat_id") or cfg.get("chat_id"), cfg.get("trade_events", True)
+            lines = [m for m, mode in batch if want is True or (want == "live" and mode == "live")]
+            if lines and cfg.get("enabled") and cfg.get("telegram_token") and chat:
+                for i in range(0, len(lines), 30):
+                    nse_alerts.send_telegram_message(cfg["telegram_token"], chat, "\n".join(lines[i:i + 30]))
+                    time.sleep(1.2)
+        except Exception as e:  # noqa: BLE001
+            print(f"[trade-notify] {type(e).__name__}: {e}")
+
+
+def _trade_history(days=30, jdir=None, today=None):
+    """Closed round trips from the engine's journal (trade_log/<day>.jsonl), newest day last. Days journalled before the
+    full 'trade' row existed are rebuilt from their fills (no R, MFE or slippage there)."""
+    import datetime as _dt
+    jdir = jdir or _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "trade_log")
+    today = today or time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
+    first = (_dt.date.fromisoformat(today) - _dt.timedelta(days=max(0, int(days) - 1))).isoformat() if days else "0000"
+    out, nd = [], 0
+    try:
+        names = sorted(f for f in _os.listdir(jdir) if f.endswith(".jsonl") and first <= f[:10] <= today)
+    except OSError:
+        names = []
+    for fn in names:
+        day, rows = fn[:10], []
+        try:
+            with open(_os.path.join(jdir, fn), encoding="utf-8") as fh:
+                for ln in fh:
+                    try:
+                        rows.append(json.loads(ln))
+                    except ValueError:
+                        continue
+        except OSError:
+            continue
+        full = [r for r in rows if r.get("ev") == "trade"]
+        if full:
+            got = [dict(r, day=day) for r in full]
+        else:
+            got, ent = [], {}
+            for r in rows:
+                if r.get("ev") != "fill":
+                    continue
+                if not r.get("why"):
+                    ent.setdefault(r.get("inst"), []).append(dict(r, left=r.get("qty") or 0))
+                    continue
+                q_ = ent.get(r.get("inst")) or []
+                e = next((x for x in q_ if x["left"] > 0), q_[-1] if q_ else None)      # first in, first out
+                if e:
+                    e["left"] -= r.get("qty") or 0
+                inst, gross, net = str(r.get("inst") or ""), r.get("gross"), r.get("net")
+                got.append({"t": r.get("t"), "day": day, "mode": r.get("mode"), "inst": inst, "typ": inst[-2:] if inst[-2:] in ("CE", "PE") else None,
+                            "side": "long" if r.get("side") == "SELL" else "short", "role": (e or {}).get("role") or "main", "qty": r.get("qty"),
+                            "exit": r.get("price"), "avg": (e or {}).get("price"), "gross": gross, "net": net,
+                            "fee": round(gross - net, 2) if isinstance(gross, (int, float)) and isinstance(net, (int, float)) else 0,
+                            "why": r.get("why"), "src": (e or {}).get("src"), "tag": (e or {}).get("tag") or "",
+                            "opened": (e or {}).get("t"), "held_s": round(r["t"] - e["t"]) if e and r.get("t") else None})
+        if got:
+            nd += 1
+            out.extend(got)
+    return {"trades": out, "days": nd, "from": first, "to": today}
+
+
 def _trade_engine():
     """The one engine, built on first use. None unless DATA_SOURCE=zerodha."""
     global _trade_eng
@@ -7336,6 +7486,7 @@ def _trade_engine():
             cfg = _trade_mod.Config()
             eng = _trade_mod.Engine(_ZFeed(), _ZBroker(), cfg,
                                     journal_dir=_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "trade_log"))
+            eng.on_event = _trade_notify                  # exits, refusals, halts and stale prices to the phone (alert_config.json)
             eng.start()
             try:
                 _auto_mod.BF.update(_auto_mod.bf_from_html(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "nse_dashboard.html")))       # book-shift maths follows the dashboard's _BF
@@ -8638,6 +8789,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"bars": [[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]] for b in rows], "tf": _tf})
             except Exception as e:  # noqa: BLE001
                 self._send_json({"bars": None, "msg": f"{type(e).__name__}: {str(e)[:160]}"}, status=200)
+            return
+
+        if parsed.path == "/api/trade/history":
+            try:
+                d_ = qs.get("days", ["30"])[0]
+                self._send_json(_trade_history(0 if d_ == "all" else max(1, min(3650, int(d_)))))
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"trades": [], "error": f"{type(e).__name__}: {e}"})
             return
 
         if parsed.path == "/api/trade/journal":
@@ -10951,7 +11110,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 cfg = nse_alerts.load_config()
-                if not (cfg.get("enabled") and cfg.get("telegram_token") and cfg.get("chat_id")):
+                chat = cfg.get("telegram_chat_id") or cfg.get("chat_id")      # the template's key (chat_id alone never matched it)
+                if not (cfg.get("enabled") and cfg.get("telegram_token") and chat):
                     self._send_json({"sent": False, "reason": "Telegram disabled — edit alert_config.json (enabled, telegram_token, chat_id)"})
                     return
                 now = time.time()
@@ -10959,7 +11119,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json({"sent": False, "reason": "rate-limited"})
                     return
                 self.server._last_notify_ts = now
-                ok = nse_alerts.send_telegram_message(cfg["telegram_token"], cfg["chat_id"], f"📊 Dashboard: {msg}")
+                ok = nse_alerts.send_telegram_message(cfg["telegram_token"], chat, f"📊 Dashboard: {msg}")
                 self._send_json({"sent": bool(ok)})
             except Exception as e:  # noqa: BLE001
                 self._send_json({"sent": False, "reason": str(e)})

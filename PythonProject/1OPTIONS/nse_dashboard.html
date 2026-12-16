@@ -2406,6 +2406,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-tbl th:first-child, .sc-tbl td:first-child { text-align: left; }
   .sc-log { max-height: 260px; overflow: auto; font-size: 11px; line-height: 1.5; font-family: 'IBM Plex Mono', monospace; }
   .sc-log div { padding: 2px 0; border-bottom: 1px solid var(--border-soft); }
+  .sc-anlctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 11px; } .sc-anlctl button.on { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 700; } .sc-anlctl .sep { width: 10px; }
+  .sc-tlive { border: 1px solid var(--border-soft); border-radius: 4px; padding: 6px 8px; margin: 0 0 12px; font-size: 11px; line-height: 1.6; } .sc-tlive .pg { display: inline-block; width: 90px; height: 6px; background: var(--sc-sunk); border-radius: 3px; vertical-align: middle; margin: 0 6px; overflow: hidden; } .sc-tlive .pg i { display: block; height: 100%; background: var(--accent); }   /* Analytics: range / mode picker and the trend rule's forward log */
   .sc-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px 14px; margin-bottom: 12px; }
   .sc-stats div { display: flex; flex-direction: column; } .sc-stats .v { font-size: 15px; font-weight: 600; font-family: 'IBM Plex Mono', monospace; } .sc-stats .l { font-size: 10.5px; color: var(--muted); }
   .sc-anl { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; } @media (max-width: 900px) { .sc-anl { grid-template-columns: minmax(0, 1fr); } }
@@ -2696,7 +2698,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                 <label><input type="checkbox" id="chk_maxpain"> Max pain</label>
                 <label><input type="checkbox" id="chk_cone"> ±1σ</label>
                 <label title="Gamma-weighted support and resistance lines (γ-SUP / γ-RES), traced across the session."><input type="checkbox" id="chk_gamLadder"> γ SUP/RES</label>
-                <label title="Gamma flip: the level where dealer hedging changes sign. Above it hedging DAMPS moves so ranges hold and fades work; below it hedging AMPLIFIES them so trends extend and fading is dangerous. Not a support or resistance - a regime boundary, and it moves during the session as open interest shifts."><input type="checkbox" id="chk_gflip"> γ flip</label>
+                <label title="Gamma flip: the level where dealer hedging changes sign. Above it dealer hedging is modelled to damp moves, below it to amplify them (assumes dealers are short the options; nobody publishes their book, and no trade on it has been tested). Not a support or resistance - a regime boundary, and it moves during the session as open interest shifts."><input type="checkbox" id="chk_gflip"> γ flip</label>
                 <label title="Bollinger bands, 20-period with 2 standard deviations. Upper and lower only — the middle band is a 20 SMA, already covered by the moving averages."><input type="checkbox" id="chk_bb"> BB</label>
                 <label title="VWAP ±1σ / ±2σ / ±3σ bands, with the range-or-trend day read at 10:15 from the opening drive. Tested on 1-minute bars since 2018 (drive_eval.py): fading ±2σ on range days lost about 2 bp a trade before costs; pullbacks that hold ±1σ on trend days made about 3.5 bp before costs, about nothing after."><input type="checkbox" id="chk_vwapBand"> VWAP σ</label>
                 <label title="Previous day's high, low and close — the first targets and anchors of the session."><input type="checkbox" id="chk_pdhl"> PDH/L</label>
@@ -7501,7 +7503,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     if (!todayNet && todayNet !== 0) { el.innerHTML=''; return; }
     const cls  = todayNet > 0 ? 'bull' : todayNet < 0 ? 'bear' : 'neut';
     const dir  = todayNet > 0 ? '▲' : todayNet < 0 ? '▼' : '→';
-    const lbl  = todayNet > 0 ? 'Bullish' : todayNet < 0 ? 'Bearish' : 'Neutral';
+    const lbl  = todayNet > 0 ? 'net buyer' : todayNet < 0 ? 'net seller' : 'flat';   // the flow itself, no market call (untested)
     el.innerHTML = `<span class="fii-score-badge ${cls}" title="FII cash-market net on the latest published day.">${dir} FII ${lbl}<i class="hi" data-h="fii-score">i</i></span>`;
   }
 
@@ -19504,8 +19506,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const lead = idx || rows[0][1];
     const tilt = lead.microTilt;
     const verdict = Math.abs(tilt) < 0.15 ? ['BALANCED', 'var(--muted)']
-      : tilt > 0 ? ['BID-HEAVY — upward pressure', 'var(--pos,#26a69a)']
-      : ['ASK-HEAVY — downward pressure', 'var(--neg,#ef5350)'];
+      : tilt > 0 ? ['BID-HEAVY', 'var(--pos,#26a69a)']      // what the book looks like, not where price goes (untested: removed 2026-12-16)
+      : ['ASK-HEAVY', 'var(--neg,#ef5350)'];
     box.innerHTML = `
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:baseline;padding:2px 4px;">
         <b style="font-size:11.5px;color:${verdict[1]};">${verdict[0]}</b>
@@ -19525,9 +19527,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   // where positions live, and price returns to them:
   //   POC (point of control) - the most-traded price. The session's centre of
   //     gravity, and the level price is most likely to revisit.
-  //   VAH / VAL (value area)  - the band containing 70% of the volume. Inside
-  //     it the market is balanced and fades work; outside it the market is
-  //     imbalanced and trends work. That distinction is the practical use.
+  //   VAH / VAL (value area)  - the band containing 70% of the volume. Inside or
+  //     outside it is shown as a description only: range-day fades lost about
+  //     2 bp a trade since 2018 (drive_eval.py), so the panel makes no trade call.
   //   LVN (low-volume nodes)  - prices the market passed through quickly.
   //     Price tends to move FAST through them again, which makes them poor
   //     targets and good breakout confirmations.
@@ -19926,8 +19928,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         <b style="color:var(--gold,#d4af37);">POC ${fmtInt(Math.round(vp.poc))}</b>
         <span>VAH <b>${fmtInt(Math.round(vp.vah))}</b> · VAL <b>${fmtInt(Math.round(vp.val))}</b></span>
         <span style="color:${inVA ? 'var(--muted)' : 'var(--gold,#d4af37)'};font-weight:700;">
-          ${inVA ? 'INSIDE value area — balanced, fades tend to work'
-                 : `OUTSIDE value area (${spot > vp.vah ? 'above' : 'below'}) — imbalanced, trends tend to work`}</span>
+          ${inVA ? 'INSIDE value area'
+                 : `OUTSIDE value area (${spot > vp.vah ? 'above' : 'below'})`}</span>
       </div>
       <div style="max-height:190px;overflow-y:auto;padding:3px 4px;">${bars}</div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;padding:3px 4px;font-size:10px;">
@@ -19936,7 +19938,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         ${vp.lvn.length ? `<span style="color:var(--muted);">low-volume nodes: ${vp.lvn.slice(0, 3).map(x => fmtInt(Math.round(x))).join(', ')}</span>` : ''}
       </div>
       ${div ? `<div class="oc-sub" style="color:#c9b458;">${escapeHtml(div.note)}.</div>` : ''}
-      <div class="oc-sub" style="margin-top:3px;">A price chart shows where price WENT; the profile shows where it <b>traded</b>. Those levels matter because that is where positions live, and price returns to them. <b>The practical rule:</b> inside the value area the market is balanced and fades work; outside it, it is imbalanced and trends work — which is the single most useful thing this panel tells you. <b>Low-volume nodes</b> are prices the market passed through quickly and tends to pass through quickly again, making them poor targets and good breakout confirmations. <b>CVD is a bar-level approximation</b>, classified by where each bar closed in its own range; a true tick delta needs every print tagged against the bid and ask, which this feed does not expose per trade. Divergence is the useful part, not the absolute number.</div>`;
+      <div class="oc-sub" style="margin-top:3px;">A price chart shows where price WENT; the profile shows where it <b>traded</b>. Those levels matter because that is where positions live, and price returns to them. Where price sits against the value area is a description, not a trade: <code>drive_eval.py</code> found fades on range days lost about 2 bp a trade since 2018. <b>Low-volume nodes</b> are prices the market passed through quickly and tends to pass through quickly again, making them poor targets and good breakout confirmations. <b>CVD is a bar-level approximation</b>, classified by where each bar closed in its own range; a true tick delta needs every print tagged against the bid and ask, which this feed does not expose per trade. Divergence is the useful part, not the absolute number.</div>`;
   }
 
   function renderCoiled(data) {
@@ -26714,8 +26716,8 @@ body.compact-esoteric .lore-decorative { display: none !important; }
           if (_leadState.prevFlip !== null && above !== _leadState.prevFlip) {
             _leadFire(`gflip|${above ? 'up' : 'dn'}`,
               above
-                ? `RANGE-FAVOURING. Spot crossed above the gamma flip at ${Math.round(flip)}. Dealer hedging now damps moves, so ranges tend to hold and fades work better`
-                : `TREND-FAVOURING, caution. Spot crossed below the gamma flip at ${Math.round(flip)}. Dealer hedging now amplifies moves, so expect wider swings and size smaller`,
+                ? `Spot crossed above the gamma flip at ${Math.round(flip)}. Dealer hedging is modelled to damp moves above it (an assumption about dealers' book; untested as a trade)`
+                : `Spot crossed below the gamma flip at ${Math.round(flip)}. Dealer hedging is modelled to amplify moves below it (an assumption about dealers' book; untested as a trade)`,
               `Gamma flip crossed ${above ? '▲' : '▼'} ${fmtInt(Math.round(flip))}`,
               'mid');
           }
@@ -36081,7 +36083,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   const SC = {
     st: null, quotes: {}, spot: 0, busy: false, legs: { CE: null, PE: null }, tape: {},
     pref: { tf: 60, nvis: 70, e200: true, gridN: 20, hide50: false, gridHide: [], wallLines: false, ema: true, emaF: 5, emaS: 13, e50: true, e100: true, rsi: true, rsiN: 14, rsiM: 14, sqz: true, wt: true, ttr: true, vwap: true, svwap: true, svb: true, cvd: true, vol: true, macdOn: false, macdF: 12, macdS: 26, macdN: 9, riskAuto: false, riskRs: 2000, lots: 1, confirm: true,
-            selCE: 'o0', selPE: 'o0', chart: 'CE', dock: 'pos', side: 'B', struct: 'single', sOff: 2, hedge: true, wing: 3,
+            selCE: 'o0', selPE: 'o0', chart: 'CE', dock: 'pos', anl: 'today', am: 'all', side: 'B', struct: 'single', sOff: 2, hedge: true, wing: 3,
             ladN: 5, ladH50: true, trig: false, tkind: 'px', top: 'le', tlevel: '', tag: '', focus: false, wide: false },
     pending: null, pendTimer: 0, sel: null, down: false, fails: 0, lastErr: '', mod: null, journal: null, seq: 0,
     exitsBy: { B: {}, S: {} }, exits: {}, drag: null, hover: null, geom: null, lines: [], lastOrdT: null, bgT: 0, raf: 0,
@@ -37239,14 +37241,14 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // ── analytics ──
   function scTradeKey(x) { return `${x.opened || 0}:${(x.inst || '').replace('NFO:', '')}:${x.t}`; }
   const scRof = x => (x.risk > 0 ? x.net / x.risk : null);
-  function scDockStats() {
-    const T = SC.st.trades || [];
-    if (!T.length) return '<div class="sc-empty" style="padding:18px">No closed trades yet. The numbers appear after your first exit.</div>';
+  function scDockStats(T0, multi) {
+    const T = T0 || SC.st.trades || [];
+    if (!T.length) return `<div class="sc-empty" style="padding:18px">${multi ? 'No closed trades in this range.' : 'No closed trades yet. The numbers appear after your first exit.'}</div>`;
     const sum = (a, f) => a.reduce((s, x) => s + f(x), 0), W = T.filter(x => x.net > 0), Ls = T.filter(x => x.net <= 0), n = T.length;
     const sw = sum(W, x => x.net), sl = sum(Ls, x => x.net), gross = sum(T, x => x.gross), fees = sum(T, x => x.fee), net = sum(T, x => x.net);
     const avgW = W.length ? sw / W.length : 0, avgL = Ls.length ? sl / Ls.length : 0, payoff = avgL ? avgW / Math.abs(avgL) : null, pf = sl ? sw / Math.abs(sl) : null;
     let c = 0, peak = 0, dd = 0, run = 0, maxRun = 0; const eq = [0]; for (const t of T) { c += t.net; eq.push(c); peak = Math.max(peak, c); dd = Math.max(dd, peak - c); if (t.net <= 0) { run++; maxRun = Math.max(maxRun, run); } else run = 0; }
-    const hold = sum(T, x => x.held_s) / n, be = payoff ? 100 / (1 + payoff) : null;
+    const HS = T.filter(x => x.held_s != null), hold = HS.length ? sum(HS, x => x.held_s) / HS.length : 0, be = payoff ? 100 / (1 + payoff) : null;
     const RT = T.map(scRof).filter(v => v != null), avgR = RT.length ? sum(RT, v => v) / RT.length : null;
     const mfe = sum(T, x => x.mfe || 0), cap = mfe > 0 ? Math.max(-100, Math.min(100, sum(T, x => x.gross) / mfe * 100)) : null, slip = sum(T, x => x.slip || 0);
     const st = (l, v, cls, tip) => `<div${tip ? ` title="${escapeHtml(tip)}"` : ''}><span class="v ${cls || ''}">${v}</span><span class="l">${l}</span></div>`;
@@ -37263,7 +37265,63 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       `<div class="sc-anl"><div><div class="sc-st">Equity, trade by trade</div>${eqSvg}<div class="sc-st" style="margin-top:12px">Result in R <span class="sc-dim">trades · net</span></div>${grp(t => { const v = scRof(t); return v == null ? null : rb(v); }, ['≤ −2R', '−2 to −1R', '−1 to 0R', '0 to 1R', '1 to 2R', '≥ 2R'])}</div>` +
       `<div class="sc-bars"><div class="sc-st">By exit reason <span class="sc-dim">trades · net</span></div>${grp(t => scReason(t.why))}<div class="sc-st" style="margin-top:10px">Long vs short</div>${grp(t => t.role === 'hedge' ? 'Hedge wings' : t.side === 'short' ? 'Short' : 'Long')}` +
       `<div class="sc-st" style="margin-top:10px">Call vs put</div>${grp(t => t.typ === 'CE' ? 'Call' : t.typ === 'PE' ? 'Put' : null)}<div class="sc-st" style="margin-top:10px">By setup</div>${grp(t => t.tag || null)}` +
-      `<div class="sc-st" style="margin-top:10px">By entry hour</div>${grp(hr, Array.from(new Set(T.map(hr))).sort())}<div class="sc-st" style="margin-top:10px">By holding time</div>${grp(t => t.held_s < 30 ? 'under 30s' : t.held_s < 120 ? '30s – 2m' : t.held_s < 300 ? '2 – 5m' : 'over 5m', ['under 30s', '30s – 2m', '2 – 5m', 'over 5m'])}</div></div>`;
+      `<div class="sc-st" style="margin-top:10px">By entry hour</div>${grp(hr, Array.from(new Set(T.map(hr))).sort())}<div class="sc-st" style="margin-top:10px">By holding time</div>${grp(t => t.held_s == null ? null : t.held_s < 30 ? 'under 30s' : t.held_s < 120 ? '30s – 2m' : t.held_s < 300 ? '2 – 5m' : 'over 5m', ['under 30s', '30s – 2m', '2 – 5m', 'over 5m'])}</div></div>`;
+  }
+  // ── Analytics over more than today: the engine's journal (/api/trade/history), paper and live apart ──
+  const SC_ANL = [['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['all', 'All']], SC_AM = [['all', 'Paper + live'], ['paper', 'Paper'], ['live', 'Live']];
+  function scAnlCtl() {
+    const P = SC.pref, b = (k, v, l, cur) => `<button class="sc-btn sc-mini${cur === v ? ' on' : ''}" data-${k}="${v}">${l}</button>`;
+    return `<div class="sc-anlctl">${SC_ANL.map(([v, l]) => b('anl', v, l, P.anl || 'today')).join('')}<span class="sep"></span>${SC_AM.map(([v, l]) => b('am', v, l, P.am || 'all')).join('')}` +
+      `${(P.anl || 'today') !== 'today' && SC.hist && SC.hist.rng === P.anl ? `<span class="sc-dim">${SC.hist.err ? 'journal unreachable' : `${SC.hist.days || 0} trading day${SC.hist.days === 1 ? '' : 's'} journalled`}</span>` : ''}</div>`;
+  }
+  function scAnlTrades() {
+    const P = SC.pref, rng = P.anl || 'today', md = P.am || 'all', S = SC.st || {};
+    let T;
+    if (rng === 'today') T = (S.trades || []).map(x => x.mode ? x : { ...x, mode: S.mode });
+    else {
+      const h = SC.hist;
+      if (!h || h.rng !== rng || Date.now() - h.at > 60000) scAnlFetch(rng);
+      if (!h || h.rng !== rng) return null;
+      T = h.trades;
+    }
+    return md === 'all' ? T : T.filter(x => (x.mode || 'paper') === md);
+  }
+  async function scAnlFetch(rng) {
+    if (SC.histBusy) return; SC.histBusy = true;
+    try {
+      const r = await fetch(`${scBase()}/api/trade/history?days=${encodeURIComponent(rng)}`, { signal: AbortSignal.timeout(8000) }), j = await r.json();
+      SC.hist = { rng, at: Date.now(), trades: (j.trades || []).slice().sort((a, b) => (a.t || 0) - (b.t || 0)), days: j.days, err: !!j.error };
+    } catch (_) { SC.hist = { rng, at: Date.now(), trades: [], err: true }; }
+    finally { SC.histBusy = false; }
+    if (SC.pref.dock === 'stats') scRenderDock();
+  }
+  function scAnlDays(T) {   // one row a day: trades, wins, net
+    const m = {}; for (const t of T) { const d = t.day || '?'; (m[d] = m[d] || { n: 0, w: 0, net: 0 }); m[d].n++; if (t.net > 0) m[d].w++; m[d].net += t.net || 0; }
+    const ds = Object.keys(m).sort().reverse();
+    return `<div class="sc-st" style="margin-top:12px">By day <span class="sc-dim">newest first</span></div><div class="sc-tblwrap"><table class="sc-tbl"><tr><th>Day</th><th>Trades</th><th>Won</th><th>Net</th></tr>` +
+      ds.map(d => `<tr><td>${escapeHtml(d)}</td><td>${m[d].n}</td><td>${m[d].w}</td><td class="${scCls(m[d].net)}">${scRsS(m[d].net)}</td></tr>`).join('') + '</table></div>';
+  }
+  // The trend rule's forward log (replay/_trend_log.jsonl): the live record against what was tested, judged at ~100 trades.
+  function scTrendLive() {
+    if (!SC.trendRec || Date.now() - SC.trendRec.at > 60000) scTrendRecFetch();
+    const R = SC.trendRec && SC.trendRec.r; if (!R) return '';
+    const f = (v, se) => v == null ? '–' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}${se != null ? ` ± ${se.toFixed(1)}` : ''}`;
+    const row = sym => {
+      const x = R[sym], rec = x && x.record, T = (x && x.tested) || {}; if (!rec) return '';
+      const n = rec.n || 0, g = rec.goal || 100, re = T.real || [];
+      return `<div><b>${sym}</b><span class="pg" title="${n} of the ~${g} closed trades to judge it on"><i style="width:${Math.min(100, n / g * 100).toFixed(0)}%"></i></span>${n} / ${g} trades${rec.since ? ` since ${escapeHtml(rec.since)}` : ''}` +
+        ` · win ${rec.win == null ? '–' : rec.win + '%'} <span class="sc-dim">(tested ${T.win}%)</span> · index ${f(rec.pts_avg, rec.pts_se)} pts/trade <span class="sc-dim">(tested +${T.bp} bp)</span>` +
+        ` · 300 ITM option net ${f(rec.opt_avg, rec.opt_se)} pts/trade on ${rec.opt_n || 0} <span class="sc-dim">(model ${T.opt_pts == null ? '–' : '+' + T.opt_pts}${re.length ? `; recorded chains ${f(re[1])} on ${re[0]}` : ''})</span>` +
+        `${rec.syn_n ? ` · synthetic ${f(rec.syn_avg, rec.syn_se)} on ${rec.syn_n}` : ''}</div>`;
+    };
+    return `<div class="sc-tlive"><div class="sc-st" style="margin:0 0 2px">Trend rule, live forward log <span class="sc-dim">every entry and exit at the real bid / ask, after costs, 2 lots; ± is one standard error. Judge it at ~100 trades, not before.</span></div>${row('NIFTY')}${row('BANKNIFTY')}</div>`;
+  }
+  async function scTrendRecFetch() {
+    if (SC.trendBusy) return; SC.trendBusy = true; const r = {};
+    try { for (const sym of ['NIFTY', 'BANKNIFTY']) { const q = await fetch(`${scBase()}/api/trend?symbol=${sym}`, { signal: AbortSignal.timeout(8000) }); r[sym] = await q.json(); } SC.trendRec = { at: Date.now(), r }; }
+    catch (_) { SC.trendRec = { at: Date.now(), r: SC.trendRec && SC.trendRec.r }; }
+    finally { SC.trendBusy = false; }
+    if (SC.pref.dock === 'stats') scRenderDock();
   }
   // ── the book: exposure, what the stops and targets would do, and a spot ladder ──
   function scDockBook(S) {
@@ -37336,7 +37394,10 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
         const r = scRof(x), k = scTradeKey(x), nt = SC.notes[k] || '';
         return `<tr><td>${scT(x.t * 1000)}</td><td>${escapeHtml(scNameOf(x.inst))}</td><td>${x.role === 'hedge' ? 'wing' : x.side === 'short' ? 'short' : 'long'}</td><td>${x.qty}</td><td>${scNum(x.avg)}</td><td>${scNum(x.exit)}</td><td class="${scCls(x.gross)}">${scRs(x.gross)}</td><td>${scRs(x.fee)}</td><td class="${scCls(x.net)}"><b>${scRs(x.net)}</b></td><td class="${r == null ? '' : scCls(r)}">${r == null ? '–' : (r >= 0 ? '+' : '') + r.toFixed(1) + 'R'}</td><td>${x.mfe != null ? scRs(x.mfe) + ' / ' + scRs(-x.mae) : '–'}</td><td>${scHeld2(x.held_s)}</td><td>${escapeHtml(x.why || '')}</td><td>${escapeHtml(x.tag || '')}</td><td class="note" data-nk="${escapeHtml(k)}">${nt ? escapeHtml(nt) : '<span class="sc-dim">✎</span>'}</td></tr>`;
       }).join('') : '<tr><td colspan="15" class="sc-empty">No closed trades yet.</td></tr>') + '</table></div>');
-    } else if (tab === 'stats') scSet(body, scDockStats());
+    } else if (tab === 'stats') {
+      const T = scAnlTrades(), multi = (SC.pref.anl || 'today') !== 'today';
+      scSet(body, scAnlCtl() + scTrendLive() + (T == null ? '<div class="sc-empty" style="padding:18px">Reading the journal…</div>' : scDockStats(T, multi) + (multi && T.length ? scAnlDays(T) : '')));
+    }
     else if (tab === 'book') scSet(body, scDockBook(S));
     else {
       const L = S.limits, p = S.pnl, r = (k, v, c) => `<div><span class="k">${k}</span><span class="${c || ''}">${v}</span></div>`, hm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -37859,6 +37920,8 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     document.addEventListener('mouseup', () => { setTimeout(() => { SC.down = false; }, 0); });
     body.addEventListener('click', async e => {
       SC.down = false;
+      const an = e.target.closest('button[data-anl], button[data-am]');
+      if (an) { if (an.dataset.anl) SC.pref.anl = an.dataset.anl; else SC.pref.am = an.dataset.am; scPrefSave(); scRenderDock(); return; }
       const pc = e.target.closest('button[data-pc]'), nt = e.target.closest('td.note[data-nk]'), gb = e.target.closest('button[data-ga]'), gcard = e.target.closest('.sc-card[data-gid]');
       if (pc) { scCancel(pc.dataset.pc); return; }
       if (nt) {
@@ -38032,7 +38095,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'eod-report':        '<strong>Session Review</strong>Scores the day against the levels the dashboard drew that morning, rebuilt from the recorded session rather than asserted. For each 9:20 line it reports one of three verdicts: <b>held</b> (touched but not broken beyond a small buffer), <b>broke</b> (price went through), or <b>never reached</b> - and that third case is information too, because a line price never approaches is neither right nor wrong, and counting it as either would flatter or damn the method unfairly. It also reports whether the day was a trend day (body at least 60%% of range) and how positioning shifted: whether the call and put walls held their strikes or migrated, and where PCR started and finished. <b>Why this matters:</b> commercial tools advertise accuracy tracking as a number you are asked to believe. This shows the working, and over enough sessions the verdicts feed Claims on Trial, where the 9:20 method becomes measurable rather than trusted.',
     'hero-zero':         '<strong>Hero/Zero candidates</strong>Expiry-day lottery tickets, ranked by <b>convexity per rupee</b> rather than by price - because the popular filter, "cheapest option", is the wrong one. The cheapest strike always shows the biggest multiple, and that multiple IS the compensation for the odds: a 23x payoff at a 1.4%% chance of finishing in the money is not a better bet than 5x at 29%%, it is the same bet with more variance and usually a worse one after costs. Every row carries the ITM probability (approximated by delta, which is what it means for a vanilla option), the breakeven move required, the multiple at half an expected move, and what a lot actually costs - so the trade can be judged rather than hoped over. <b>These are priced bets, not mispriced ones.</b> The market sets the premium so payoff and probability roughly offset, then brokerage and slippage push the balance against you. Whatever edge exists comes from being right about direction and timing, not from finding a cheap strike. <b>Sizing is the whole game:</b> a hero/zero goes to zero far more often than it becomes a hero, so size it as money already written off. Read it with the Premium Shock panel above - high gamma concentration with rising IV is the condition where these actually multiply, and a quiet tape is where they simply decay to nothing.',
     'depth-imbalance':   '<strong>Order Book Depth</strong>Level-2 data, streamed over the same socket as prices and impossible on NSE, which publishes no order book at all. It shows what price does not: how much has to be <b>consumed</b> for price to move, and which side is stacked. <b>Micro</b> is the microprice - the mid weighted by the opposite side\'s size - and it leads this panel because it predicts the next tick better than the raw mid or the bid/ask ratio; when bids are heavier it sits above the mid. <b>Read the full ladder, not the top level.</b> The best bid and ask are exactly where spoofing lives, because those orders are cheapest to place and cancel, while quantity sitting five levels deep represents real exposure. <b>Honest limits, and they matter:</b> a book shows INTENT, not commitment. Orders are pulled constantly, and a heavy bid that evaporates as price approaches was never support - it looked like support right up until it was tested. Depth works over seconds, not minutes, so it belongs to entry timing rather than direction: use it to decide WHEN to hit a level you already decided to trade, not whether to trade it. Subscribed for the index and five strikes either side of the money, since those are what actually trade.',
-    'volume-profile':    '<strong>Volume Profile &amp; CVD</strong>Impossible before the broker feed: NSE supplied one spot sample a minute with no volume at all, and volume is the entire input here. A price chart shows where price WENT; the profile shows where it <b>traded</b> - how much business was done at each level - and those levels matter because that is where positions live, so price returns to them. <b>POC</b> is the most-traded price, the session\'s centre of gravity and the level price is most likely to revisit. <b>VAH and VAL</b> bound the value area holding 70%% of the volume, and the practical rule is the most useful thing on this panel: <b>inside the value area the market is balanced and fades work; outside it the market is imbalanced and trends work.</b> Knowing which regime you are in matters more than any single level. <b>Low-volume nodes</b> are prices the market passed through quickly and tends to pass through quickly again - poor targets, good breakout confirmations. <b>CVD</b> tracks buying minus selling pressure; its value is in DIVERGENCE, because price making a new high while CVD does not means the move is not backed by aggressive buying. <b>Honest limit:</b> this CVD is a bar-level approximation classified by where each bar closed within its own range. A true tick delta needs every print tagged against bid and ask, which the feed does not expose per trade - so read the divergence, not the absolute number.',
+    'volume-profile':    '<strong>Volume Profile &amp; CVD</strong>Impossible before the broker feed: NSE supplied one spot sample a minute with no volume at all, and volume is the entire input here. A price chart shows where price WENT; the profile shows where it <b>traded</b> - how much business was done at each level - and those levels matter because that is where positions live, so price returns to them. <b>POC</b> is the most-traded price, the session\'s centre of gravity and the level price is most likely to revisit. <b>VAH and VAL</b> bound the value area holding 70%% of the volume. Inside or outside it is a description, not a trade: fading range days lost about 2 bp a trade since 2018 (<code>drive_eval.py</code>). <b>Low-volume nodes</b> are prices the market passed through quickly and tends to pass through quickly again - poor targets, good breakout confirmations. <b>CVD</b> tracks buying minus selling pressure; its value is in DIVERGENCE, because price making a new high while CVD does not means the move is not backed by aggressive buying. <b>Honest limit:</b> this CVD is a bar-level approximation classified by where each bar closed within its own range. A true tick delta needs every print tagged against bid and ask, which the feed does not expose per trade - so read the divergence, not the absolute number.',
     'coiled':            '<strong>Coiled Spring</strong>The honest version of "the market knows something is coming". <b>What is real:</b> volatility clusters - low-volatility periods are followed by high-volatility periods more often than chance allows, which is one of the few genuinely robust findings in finance and the reason VIX mean-reverts. So a compressing range does raise the odds of an expansion. The informative row is <b>IV rising while realized volatility falls</b>: the market charging for movement the tape is not delivering, which is the closest honest proxy for someone positioning ahead of something. <b>What is not real:</b> this does not know what the news is, which way it breaks, or when. A genuine surprise is a surprise, and the "smart money knew" story is almost always told afterwards - which is exactly when it is useless. Expect it to fire before some large moves and before some sessions where nothing happens at all; that is the nature of a conditions signal rather than an event signal, and anyone selling you the latter is selling something they do not have. <b>How to use it:</b> as a reason to change HOW you trade rather than WHAT you trade. High readings favour buying premium over selling it, smaller size or wider stops, and waiting for the break rather than fading the range. If you are short premium when this reads high, that is the position most exposed to being wrong.',
     'scalp-calc':        '<strong>Scalp Calculator</strong>Answers the part of the decision the rest of the dashboard did not cover: given a view - so many points, within so many minutes - <b>which strike</b> expresses it best, <b>how many lots</b> fit your rupee risk, <b>where the stop and target sit in premium terms</b>, and <b>what the whole thing costs</b>. Candidates are ranked by net rupees AFTER costs, not by gross move, because those two rank differently and only one of them is money. <b>The cost line is the point of this panel.</b> For a two-lot trade in an eighty-rupee option the statutory charges come to roughly seventy rupees, but slippage at a one-and-a-half point spread is over two hundred - more than three times as much, and the cost nobody budgets for. Together they typically equal about four Nifty points at delta 0.5, which means a twenty-point scalp is really a twenty-four-point scalp. A trader who ignores that is measuring a different business from the one he is actually running. <b>Theta while you wait</b> is shown separately because it explains something that feels unfair: a scalp that goes nowhere still loses money, and holding a losing scalp hoping it turns is more expensive than it feels. Brokerage, STT, exchange, GST and stamp rates default to a discount-broker structure and are editable - verify them against a real contract note rather than trusting a default, because they change and differ by broker.',
     'ctx-chart':         '<strong>Context pane</strong>PCR, India VIX and ATM implied volatility drawn against the <b>same time axis as the candles above</b>. Sharing that axis is the entire point: reading the three as numbers tells you where they are, but seeing them co-timed with price tells you which one moved FIRST - and that ordering is where the information sits. Implied volatility lifting while price is flat, or the put-call ratio turning ten minutes before the candles do, is invisible in a set of readouts and obvious here. <b>Each line is scaled to its own range</b>, because they share no units - PCR sits near 1, VIX in the teens, IV in percent - and plotting them on one absolute axis would flatten two of the three into a straight line. The span beside each legend entry tells you what that series has actually covered, so a line that looks dramatic can be checked against a range that may be trivial. <b>Two PCR lines by default.</b> The near band reacts to what is trading now; the one-day band is steadier. Watching them together is the useful part - when the near line pulls away from the day line, positioning is shifting at the strikes price can actually reach, and the wider measure will not show it for a while yet. The near line is the same figure the voice alert watches, so what you hear and what you see are the same number. <b>Two further series lead rather than confirm,</b> and are one tick away: <b>Straddle</b> is the market\'s live price of a move - rising while price is flat means someone is paying for something that has not happened yet - and <b>Skew</b> is OTM put IV minus OTM call IV, so a rising line is protection being bid, which usually precedes the selling it protects against. Both are off by default because six lines on one small pane is unreadable, not because they matter less. Untick anything to remove it; the choice persists.',
@@ -38253,7 +38316,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'iv-rv':             '<strong>IV − Realized Vol Spread</strong>ATM IV minus intraday realized volatility (Parkinson estimator on session high/low, day-scaled, annualized). Positive spread = options are pricing MORE movement than the market is delivering — the core premium-selling edge. Negative = market moving more than options price in — short premium is negative-edge, own gamma instead. Early session readings are noisy (small sample); trust it more after 11:00.',
     'strat-wizard':      '<strong>Strategy Wizard</strong>Enter your capital, the return you want and the most you can lose. It tries every structure in the strategy library that options alone can build (46 kinds: spreads, butterflies and broken wings, condors, Batman, ratios and backspreads, ladders, straddles, strangles, guts, strap / strip, jade lizards, synthetics, calendars and diagonals) over a range of strikes and widths on the liquid strikes, and shows the best of each kind, with the most lots that fit your capital, your max loss and the liquidity of every leg.<br><br><b>Exit.</b> Hold to the near expiry, or close by 15:15 today or a few sessions on. An early exit gets its share of the expiry\'s variance on the trading clock (sessions, nights, weekends) and every leg is repriced on its smile and closed at mid less half the spread. Entries are at the ask (buys) and bid (sells), with Zerodha charges. Capital is a SPAN-style estimate, with the extra expiry-day margin when the hold reaches expiry day; check the real figure with your broker.<br><br><b>Unlimited.</b> Target unlimited: no target; trades are held to the exit (unless stopped) and ranked on finishing in profit, among those whose best case is at least the risk (1:1) or uncapped, so 99%-for-pennies trades are left out. Max loss unlimited: no limit and no stop; lots are set by the capital.<br><br><b>Max loss is my stop</b> (default): lots fill the capital, limited by liquidity and by costs (at most a quarter of the stop). The card shows the chance the target comes before the stop, with both watched continuously; gaps aside, that is exact from the option prices and sits near stop ÷ (stop + target), less costs. Gap risk is the structure\'s worst case at those lots; odds within a point of the best count as a tie and the lower gap risk ranks first.<br><br><b>Max loss is a hard cap</b>: lots are limited so the structure\'s worst case stays inside it, which with a small max loss leaves capital unused. The worst case is the worse of holding to expiry and closing at the exit, within a plausible move (±6 standard deviations, 8% to 15%).<br><br><b>Target at exit</b> is what the option prices imply. <b>Touches target before exit</b> is the chance it is there to book at some point first (flat ATM vol). They rank trades by fit and cost; neither is a win rate or an edge, and neither knows your view.<br><br><b>Liquidity.</b> A leg needs two-sided quotes, OI of 500 and volume of 100 contracts, and a spread within 4% or 0.5 points. These limits are judgement, not backtested.<br><br><b>Calendars</b> are priced against the next two expiries and the next monthly. The far leg is valued on the forward vol between the two expiries, scaled so its expected value is its price now; calendars need live quotes on both legs. The Scalping tab cannot place two-expiry trades.<br><br><b>Naked shorts</b> (Include by default): structures that sell more calls or puts than they buy have no floor on the loss. Their max loss (or gap risk) is the worst within the plausible move, not a cap; past it the loss keeps growing. Margin is the naked SPAN estimate. Leave them out to see defined risk only.<br><br><b>All strategies tried</b> lists every kind with its best trade, or why each try was dropped. Futures overlays (covered call, protective put) are a short put and a long call by parity, and a box spread has no view, so none is built.',
     'risk-sizing':       '<strong>Risk-Based Lot Sizing</strong>Enter your max acceptable loss per trade; the builder computes max lots = risk ÷ (max loss per lot) for the current structure and warns when your quantity exceeds it. For undefined-risk structures (naked strangles, ratios) it refuses to size by max loss — those must be sized by margin and delta instead. Sizing decided before entry is the discipline that compounds.',
-    'fii-score':         '<strong>FII Activity Score</strong>The sign of FII cash-market net flow on the latest day NSE has published (₹ crore). <b>How to use:</b> a single day tells you very little - FII flow is noisy, frequently reverses, and is reported after the fact. What carries information is persistence: three or more days in the same direction has historically coincided with trend rather than noise. <b>Read it as context, never as a trigger:</b> the data reaches you after the market has already absorbed it, so its value is in framing the regime you are trading in, not in timing an entry. Cross-check against the index vs futures basis, since sustained FII buying usually shows up there first.',
+    'fii-score':         '<strong>FII net flow</strong>The sign of FII cash-market net flow on the latest day NSE has published (₹ crore). <b>How to use:</b> a single day tells you very little - FII flow is noisy, frequently reverses, and is reported after the fact. Nothing here has been tested as a forecast of the index. <b>Read it as context, never as a trigger:</b> the data reaches you after the market has already absorbed it, so its value is in framing the regime you are trading in, not in timing an entry. Cross-check against the index vs futures basis, since sustained FII buying usually shows up there first.',
     'be-distance':       '<strong>Breakeven Distance</strong>How far the underlying must move from current spot to reach each breakeven at expiry. For premium sellers: smaller distance = more at risk. For buyers: the distance tells you how much move you need just to break even before profiting.',
     'kb-lots':           '<strong>Lot Size Reference</strong>Contract lot sizes per instrument, used everywhere the dashboard converts points into rupees - Portfolio Greeks, the stress heatmap, payoff charts and the exposure suite. <b>Why it matters:</b> get this wrong and every rupee figure on the dashboard is wrong by the same factor, which is easy to miss because the shapes still look right. SEBI has revised lot sizes several times, so verify against the exchange contract note if a P&amp;L figure ever looks off by a suspiciously round multiple.',
   };
