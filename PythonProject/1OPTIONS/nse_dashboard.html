@@ -23926,6 +23926,31 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     const cap = ` · <span class="bkc" title="Your open options on ${sym} (${legs.length} leg${legs.length > 1 ? 's' : ''}): delta ${g.dl >= 0 ? '+' : '−'}${Math.round(Math.abs(g.dl))} = ₹ per index point; gamma ${g.gm >= 0 ? '+' : '−'}${Math.abs(g.gm).toFixed(1)} = change in that delta per point; decay ${rs(g.th)} a trading hour; vega ${rs(g.vg)} a vol point. Black-Scholes on the chain IV; the Your P&amp;L column prices the book at each strike.">book Δ <b>${g.dl >= 0 ? '+' : '−'}${Math.round(Math.abs(g.dl))}</b> Γ ${g.gm >= 0 ? '+' : '−'}${Math.abs(g.gm).toFixed(1)} θ ${rs(g.th)}/h ν ${rs(g.vg)}</span>`;
     return { at: S => pnl0 + val(S) - v0, rs, cap, n: legs.length };
   };
+  // Both grids redraw up to twice a second. Rebuilding the whole table each time (~1,000 cells) made Chrome on tablets
+  // repaint all of it and the grid flickered (2026-12-16); _bfPatch keeps every node that did not change and touches only
+  // the text, attributes and cells that did. Children are matched by position; a different tag is replaced outright.
+  function _bfPatch(el, html) {
+    if (!el || el._h === html) return;
+    el._h = html;
+    if (!el.firstChild) { el.innerHTML = html; return; }
+    const t = document.createElement('template'); t.innerHTML = html; _bfMorph(el, t.content);
+  }
+  function _bfMorph(a, b) {
+    const bn = [...b.childNodes];
+    for (let i = 0; i < bn.length; i++) {
+      const x = a.childNodes[i], y = bn[i];
+      if (!x) { a.appendChild(y); continue; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y, x); continue; }
+      if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
+      if (x.isEqualNode(y)) continue;
+      for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+      for (const at of y.attributes) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+      _bfMorph(x, y);
+      if (x.tagName === 'INPUT') x.checked = y.checked;          // the property, not just the attribute: a click changed it
+      else if (x.tagName === 'SELECT') x.value = y.value;
+    }
+    while (a.childNodes.length > bn.length) a.removeChild(a.lastChild);
+  }
   function _bfGrid(o) {
     const d = o.d, rows = o.rows, book = o.book || {}, now = Date.now() / 1000, spot = o.spot || (d && (d.underlying_value || d.atm)) || 0, SCR = {}, CL = _bfCols(o.hide);
     const live = (r, p) => { const lv = book[r[p + '_symbol']]; return lv ? [lv[0], lv[1]] : [r[p + '_tbq'], r[p + '_tsq']]; };
@@ -24003,7 +24028,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       el.style.display = '';
       { const ns = document.getElementById('hgN'), hc = document.getElementById('hgH50'); if (ns && document.activeElement !== ns) ns.value = String(HN); if (hc) hc.checked = h50; document.getElementById('hgH50Wrap').style.display = isNf ? '' : 'none'; }
       { const ck = JSON.stringify(_hgPref.hide || []), cEl = document.getElementById('hgCols'); if (cEl && ck !== _hgColsKey) { cEl.innerHTML = _bfColPick(_hgPref.hide, k => `data-hc="${k}"`); _hgColsKey = ck; } }
-      if (html !== _hgLast) { document.getElementById('homeGridBody').innerHTML = html; _hgLast = html; }
+      if (html !== _hgLast) { _bfPatch(document.getElementById('homeGridBody'), html); _hgLast = html; }   // changed cells only (tablet flicker)
       document.getElementById('homeGridBody').style.display = _hgPref.c ? 'none' : '';
       document.getElementById('hgCtlRest').style.display = _hgPref.c ? 'none' : '';
       document.getElementById('hgCol').textContent = _hgPref.c ? '▸ Strikes' : '▾';
@@ -36123,7 +36148,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   const scCls = v => v > 0 ? 'pos-t' : v < 0 ? 'neg-t' : '';
   const _scTf = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
   const scT = ms => _scTf.format(ms);
-  const scSet = (el, html) => { if (el && el._h !== html) { el._h = html; el.innerHTML = html; } };
+  const scSet = (el, html, patch) => { if (el && el._h !== html) { if (patch) _bfPatch(el, html); else { el._h = html; el.innerHTML = html; } } };   // patch: changed nodes only (the strike grid)
   const scTxt = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };   // the 500 ms poll rewrote ~20 unchanged labels, each a style + layout pass
   // Zerodha equity-option charges, same numbers as nse_trade.py (an estimate)
   function scCharges(buyVal, sellVal, orders) {
@@ -37493,7 +37518,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     // The cells, reads and caption come from _bfGrid (shared with the Home grid).
     const ctl = `<span class="gctl">Depth ±<select data-g="n">${[3, 4, 5, 6, 7, 8, 10, 12, 15, 20].map(v => `<option value="${v}"${v === scGridN() ? ' selected' : ''}>${v}</option>`).join('')}</select>${(state.symbol || 'NIFTY') === 'NIFTY' ? ` <label><input type="checkbox" data-g="h50"${scHide50() ? ' checked' : ''}> Hide 50</label>` : ''} ${_bfColPick(SC.pref.gridHide, k => `data-g="col" data-c="${k}"`)}</span> `;
     scSet(el, _bfGrid({ d: state.lastData, rows: g.rows, atm: g.atm, expiry: g.expiry, book: SC.book, bookAt: SC.bookAt, feed: SC.st && SC.st.feed,
-      spot: SC.spot || (state.lastData || {}).underlying_value, ctl, sel: (SC.pref.selCE || '').slice(1), click: true, hide: SC.pref.gridHide, held: SC.st }));
+      spot: SC.spot || (state.lastData || {}).underlying_value, ctl, sel: (SC.pref.selCE || '').slice(1), click: true, hide: SC.pref.gridHide, held: SC.st }), true);
   }
   // Strike grid click: any CE-side column charts that strike's CE, any PE-side column its PE (the strike cell keeps the side on show).
   // The ticket's Buy (or Sell) button of one side flashes: an LTP click in either grid put that contract on the ticket.

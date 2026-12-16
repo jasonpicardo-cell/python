@@ -1390,7 +1390,7 @@ def test_scalping_tab():
               and "if (SC.pref.chart === 'CE' || SC.pref.chart === 'PE') SC.pref.chart = g.side;" in d and "sv.dispatchEvent(new MouseEvent('mousemove'" in d
               and "--g-itm: rgba(255,255,255,.085)" in d and "--g-itm: rgba(15,23,42,.075)" in d and "if (ln.ref && !(price >= flo && price <= fhi)) continue;" in d
               and d.count("--g-itm: rgba") == 2 and "padding: 1px 8px; border-radius: 3px; background: var(--g-amber); color: var(--g-bg);" in d and "e.target.closest('#homeGrid td')" in d and "function scFlashGo(side)" in d and "SC.flashGo = { typ, until: Date.now() + 1400 };" in d and "(SC.flashGo && SC.flashGo.typ === typ && Date.now() < SC.flashGo.until ? ' flash' : '')" in d and "if (td.classList.contains('px')) scFlashGo(g.side);" in d
-              and "_hgSt = { positions: j.positions || [], pending: j.pending || [] };" in d and "hide: SC.pref.gridHide, held: SC.st }));" in d, str(o6)[:600])
+              and "_hgSt = { positions: j.positions || [], pending: j.pending || [] };" in d and "hide: SC.pref.gridHide, held: SC.st }), true);" in d, str(o6)[:600])
         # desk reads: B/E after spread + charges, Move/h (gamma rent), chance ITM / touch, expected-move bars, 25-delta skew, your book's P&L by strike
         import math as _m
         _cb = d[d.index("  const _CHG = {"):d.index("\n  }\n", d.index("  function computeBrokerageCost(")) + 5]
@@ -6645,6 +6645,35 @@ def test_controls_bar_steady():
     check("controls bar: the ops strip is a fixed-width one-line box (flex:none, width, nowrap, overflow hidden), so live text cannot wrap the bar",
           all(x in st for x in ("display:inline-block", "flex:none", "width:300px", "white-space:nowrap", "overflow:hidden", "tabular-nums")), st)
     check("controls bar: the clipped text stays readable in the strip's tooltip", "el.title = el.textContent +" in _js_func(d, "_opsTick"))
+    # The strike grids patch changed nodes only (Scalper flickered on a Chrome tablet when the whole table was rebuilt twice a second)
+    js = _js_func(d, "_bfMorph") + r"""
+class N { constructor(t, at, kids, v) { this.nodeType = t === '#text' ? 3 : 1; this.nodeName = t.toUpperCase(); this.tagName = this.nodeName; this.nodeValue = v ?? null;
+  this._a = new Map(Object.entries(at || {})); this.childNodes = []; (kids || []).forEach(k => this.appendChild(k)); this.checked = this._a.has('checked'); this.value = this._a.get('value'); }
+  get attributes() { return [...this._a].map(([name, value]) => ({ name, value })); } get lastChild() { return this.childNodes[this.childNodes.length - 1]; }
+  hasAttribute(k) { return this._a.has(k); } getAttribute(k) { return this._a.has(k) ? this._a.get(k) : null; } setAttribute(k, v) { this._a.set(k, v); M.attr++; } removeAttribute(k) { this._a.delete(k); M.attr++; }
+  appendChild(c) { if (c.parent) c.parent.childNodes.splice(c.parent.childNodes.indexOf(c), 1); c.parent = this; this.childNodes.push(c); M.add++; return c; }
+  replaceChild(c, o) { if (c.parent) c.parent.childNodes.splice(c.parent.childNodes.indexOf(c), 1); c.parent = this; this.childNodes[this.childNodes.indexOf(o)] = c; M.add++; return o; }
+  removeChild(c) { this.childNodes.splice(this.childNodes.indexOf(c), 1); M.rm++; return c; }
+  isEqualNode(o) { return this.nodeName === o.nodeName && this.nodeValue === o.nodeValue && JSON.stringify(this.attributes) === JSON.stringify(o.attributes) && this.childNodes.length === o.childNodes.length && this.childNodes.every((c, i) => c.isEqualNode(o.childNodes[i])); }
+  dump() { return this.nodeType === 3 ? this.nodeValue : `<${this.nodeName}${this.attributes.map(a => ` ${a.name}=${a.value}`).join('')}>${this.childNodes.map(c => c.dump()).join('')}</>`; } }
+const M = { add: 0, rm: 0, attr: 0 }, tx = v => new N('#text', null, null, v);
+const row = (k, ce, cls) => new N('tr', cls ? { class: cls } : {}, [new N('td', {}, [tx(ce)]), new N('td', { 'data-k': k }, [tx(k)])]);
+const grid = (rows, chk) => new N('div', {}, [new N('div', { class: 'cap' }, [new N('input', chk ? { type: 'checkbox', checked: '' } : { type: 'checkbox' })]), new N('table', {}, [new N('tbody', {}, rows)])]);
+const live = grid([row('100', '1.0'), row('150', '2.0'), row('200', '3.0')], true), keep = live.childNodes[1].childNodes[0].childNodes[0].childNodes[1], inp = live.childNodes[0].childNodes[0];
+const next = grid([row('100', '1.0'), row('150', '2.5', 'atm'), row('200', '3.0'), row('250', '4.0')], false);
+for (const k in M) M[k] = 0; _bfMorph(live, next); const a1 = M.add; const same = live.dump() === grid([row('100', '1.0'), row('150', '2.5', 'atm'), row('200', '3.0'), row('250', '4.0')], false).dump();
+const keptNode = live.childNodes[1].childNodes[0].childNodes[0].childNodes[1] === keep && live.childNodes[0].childNodes[0] === inp;
+for (const k in M) M[k] = 0; _bfMorph(live, grid([row('100', '1.0')], false)); const shrink = live.childNodes[1].childNodes[0].childNodes.length;
+console.log(JSON.stringify({ same, a1, keptNode, unchecked: inp.checked === false, rm: M.rm, shrink }));"""
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    try:
+        o, err = json.loads(r.stdout.strip().splitlines()[-1]), ""
+    except Exception:  # noqa: BLE001
+        o, err = None, r.stderr[:500]
+    check("strike grids: _bfPatch keeps unchanged cells (same nodes), changes only the text, class and checkbox that differ, adds the new row and drops removed ones",
+          o is not None and o["same"] and o["keptNode"] and o["a1"] == 1 and o["unchecked"] and o["rm"] == 3 and o["shrink"] == 1, err or str(o))
+    check("strike grids: the Scalper grid and the Home grid redraw through _bfPatch, not a full innerHTML rebuild",
+          "held: SC.st }), true);" in d and "_bfPatch(document.getElementById('homeGridBody'), html)" in d and "if (patch) _bfPatch(el, html)" in d)
 
 
 if __name__ == "__main__":
