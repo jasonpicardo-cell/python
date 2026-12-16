@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot, test_level_eval, test_vwap_eval):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot, test_level_eval, test_vwap_eval, test_desk_eval):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6942,6 +6942,30 @@ def test_vwap_eval():
     r0 = V.day_reads("NIFTY", date(2020, 1, 1), g, 14.0)[0]
     check("vwap_eval: reads start at the 09:20 close, use the page's equal-weight VWAP, and price above VWAP means towards = down",
           r0["m"] == 5 and r0["s"] == -1 and abs(r0["dsig"] - (g[5][3] - vw([{"h": b[1], "l": b[2], "c": b[3]} for b in g])[0][5]) / (100.0 * 0.14 / 252 ** 0.5)) < 1e-9, str(r0))
+
+
+def test_desk_eval():
+    """2026-12-16: desk_eval.py, pro-desk clues (gap fill, VIX change, yesterday's close, morning trend, NIFTY / BANKNIFTY
+    lead-lag). The gap race is symmetric (equal odds with no pull) and its exits are at the next open."""
+    import importlib, random as _r, statistics as _st
+    sys.path.insert(0, HERE)
+    D = importlib.import_module("desk_eval")
+    g = [(100.0, 100.0, 100.0, 100.0), (99.0, 99.0, 99.0, 99.0)] + [(99.0 - i, 99.0 - i, 99.0 - i, 99.0 - i) for i in range(1, 400)]
+    z, bp, w = D.gap_trade(g, 95.0, 10.0)
+    g2 = [(100.0,) * 4, (99.0,) * 4] + [(99.0 + i,) * 4 for i in range(1, 400)]
+    z2, bp2, w2 = D.gap_trade(g2, 95.0, 10.0)
+    check("desk_eval: a gap fade wins on a close back at yesterday's close, loses on a close as far the gap's way, out at the next open",
+          abs(z - 0.4) < 1e-9 and w == 1 and abs(bp - 500.0) < 1e-6 and w2 == 0 and abs(bp2 + 500.0) < 1e-6, str((z, bp, w, z2, bp2, w2)))
+    rng = _r.Random(4); ws = []
+    for k in range(3000):
+        px = 20000.0; g = []
+        for m in range(375):
+            o = px; px += rng.gauss(0, 8); g.append((o, max(o, px), min(o, px), px))
+        w = D.gap_trade(g, 20000.0 + rng.choice((-1, 1)) * rng.uniform(20, 120), 176.0)[2]
+        if w is not None:
+            ws.append(w)
+    check("desk_eval: in a random walk the gap race is a coin toss (so the 55% back-first on NIFTY / BANKNIFTY is the market's)",
+          len(ws) > 1500 and abs(_st.fmean(ws) - 0.5) < 0.035, f"{len(ws)} {_st.fmean(ws):.3f}")
 
 
 def test_level_eval():
