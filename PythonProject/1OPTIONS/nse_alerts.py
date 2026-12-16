@@ -54,6 +54,8 @@ ALERT_CONFIG_TEMPLATE = {
     "vix_spike_pct": 10.0,
     "min_seconds_between_alerts": 120,
     "trade_events": True,      # the Scalping engine's exits, refusals, halts and stale prices: true, "live" (live only) or false
+    "chain_alerts": False,     # the PCR / OI wall / max pain / VIX change messages below (off: they are context, not calls)
+    "ntfy_url": "",            # optional: an ntfy topic URL for the price alerts; the page can make one (price_alerts.json)
 }
 
 # in-memory state: last-alerted values per symbol, so we only alert on
@@ -105,7 +107,7 @@ def check_and_alert(symbol: str, snapshot: dict, cfg: Optional[dict] = None) -> 
     alert messages sent (for logging/testing) — empty list if nothing fired
     or alerts are disabled."""
     cfg = cfg or load_config()
-    if not cfg.get("enabled") or not cfg.get("telegram_token") or not cfg.get("telegram_chat_id"):
+    if not cfg.get("chain_alerts") or not cfg.get("enabled") or not cfg.get("telegram_token") or not cfg.get("telegram_chat_id"):
         return []
 
     now = time.time()
@@ -124,9 +126,9 @@ def check_and_alert(symbol: str, snapshot: dict, cfg: Optional[dict] = None) -> 
     prev_pcr = prev.get("pcr")
     if pcr is not None and prev_pcr is not None:
         if pcr >= cfg["pcr_extreme_high"] and prev_pcr < cfg["pcr_extreme_high"]:
-            messages.append(f"⚠️ <b>{symbol}</b> PCR crossed into extreme-bullish-positioning territory: {pcr}")
+            messages.append(f"⚠️ <b>{symbol}</b> PCR rose through {cfg['pcr_extreme_high']}: {pcr}")
         elif pcr <= cfg["pcr_extreme_low"] and prev_pcr > cfg["pcr_extreme_low"]:
-            messages.append(f"⚠️ <b>{symbol}</b> PCR crossed into extreme-bearish-positioning territory: {pcr}")
+            messages.append(f"⚠️ <b>{symbol}</b> PCR fell through {cfg['pcr_extreme_low']}: {pcr}")
 
     if snapshot.get("support") != prev.get("support"):
         messages.append(f"🟢 <b>{symbol}</b> support wall shifted: {prev.get('support')} → {snapshot.get('support')}")

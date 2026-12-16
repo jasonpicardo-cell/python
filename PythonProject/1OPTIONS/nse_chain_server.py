@@ -7474,6 +7474,151 @@ def _trade_history(days=30, jdir=None, today=None):
     return {"trades": out, "days": nd, "from": first, "to": today}
 
 
+# Phone price alerts (nse_price_alerts.py): the index and any CE / PE strike, checked on every stream tick by the
+# adapter's price hook, sent at once to ntfy and / or Telegram. Kite stream only; no REST call for a streaming contract.
+_pa_obj = None
+_pa_lock = threading.Lock()
+_pa_loop_on = {"v": False}
+
+
+def _pa():
+    global _pa_obj
+    if _pa_obj is None:
+        with _pa_lock:
+            if _pa_obj is None:
+                import nse_price_alerts as _npa
+                pa = _npa.PriceAlerts()
+                pa.channels = _npa.Channels(nse_alerts.load_config,
+                                            lambda: nse_alerts.load_config().get("ntfy_url") or pa.ntfy_url)
+                pa._send = pa.channels.send
+                _pa_obj = pa
+    return _pa_obj
+
+
+def _pa_label(sym, typ, expiry="", strike=None):
+    if typ == "IDX":
+        return {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}.get(sym, sym)
+    import datetime as _dt
+    try:
+        d = _dt.date.fromisoformat(expiry).strftime("%-d %b")
+    except ValueError:
+        d = expiry
+    k = float(strike or 0)
+    return f"{sym} {int(k) if k == int(k) else k} {typ} {d}"
+
+
+def _pa_tick_loop():
+    """Every 20 s: hook the stream, keep armed contracts streaming (no REST), retire expired ones, and keep the
+    phone channels' HTTPS connections warm during the session."""
+    last_warm = 0.0
+    while True:
+        try:
+            pa = _pa()
+            g = time.gmtime(time.time() + 19800)
+            mins = g.tm_hour * 60 + g.tm_min
+            pa.expire(time.strftime("%Y-%m-%d", g), mins)
+            keys = pa.armed_keys()
+            if keys and RUN_DATA_SOURCE == "zerodha":
+                z = _zmod()
+                if getattr(z, "_price_hook", None) is None:
+                    z.set_price_hook(pa.on_tick)
+                z.alert_watch(keys, price=False)
+                if g.tm_wday < 5 and 540 <= mins < 940 and time.time() - last_warm > 120:
+                    last_warm = time.time()
+                    pa.channels.warm()
+        except Exception as e:  # noqa: BLE001
+            print(f"[price-alerts] {type(e).__name__}: {e}")
+        time.sleep(20)
+
+
+def _pa_start():
+    if RUN_DATA_SOURCE != "zerodha" or _pa_loop_on["v"]:
+        return
+    _pa_loop_on["v"] = True
+    try:
+        _zmod().set_price_hook(_pa().on_tick)
+    except Exception as e:  # noqa: BLE001
+        print(f"[price-alerts] hook not set: {e}")
+    threading.Thread(target=_pa_tick_loop, name="price-alerts-keep", daemon=True).start()
+
+
+def _pa_get(path, qs):
+    """GET /api/palerts[/contracts|/quote]."""
+    if path == "/api/palerts":
+        pa = _pa()
+        _pa_start()
+        return {"alerts": pa.view(), "channels": pa.channels.status(), "stream": RUN_DATA_SOURCE == "zerodha", "now": time.time()}
+    if RUN_DATA_SOURCE != "zerodha":
+        return {"error": "price alerts need DATA_SOURCE=zerodha (the Kite stream)"}
+    sym = (qs.get("sym", ["NIFTY"])[0] or "NIFTY").upper()
+    if sym not in ("NIFTY", "BANKNIFTY"):
+        return {"error": "NIFTY or BANKNIFTY"}
+    z = _zmod()
+    if path == "/api/palerts/contracts":
+        return z.alert_contracts(sym) or {"error": "instrument list not available (Kite not connected?)"}
+    if path == "/api/palerts/quote":
+        typ = (qs.get("typ", ["IDX"])[0] or "IDX").upper()
+        exp, k = qs.get("expiry", [""])[0], float(qs.get("strike", ["0"])[0] or 0)
+        key = z.alert_key(sym, typ, exp, k)
+        if not key:
+            return {"error": "not listed"}
+        return {"key": key, "label": _pa_label(sym, typ, exp, k), "ltp": (z.alert_watch([key]) or {}).get(key)}
+    return {"error": "unknown"}
+
+
+def _pa_post(h, path, body):
+    """POST /api/palerts/{add,del,test,ntfy}: same-origin page only (Origin check + X-Trade-Intent)."""
+    why = _trade_guard(h, False) or (None if h.headers.get("X-Trade-Intent") == "1" else "missing X-Trade-Intent header")
+    if why:
+        h._send_json({"ok": False, "msg": why}, status=403)
+        return
+    pa = _pa()
+    _pa_start()
+    act = path[len("/api/palerts/"):]
+    if act == "add":
+        if RUN_DATA_SOURCE != "zerodha":
+            h._send_json({"ok": False, "msg": "price alerts need DATA_SOURCE=zerodha (the Kite stream)"})
+            return
+        sym, typ = str(body.get("sym") or "").upper(), str(body.get("typ") or "IDX").upper()
+        if sym not in ("NIFTY", "BANKNIFTY") or typ not in ("IDX", "CE", "PE"):
+            h._send_json({"ok": False, "msg": "bad index or contract type"}, status=400)
+            return
+        exp = str(body.get("expiry") or "") if typ != "IDX" else ""
+        try:
+            k = float(body.get("strike") or 0) if typ != "IDX" else None
+        except (TypeError, ValueError):
+            h._send_json({"ok": False, "msg": "bad strike"}, status=400)
+            return
+        z = _zmod()
+        key = z.alert_key(sym, typ, exp, k or 0)
+        if not key:
+            h._send_json({"ok": False, "msg": "that contract is not listed"})
+            return
+        ltp = (z.alert_watch([key]) or {}).get(key)
+        if typ == "IDX" and getattr(z, "_price_hook", None) is None:
+            z.set_price_hook(pa.on_tick)
+        r = pa.add(key, _pa_label(sym, typ, exp, k), str(body.get("cond") or "auto"), body.get("price"), ltp=ltp,
+                   note="".join(ch for ch in str(body.get("note") or "")[:120] if ch.isprintable()), sym=sym, typ=typ, expiry=exp, strike=k)
+        h._send_json(r)
+        return
+    if act == "del":
+        h._send_json({"ok": True, "n": pa.delete(str(body.get("id") or ""))})
+        return
+    if act == "test":
+        res = pa.channels.send("Test alert", f"1OPTIONS phone alert test · {time.strftime('%H:%M:%S', time.gmtime(time.time() + 19800))}")
+        h._send_json({"ok": bool(res) and all(v.get("ok") for v in res.values()), "res": res,
+                      "msg": "" if res else "no channel is set up"})
+        return
+    if act == "ntfy":
+        if body.get("off"):
+            pa.ntfy_off()
+        else:
+            pa.ntfy_new()
+        h._send_json({"ok": True, "channels": pa.channels.status()})
+        return
+    h._send_json({"ok": False, "msg": "unknown"}, status=404)
+
+
 def _trade_engine():
     """The one engine, built on first use. None unless DATA_SOURCE=zerodha."""
     global _trade_eng
@@ -8789,6 +8934,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"bars": [[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]] for b in rows], "tf": _tf})
             except Exception as e:  # noqa: BLE001
                 self._send_json({"bars": None, "msg": f"{type(e).__name__}: {str(e)[:160]}"}, status=200)
+            return
+
+        if parsed.path in ("/api/palerts", "/api/palerts/contracts", "/api/palerts/quote"):
+            try:
+                self._send_json(_pa_get(parsed.path, qs))
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"error": f"{type(e).__name__}: {str(e)[:160]}"})
             return
 
         if parsed.path == "/api/trade/history":
@@ -11096,6 +11248,13 @@ class Handler(BaseHTTPRequestHandler):
             _trade_post(self, parsed.path[len("/api/trade/"):], body if isinstance(body, dict) else {})
             return
 
+        if parsed.path.startswith("/api/palerts/"):
+            try:
+                _pa_post(self, parsed.path, body if isinstance(body, dict) else {})
+            except Exception as e:  # noqa: BLE001
+                self._send_json({"ok": False, "msg": f"{type(e).__name__}: {str(e)[:160]}"})
+            return
+
         if parsed.path == "/api/log-alert":
             ok = log_alert_outcome(body)
             self._send_json({"logged": bool(ok)})
@@ -11399,6 +11558,8 @@ def main():
             if _fy.is_configured() and tv.get("valid"):
                 _fy.set_tick_sink(_sse_broadcast_ticks)
                 _fy.connect()
+                if RUN_DATA_SOURCE == "zerodha":
+                    _pa_start()                     # phone price alerts check every tick from here on
                 _prime = (_os.environ.get(f"{RUN_DATA_SOURCE.upper()}_SYMBOLS")
                           or _os.environ.get("BROKER_SYMBOLS")
                           or _os.environ.get("FYERS_SYMBOLS") or "NIFTY,BANKNIFTY")

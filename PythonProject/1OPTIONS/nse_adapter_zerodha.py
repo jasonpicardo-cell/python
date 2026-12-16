@@ -535,6 +535,14 @@ def set_tick_sink(fn) -> None:
     _tick_sink = fn
 
 
+_price_hook = None                    # nse_price_alerts.PriceAlerts.on_tick: every tick's last price, on the stream thread
+
+
+def set_price_hook(fn) -> None:
+    global _price_hook
+    _price_hook = fn
+
+
 def _push_ticks() -> None:
     global _last_push
     if _tick_sink is None:
@@ -768,6 +776,12 @@ def _on_ticks(_ws, ticks) -> None:
             b5, a5 = d.pop("_b5", None), d.pop("_a5", None)
             tbq, tsq = d.pop("tbq", None), d.pop("tsq", None)
             d["ts"] = now
+            hk = _price_hook
+            if hk is not None:
+                try:
+                    hk(key, float(d["ltp"]), now)
+                except Exception:  # noqa: BLE001 - an alert must never stop the stream
+                    pass
             kind = _kind.get(key, "")
             if kind in ("OPT", "FUT", "IDX"):
                 _rec_tick(now, t, key, kind, d, b5, a5, tbq, tsq)
@@ -1690,6 +1704,47 @@ def option_ltp(symbol: str, expiry: str, strike: float, side: str) -> Optional[f
         return None
     _subscribe([key])
     return float((_snap([key], ttl=30).get(key) or {}).get("ltp") or 0) or None
+
+
+def alert_contracts(symbol: str, n_exp: int = 3) -> Dict[str, Any]:
+    """For the phone price alerts: the index key, its live price and the listed strikes of the nearest `n_exp`
+    expiries. Instrument list only, no quote call."""
+    sym = (symbol or "").upper()
+    spec = _INDEX_SPEC.get(sym)
+    if not spec or not connect():
+        return {}
+    _ensure_instruments(_exchanges_for(sym))
+    chains = _opts.get((spec[2], spec[3])) or {}
+    today = _ist_today()
+    exps = [e for e in sorted(chains) if e >= today][:n_exp]
+    ik = _idx_key.get(sym)
+    return {"sym": sym, "index_key": ik, "spot": float((_ticks.get(ik) or {}).get("ltp") or 0) or None,
+            "expiries": exps, "strikes": {e: sorted(chains[e]) for e in exps}}
+
+
+def alert_key(symbol: str, typ: str, expiry: str = "", strike: float = 0) -> Optional[str]:
+    """The stream key of the index (typ IDX) or of one CE / PE; None when it is not listed."""
+    sym = (symbol or "").upper()
+    spec = _INDEX_SPEC.get(sym)
+    if not spec or not connect():
+        return None
+    _ensure_instruments(_exchanges_for(sym))
+    if typ == "IDX":
+        return _idx_key.get(sym)
+    node = ((_opts.get((spec[2], spec[3])) or {}).get(expiry) or {}).get(float(strike)) or {}
+    return node.get(typ)
+
+
+def alert_watch(keys: List[str], price: bool = True) -> Dict[str, Optional[float]]:
+    """Stream these keys (no-op for those already streaming) and, with `price`, return their last price; a contract
+    not yet streaming costs one quote call for its first price. Without `price` no REST call at all."""
+    if not keys or not connect():
+        return {}
+    _subscribe(list(keys))
+    if not price:
+        return {}
+    snap = _snap(list(keys), ttl=30)
+    return {k: (float((snap.get(k) or {}).get("ltp") or 0) or None) for k in keys}
 
 
 def fetch_chain(symbol: str, expiry: Optional[str], band: int) -> Dict[str, Any]:

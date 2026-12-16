@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6674,6 +6674,149 @@ console.log(JSON.stringify({ same, a1, keptNode, unchecked: inp.checked === fals
           o is not None and o["same"] and o["keptNode"] and o["a1"] == 1 and o["unchecked"] and o["rm"] == 3 and o["shrink"] == 1, err or str(o))
     check("strike grids: the Scalper grid and the Home grid redraw through _bfPatch, not a full innerHTML rebuild",
           "held: SC.st }), true);" in d and "_bfPatch(document.getElementById('homeGridBody'), html)" in d and "if (patch) _bfPatch(el, html)" in d)
+
+
+def test_phone_price_alerts():
+    """2026-12-16: phone price alerts on NIFTY / BANKNIFTY and any CE / PE strike. The server checks every stream tick
+    (adapter price hook -> nse_price_alerts.PriceAlerts.on_tick), each alert fires once and goes out at once, on its own
+    thread, to ntfy (the no-account alternative to Telegram) and Telegram in parallel; alerts survive a restart and
+    expire with their contract. alert_config.json is no longer tracked by git (it holds the bot token)."""
+    import importlib, tempfile, shutil, json as _json, threading as _th
+    sys.path.insert(0, HERE)
+    P = importlib.import_module("nse_price_alerts")
+    tmp = tempfile.mkdtemp()
+    try:
+        path = os.path.join(tmp, "pa.json")
+        sent = []
+        pa = P.PriceAlerts(path=path, send=lambda t, b: (sent.append((t, b)), {"ntfy": {"ok": True, "ms": 210, "err": ""}})[1], clock=lambda: 1797400000.0, worker=False)
+        a1 = pa.add("NFO:NIFTY26D2226000CE", "NIFTY 26000 CE 22 Dec", "auto", 120, ltp=100.0, sym="NIFTY", typ="CE", expiry="2026-12-22", strike=26000.0)
+        a2 = pa.add("NSE:NIFTY 50", "NIFTY 50", "auto", 25900, ltp=26010.0, sym="NIFTY", typ="IDX")
+        bad = [pa.add("NSE:NIFTY 50", "NIFTY 50", ">=", 26000, ltp=26010.0), pa.add("X", "X", "auto", 50, ltp=None), pa.add("X", "X", "auto", 0, ltp=10.0),
+               pa.add("X", "X", "up", 10, ltp=None)]
+        check("phone alerts: auto picks the side from the price when set; a level already passed, no price for auto, zero and a bad condition are refused",
+              a1["ok"] and a1["alert"]["cond"] == ">=" and a2["ok"] and a2["alert"]["cond"] == "<=" and not any(b["ok"] for b in bad)
+              and "already at or above" in bad[0]["msg"], str(bad))
+        pa.on_tick("NFO:NIFTY26D2226000CE", 119.95, 1797400100.0); pa.on_tick("NSE:NIFTY BANK", 1.0, 1797400100.0)
+        quiet = (pa.flush() == 0 and not sent)
+        pa.on_tick("NFO:NIFTY26D2226000CE", 120.4, 1797400101.0)
+        pa.on_tick("NFO:NIFTY26D2226000CE", 125.0, 1797400102.0)          # already fired: once only
+        n = pa.flush()
+        r1 = next(r for r in pa.view() if r["id"] == a1["alert"]["id"])
+        check("phone alerts: the first tick at or through the level fires once, with the tick's time and price, and records each channel's delivery time",
+              quiet and n == 1 and len(sent) == 1 and sent[0][0] == "NIFTY 26000 CE 22 Dec ≥ 120.00" and "at 120.40 (rose to 120.00) · 11:18:21" in sent[0][1]
+              and r1["state"] == "fired" and r1["fired_px"] == 120.4 and r1["sent"]["ntfy"]["ok"] and pa.armed_keys() == ["NSE:NIFTY 50"], str(sent))
+        b1 = pa.add("NFO:B", "B", "<=", 50, ltp=60.0, expiry="2026-12-15"); b2 = pa.add("NFO:B", "B2", "<=", 40, ltp=60.0, expiry="2026-12-15")
+        pa.on_tick("NFO:B", 39.0, 1797400200.0); pa.flush()
+        check("phone alerts: alerts that fire on the same tick go out as one message", sent[-1][0] == "2 price alerts" and sent[-1][1].count("\n") == 1, str(sent[-1]))
+        c1 = pa.add("NFO:C", "C", ">=", 50, ltp=40.0, expiry="2026-12-16")
+        pa2 = P.PriceAlerts(path=path, send=None)
+        st = {r["label"]: r["state"] for r in pa2.view()}
+        n0 = pa2.expire("2026-12-16", 15 * 60 + 29); n1 = pa2.expire("2026-12-16", 15 * 60 + 30)
+        check("phone alerts: alerts and their states survive a restart; an option alert expires after 15:30 on its expiry day",
+              st.get("NIFTY 50") == "armed" and st.get("C") == "armed" and st.get("NIFTY 26000 CE 22 Dec") == "fired"
+              and n0 == 0 and n1 == 1 and sorted(pa2.armed_keys()) == ["NSE:NIFTY 50"], str((st, n0, n1)))
+        k = pa2.delete("done"); u = pa2.ntfy_new()
+        pa3 = P.PriceAlerts(path=path)
+        check("phone alerts: Clear removes fired and expired ones; the ntfy topic is random, long and kept in the store",
+              k == 4 and [r["label"] for r in pa3.view()] == ["NIFTY 50"] and u.startswith("https://ntfy.sh/1opt-") and len(u) > 40 and pa3.ntfy_url == u, str((k, u)))
+        import time as _t
+        t0 = _t.perf_counter()
+        for _ in range(200000):
+            pa3.on_tick("NFO:OTHER", 1.0, 0.0)
+        dt = _t.perf_counter() - t0
+        check("phone alerts: a tick on an instrument without an alert costs well under a microsecond or two (200k ticks < 0.4 s)", dt < 0.4, f"{dt:.3f}s")
+        # a real worker thread: fire -> sent without anyone calling flush
+        ev = _th.Event()
+        pa4 = P.PriceAlerts(path=os.path.join(tmp, "pa4.json"), send=lambda t, b: (ev.set(), {})[1])
+        pa4.add("K", "K", ">=", 10, ltp=9.0); pa4.on_tick("K", 10.0, 1.0)
+        check("phone alerts: the server's own thread sends at once (no batching wait)", ev.wait(2.0))
+        # channels
+        posts = []
+        class Resp:
+            status_code = 200
+        class Sess:
+            def __init__(self, nm): self.nm = nm
+            def post(self, url, timeout=None, **kw): posts.append((self.nm, url, kw)); return Resp()
+            def get(self, url, timeout=None): posts.append((self.nm, "GET " + url, {})); return Resp()
+        cfg = {"enabled": True, "telegram_token": "T0K", "telegram_chat_id": "42"}
+        ch = P.Channels(lambda: cfg, lambda: "https://ntfy.sh/1opt-abc")
+        ch._s = lambda nm: Sess(nm)
+        res = ch.send("NIFTY 50 ≥ 26,100.0", "a <b> & c")
+        tg = next(p for p in posts if p[0] == "telegram"); nf = next(p for p in posts if p[0] == "ntfy")
+        st0 = P.Channels(lambda: {"telegram_token": "x", "telegram_chat_id": "1"}, lambda: "").status()
+        check("phone alerts: ntfy gets JSON (UTF-8 safe) to the server root with the topic at urgent priority; Telegram gets HTML-escaped text; both report ok and time",
+              res["ntfy"]["ok"] and res["telegram"]["ok"] and nf[1] == "https://ntfy.sh" and nf[2]["json"]["topic"] == "1opt-abc" and nf[2]["json"]["priority"] == 5
+              and tg[1] == "https://api.telegram.org/botT0K/sendMessage" and "a &lt;b&gt; &amp; c" in tg[2]["json"]["text"] and tg[2]["json"]["chat_id"] == "42"
+              and not st0["telegram"]["on"] and "enabled: true" in st0["telegram"]["why"] and not st0["ntfy"]["on"], str((posts, st0)))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    # adapter: every tick reaches the hook, a failing hook never stops the stream; contract lookup
+    Z = importlib.import_module("nse_adapter_zerodha")
+    got, keep = [], (Z._price_hook, Z.connect, Z._ensure_instruments, dict(Z._opts), dict(Z._idx_key))
+    try:
+        Z._tok2key[987654321] = "NFO:TESTHOOKCE"
+        Z.set_price_hook(lambda k, p, ts: got.append((k, p)))
+        Z._on_ticks(None, [{"instrument_token": 987654321, "last_price": 101.5}])
+        Z.set_price_hook(lambda k, p, ts: 1 / 0)
+        Z._on_ticks(None, [{"instrument_token": 987654321, "last_price": 102.0}])
+        alive = Z._ticks.get("NFO:TESTHOOKCE", {}).get("ltp") == 102.0
+        Z.connect = lambda: True; Z._ensure_instruments = lambda x: None; Z._idx_key["NIFTY"] = "NSE:NIFTY 50"
+        Z._opts[("NFO", "NIFTY")] = {"2026-12-22": {26000.0: {"CE": "NFO:NIFTY26D2226000CE", "PE": "NFO:NIFTY26D2226000PE"}}}
+        kk = (Z.alert_key("NIFTY", "PE", "2026-12-22", 26000), Z.alert_key("NIFTY", "CE", "2026-12-29", 26000), Z.alert_key("NIFTY", "IDX"))
+    finally:
+        Z._price_hook, Z.connect, Z._ensure_instruments = keep[0], keep[1], keep[2]
+        Z._opts.clear(); Z._opts.update(keep[3]); Z._idx_key.clear(); Z._idx_key.update(keep[4]); Z._tok2key.pop(987654321, None); Z._ticks.pop("NFO:TESTHOOKCE", None)
+    check("phone alerts: the Kite stream hands every tick's last price to the alert hook; a failing hook does not stop the stream; strikes resolve to stream keys",
+          got == [("NFO:TESTHOOKCE", 101.5)] and alive and kk[0] == "NFO:NIFTY26D2226000PE" and kk[1] is None and kk[2] == "NSE:NIFTY 50", str((got, kk)))
+    # server
+    S = importlib.import_module("nse_chain_server")
+    class H:
+        def __init__(self, hd): self.headers, self.out = hd, None
+        def _send_json(self, o, status=200): self.out = (status, o)
+    h1, h2 = H({"Host": "127.0.0.1:8765", "Origin": "http://evil.example"}), H({"Host": "127.0.0.1:8765"})
+    S._pa_post(h1, "/api/palerts/del", {"id": "x"}); S._pa_post(h2, "/api/palerts/del", {"id": "x"})
+    sv = open(SRV, encoding="utf-8").read()
+    check("phone alerts: the server labels contracts, refuses cross-site and header-less posts, hooks the stream at startup and keeps armed contracts streaming without REST",
+          S._pa_label("NIFTY", "CE", "2026-12-22", 26000.0) == "NIFTY 26000 CE 22 Dec" and S._pa_label("BANKNIFTY", "IDX") == "NIFTY BANK"
+          and h1.out[0] == 403 and h2.out[0] == 403 and "_pa_start()                     # phone price alerts" in sv
+          and "z.alert_watch(keys, price=False)" in sv and 'parsed.path.startswith("/api/palerts/")' in sv, str((h1.out, h2.out)))
+    A = importlib.import_module("nse_alerts")
+    al = open(os.path.join(HERE, "nse_alerts.py"), encoding="utf-8").read()
+    check("phone alerts: switching Telegram on does not bring back the old chain alerts (own switch, off) and they carry no bullish / bearish words",
+          A.ALERT_CONFIG_TEMPLATE["chain_alerts"] is False and "bullish" not in al.lower() and "bearish" not in al.lower()
+          and A.check_and_alert("NIFTY", {"pcr": 2}, {"enabled": True, "telegram_token": "t", "telegram_chat_id": "c"}) == [])
+    gi = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), ".gitignore"), encoding="utf-8").read()
+    try:
+        tracked = subprocess.run(["git", "ls-files", "alert_config.json", "price_alerts.json"], cwd=HERE, capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception:  # noqa: BLE001
+        tracked = ""
+    check("phone alerts: alert_config.json (bot token) and price_alerts.json (ntfy topic) are ignored by git and not tracked",
+          "PythonProject/1OPTIONS/alert_config.json" in gi and "PythonProject/1OPTIONS/price_alerts.json" in gi and tracked == "", tracked)
+    # page
+    d = open(DASH, encoding="utf-8").read()
+    css = [ln for ln in d.splitlines() if ".sc-paform" in ln or ".sc-pach" in ln]
+    check("phone alerts: the Scalper dock has an Alerts tab (armed count) rendered without the engine, polled with the state, its CSS on palette variables only",
+          "['alerts', '📱 Alerts', (SC.pa.rows || []).filter(r => r.state === 'armed').length]" in d and "if (tab === 'alerts') { scPaRender(body); return; }" in d
+          and "scPaFetch();     // phone alerts" in d and "if (pa) { scPaClick(pa, body); return; }" in d and css and not any("#" in ln.split("/*")[0] for ln in css), str(css))
+    js = "\n".join(_js_func(d, n) for n in ("scPaChHtml", "scPaListHtml"))
+    js = ("const SC = {pa: {}}; const escapeHtml = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');"
+          "const scNum = (v, d = 2) => (v == null || !isFinite(v)) ? '–' : (+v).toFixed(d); const scT = ms => new Date(ms).toISOString().slice(11, 19);\n" + js + r"""
+SC.pa = {stream: true, ch: {ntfy: {on: true, url: 'https://ntfy.sh/1opt-xyz'}, telegram: {on: false, why: 'no bot token'}}, test: {ok: true, res: {ntfy: {ok: true, ms: 310}}},
+  rows: [{id: 'a', label: 'NIFTY 26000 CE 22 Dec', cond: '>=', price: 120, ref: 100, t: 1, state: 'fired', fired_at: 2, fired_px: 120.4, sent: {ntfy: {ok: true, ms: 280}, telegram: {ok: false, err: 'HTTP 401'}}},
+         {id: 'b', label: 'NIFTY 50', cond: '<=', price: 25900, ref: 26010, t: 1, state: 'armed', note: '<x>'}]};
+const a = scPaChHtml(), b = scPaListHtml();
+SC.pa.ch = {ntfy: {on: false}, telegram: {on: false, why: ''}}; const c = scPaChHtml();
+SC.pa.stream = false; const e = scPaChHtml();
+console.log(JSON.stringify({a, b, c, e}));""")
+    r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
+    try:
+        o = _json.loads(r.stdout.strip().splitlines()[-1]); err = ""
+    except Exception:  # noqa: BLE001
+        o, err = None, r.stderr[:600]
+    check("phone alerts: the tab shows the ntfy topic to subscribe to, the last test's time, each alert's delivery per channel, and says so when no channel or stream is set up",
+          o is not None and "<code>1opt-xyz</code>" in o["a"] and "ntfy 0.31 s ✓" in o["a"] and "Telegram off" in o["a"]
+          and "ntfy 0.28 s ✓ · Telegram ✗ HTTP 401" in o["b"] and "fired " in o["b"] and "at 120.40" in o["b"] and "<b>armed</b>" in o["b"] and "&lt;x&gt;" in o["b"]
+          and "Clear fired and expired" in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"], err or (o and o["b"][:400]))
 
 
 def test_desk_gaps_2026_12_16():

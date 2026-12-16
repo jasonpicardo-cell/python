@@ -4,3 +4,6 @@ Projects/dave/
 Projects/nfs1995/
 /PythonProject/1OPTIONS/archive
 /PythonProject/1OPTIONS/__pycache__
+PythonProject/1OPTIONS/alert_config.json
+PythonProject/1OPTIONS/price_alerts.json
+PythonProject/1OPTIONS/price_alerts.tmp
