@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot, test_level_eval):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6911,6 +6911,38 @@ console.log(JSON.stringify({a, b, c, e, g, h}));""")
           and "Clear fired and expired" in o["b"] and 'data-pa="rearm" data-id="a"' in o["b"] and 'data-pa="rearm" data-id="b"' not in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"]
           and 'input data-tg type="password"' in o["a"] and 'data-pa="tg"' in o["a"] and "press Start" in o["a"]
           and "Telegram ✓ @desk_bot" in o["g"] and 'data-pa="tgoff"' in o["g"] and "(env file)" in o["h"] and "tgoff" not in o["h"], err or (o and o["b"][:400]))
+
+
+def test_level_eval():
+    """2026-12-16: level_eval.py, support / resistance on 9 years of 1-minute bars (holds or breaks?). The test of the
+    test: the barrier outcome is right, a world with no levels (random walk) gives a coin toss, and an approach's inputs
+    never see later bars."""
+    import importlib, random as _r
+    from datetime import date, timedelta
+    sys.path.insert(0, HERE)
+    L = importlib.import_module("level_eval")
+    up = [(100 + i, 100 + i, 100 + i, 100 + i) for i in range(80)]
+    dn = [(100 - i, 100 - i, 100 - i, 100 - i) for i in range(80)]
+    flat = [(100.0, 100.0, 100.0, 100.0)] * 80 + [(100.5,) * 4] * 2
+    check("level_eval: a close X through the level is a break, X back is a hold, neither in 60 min goes by the side it ends on",
+          L.outcome(up, 0, 1, 40)[:2] == (1, 10) and L.outcome(dn, 0, 1, 40)[:2] == (0, 10) and L.outcome(up, 0, -1, 40)[0] == 0
+          and L.outcome(flat, 0, 1, 40) == (0, 60, True), str((L.outcome(up, 0, 1, 40), L.outcome(flat, 0, 1, 40))))
+    rng = _r.Random(3); days = []; px = 20000.0
+    for k in range(160):
+        g = []
+        for m in range(375):
+            o = px; px += rng.gauss(0, 7); g.append((o, max(o, px) + 1, min(o, px) - 1, px))
+        days.append((date(2020, 1, 1) + timedelta(days=k), g, 14.0))
+    ev = [e for i in range(5, len(days)) for e in L.day_events("NIFTY", i, days, {}, _r.Random(i))]
+    br = sum(e["y"] for e in ev) / len(ev)
+    check("level_eval: in a random walk (no levels) approaches to every kind of level break about half the time",
+          len(ev) > 2000 and abs(br - 0.5) < 3 * (0.25 / len(ev)) ** 0.5 + 0.01, f"{len(ev)} {br:.3f}")
+    i = 40; d, g, v = days[i]
+    g2 = g[:200] + [(b[0] + 300, b[1] + 300, b[2] + 300, b[3] + 300) for b in g[200:]]
+    keyf = lambda e: tuple((k, e[k]) for k in ("m", "kind", "side", "touch", "speed", "rng", "fromopen", "tod", "near", "ext"))
+    a = [keyf(e) for e in L.day_events("NIFTY", i, days, {}, _r.Random(1)) if e["m"] < 200]
+    b = [keyf(e) for e in L.day_events("NIFTY", i, days[:i] + [(d, g2, v)], {}, _r.Random(1)) if e["m"] < 200]
+    check("level_eval: an approach's inputs and levels never use later bars", a == b and len(a) > 3, f"{len(a)} {len(b)}")
 
 
 def test_phone_bot():
