@@ -7617,6 +7617,17 @@ def _pa_post(h, path, body):
     if act == "del":
         h._send_json({"ok": True, "n": pa.delete(str(body.get("id") or ""))})
         return
+    if act == "rearm":
+        aid = str(body.get("id") or "")
+        r0 = next((x for x in pa.view() if x.get("id") == aid), None)
+        ltp = None
+        if r0 and RUN_DATA_SOURCE == "zerodha":
+            try:
+                ltp = (_zmod().alert_watch([r0["key"]]) or {}).get(r0["key"])
+            except Exception:  # noqa: BLE001
+                ltp = None
+        h._send_json(pa.rearm(aid, ltp))
+        return
     if act == "test":
         res = pa.channels.send("Test alert", f"1OPTIONS phone alert test · {time.strftime('%H:%M:%S', time.gmtime(time.time() + 19800))}")
         h._send_json({"ok": bool(res) and all(v.get("ok") for v in res.values()), "res": res,

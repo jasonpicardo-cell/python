@@ -37382,7 +37382,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       const j = await (await fetch(`${scBase()}/api/palerts`, { signal: AbortSignal.timeout(4000) })).json();
       const was = SC.pa.rows;
       SC.pa.rows = j.alerts || []; SC.pa.ch = j.channels || null; SC.pa.stream = j.stream !== false; SC.pa.at = Date.now();
-      for (const r of (was ? SC.pa.rows : [])) { const o = was.find(x => x.id === r.id); if (o && o.state === 'armed' && (r.state === 'fired' || r.state === 'sending')) showToast(`🔔 ${escapeHtml(r.label)} ${r.cond === '>=' ? '≥' : '≤'} ${scNum(r.price)} · at ${scNum(r.fired_px)}`); }
+      for (const r of (was ? SC.pa.rows : [])) { const o = was.find(x => x.id === r.id); if (o && o.state === 'armed' && (r.state === 'fired' || r.state === 'sending')) showToast(`🔔 ${escapeHtml(r.label)} ${scPaC(r.cond)} ${scNum(r.price)} · at ${scNum(r.fired_px)}`); }
     } catch (_) { SC.pa.at = Date.now(); } finally { SC.pa.busy = false; }
     try { scRenderDock(); } catch (_) {}
     try { scQueueDraw(); } catch (_) {}                                  // 🔔 lines follow the alerts
@@ -37427,7 +37427,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       `<select class="sc-sel" data-pf="sym">${o('NIFTY', 'NIFTY', f.sym)}${o('BANKNIFTY', 'BANKNIFTY', f.sym)}</select>` +
       `<select class="sc-sel" data-pf="typ">${o('IDX', 'Index', f.typ)}${o('CE', 'CE', f.typ)}${o('PE', 'PE', f.typ)}</select>` +
       `<select class="sc-sel" data-pf="exp" title="Expiry"></select><select class="sc-sel" data-pf="k" title="Strike"></select>` +
-      `<select class="sc-sel" data-pf="cond" title="Auto: rises to the level if it is above the price now, else falls to it">${o('auto', 'reaches', f.cond)}${o('>=', 'rises to ≥', f.cond)}${o('<=', 'falls to ≤', f.cond)}</select>` +
+      `<select class="sc-sel" data-pf="cond" title="Reaches: rises to the level if it is above the price now, falls to it if below, crosses it if it is the price now. A level already passed fires on the next tick.">${o('auto', 'reaches', f.cond)}${o('>=', 'rises to ≥', f.cond)}${o('<=', 'falls to ≤', f.cond)}${o('x', 'crosses ⇅', f.cond)}</select>` +
       `<input data-pf="px" type="number" min="0" step="0.05" placeholder="level" value="${escapeHtml(f.px)}"><input data-pf="note" maxlength="120" placeholder="note (optional)" value="${escapeHtml(f.note)}">` +
       `<button class="sc-btn on sc-mini" data-pa="add">Add alert</button> <span id="scPaNow" class="sc-dim"></span></div><div id="scPaMsg"></div><div id="scPaCh"></div><div id="scPaList"></div>`;
   }
@@ -37450,9 +37450,9 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     if (SC.pa.rows == null) return '<div class="sc-dim">Reading…</div>';
     const chs = r => r.sent && Object.keys(r.sent).length ? Object.entries(r.sent).map(([k, v]) => `${k === 'ntfy' ? 'ntfy' : k === 'telegram' ? 'Telegram' : k} ${v.ok ? (v.ms / 1000).toFixed(2) + ' s ✓' : '✗ ' + escapeHtml(v.err || '')}`).join(' · ') : r.state === 'fired' ? '<span class="neg-t">no channel</span>' : '';
     const st = r => r.state === 'armed' ? '<b>armed</b>' : r.state === 'expired' ? '<span class="sc-dim">expired</span>' : r.state === 'sending' ? 'sending…' : `fired ${scT(r.fired_at * 1000)} at ${scNum(r.fired_px)}`;
-    const rows = R.map(r => `<tr><td>${escapeHtml(r.label)}${r.note ? ` <span class="sc-dim">${escapeHtml(r.note)}</span>` : ''}</td><td>${r.cond === '>=' ? 'rises to ≥' : 'falls to ≤'} <b>${scNum(r.price)}</b></td><td>${r.ref ? scNum(r.ref) : '–'} <span class="sc-dim">${scT(r.t * 1000)}</span></td><td>${st(r)}</td><td>${chs(r)}</td><td><button class="sc-btn sc-mini" data-pa="del" data-id="${escapeHtml(r.id)}" title="Delete">×</button></td></tr>`).join('');
+    const rows = R.map(r => `<tr><td>${escapeHtml(r.label)}${r.note ? ` <span class="sc-dim">${escapeHtml(r.note)}</span>` : ''}</td><td>${scPaC(r.cond, 1)} <b>${scNum(r.price)}</b></td><td>${r.ref ? scNum(r.ref) : '–'} <span class="sc-dim">${scT(r.t * 1000)}</span></td><td>${st(r)}</td><td>${chs(r)}</td><td>${r.state === 'fired' ? `<button class="sc-btn sc-mini" data-pa="rearm" data-id="${escapeHtml(r.id)}" title="Arm it again at the same level (its side from the price now)">Re-arm</button> ` : ''}<button class="sc-btn sc-mini" data-pa="del" data-id="${escapeHtml(r.id)}" title="Delete">×</button></td></tr>`).join('');
     const done = R.some(r => r.state !== 'armed');
-    return `<div class="sc-tblwrap"><table class="sc-tbl"><tr><th>Alert</th><th>Level</th><th>Price when set</th><th>State</th><th>Delivered</th><th></th></tr>${rows || '<tr><td colspan="6" class="sc-empty">No alerts. Pick the index or a strike, a level, and Add. Each fires once, from the server, on the first tick at or through the level.</td></tr>'}</table></div>` +
+    return `<div class="sc-tblwrap"><table class="sc-tbl"><tr><th>Alert</th><th>Level</th><th>Price when set</th><th>State</th><th>Delivered</th><th></th></tr>${rows || '<tr><td colspan="6" class="sc-empty">No alerts. Pick the index or a strike, a level, and Add, or use the + beside the chart price. Each fires once, from the server, on the first tick at or through the level, then stays here (Re-arm or ×).</td></tr>'}</table></div>` +
       (done ? '<div style="margin-top:6px"><button class="sc-btn sc-mini" data-pa="clear">Clear fired and expired</button></div>' : '');
   }
   function scPaRender(body) {
@@ -37470,9 +37470,10 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       b.disabled = true;
       const r = await scPaApi('add', { sym: f.sym, typ: f.typ, expiry: f.typ === 'IDX' ? '' : f.exp, strike: f.typ === 'IDX' ? 0 : +f.k, cond: f.cond, price: +f.px, note: f.note });
       b.disabled = false;
-      SC.pa.msg = r.ok ? `Armed: ${r.alert.label} ${r.alert.cond === '>=' ? 'rises to ≥' : 'falls to ≤'} ${scNum(r.alert.price)}` : (r.msg || 'failed');
+      SC.pa.msg = r.ok ? `Armed: ${r.alert.label} ${scPaC(r.alert.cond, 1)} ${scNum(r.alert.price)}` : (r.msg || 'failed');
       if (r.ok) { f.px = ''; f.note = ''; body.querySelectorAll('#scPaForm input').forEach(i => { i.value = ''; }); }
     } else if (a === 'del') await scPaApi('del', { id: b.dataset.id });
+    else if (a === 'rearm') { const r = await scPaApi('rearm', { id: b.dataset.id }); SC.pa.msg = r.ok ? `Re-armed: ${r.alert.label} ${scPaC(r.alert.cond, 1)} ${scNum(r.alert.price)}` : (r.msg || 'failed'); }
     else if (a === 'clear') await scPaApi('del', { id: 'done' });
     else if (a === 'test') { b.disabled = true; SC.pa.test = await scPaApi('test'); }
     else if (a === 'tg' || a === 'tgoff') {
@@ -37494,31 +37495,37 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     await scPaFetch();
   }
   // the chart's side of the phone alerts: armed levels as 🔔 lines, + on the crosshair to add one, click a 🔔 label to delete
+  function scPaC(c, long) { const m = { '>=': ['≥', 'rises to ≥'], '<=': ['≤', 'falls to ≤'], x: ['⇅', 'crosses ⇅'] }[c] || ['', '']; return m[long ? 1 : 0]; }
   function scPaOn(r, T) {
-    if (!T || r.state !== 'armed') return false;
+    if (!T || (r.state !== 'armed' && r.state !== 'fired' && r.state !== 'sending')) return false;
     if (T.kind === 'SPOT') return r.typ === 'IDX' && r.sym === (state.symbol || 'NIFTY');
     return !!T.inst && String(r.key).replace(/^NFO:/, '') === String(T.inst).replace(/^NFO:/, '');
   }
   function scPaLines(T) {
-    return (SC.pa.rows || []).filter(r => scPaOn(r, T)).map(r => ({ id: 'pa' + r.id, pa: r.id, price: r.price, col: SC_AMB, dash: '2,3', drag: false,
-      label: () => `🔔 ${r.cond === '>=' ? '≥' : '≤'} ${scNum(r.price, T.kind === 'SPOT' ? 1 : 2)}${r.note ? ' · ' + escapeHtml(r.note.slice(0, 30)) : ''}` }));
+    return (SC.pa.rows || []).filter(r => scPaOn(r, T)).map(r => { const fired = r.state !== 'armed';      // fired ones stay, muted, until you delete them
+      return { id: 'pa' + r.id, pa: r.id, price: r.price, col: fired ? 'var(--c-dim)' : SC_AMB, dash: fired ? '1,4' : '2,3', drag: false,
+        label: () => `🔔${fired ? '✓' : ''} ${scPaC(r.cond)} ${scNum(r.price, T.kind === 'SPOT' ? 1 : 2)}${fired && r.fired_at ? ' · fired ' + scT(r.fired_at * 1000).slice(0, 5) : ''}${r.note ? ' · ' + escapeHtml(r.note.slice(0, 30)) : ''}` }; });
   }
   async function scPaChartAdd(px) {
     const T = scChartTarget(); if (!T || !(px > 0)) return;
     if (T.kind === 'SPOT' && !/^(NIFTY|BANKNIFTY)$/.test(state.symbol || 'NIFTY')) { scMsg('Phone alerts cover NIFTY and BANKNIFTY', true); return; }
     const name = T.kind === 'SPOT' ? (state.symbol === 'BANKNIFTY' ? 'NIFTY BANK' : 'NIFTY 50') : (T.label || scNameOf(T.inst));
-    const v = prompt(`Phone alert: ${name} reaches (rises to it if above the price now, else falls to it).\nAdd a note after a space if you like.`, String(px));
+    const v = prompt(`Phone alert: ${name} reaches (rises to it if above the price now, falls to it if below, crosses it if it is the price now).\nAdd a note after a space if you like.`, String(px));
     if (v == null) return;
     const m = /^\s*([\d.,]+)\s*(.*)$/.exec(v), lvl = m ? parseFloat(m[1].replace(/,/g, '')) : NaN;
     if (!(lvl > 0)) { scMsg('Not a price: no alert set', true); return; }
     const r = await scPaApi('add', T.kind === 'SPOT' ? { sym: state.symbol || 'NIFTY', typ: 'IDX', price: lvl, cond: 'auto', note: m[2] || '' } : { key: T.inst, price: lvl, cond: 'auto', note: m[2] || '' });
-    if (r.ok) { scMsg(`📱 Alert armed: ${r.alert.label} ${r.alert.cond === '>=' ? 'rises to ≥' : 'falls to ≤'} ${scNum(r.alert.price)}${SC.pa.ch && !SC.pa.ch.ntfy.on && !SC.pa.ch.telegram.on ? ' · no phone channel set up (📱 Alerts tab)' : ''}`, false); SC.pa.rows = (SC.pa.rows || []).concat([r.alert]); scQueueDraw(); }
+    if (r.ok) { scMsg(`📱 Alert armed: ${r.alert.label} ${scPaC(r.alert.cond, 1)} ${scNum(r.alert.price)}${SC.pa.ch && !SC.pa.ch.ntfy.on && !SC.pa.ch.telegram.on ? ' · no phone channel set up (📱 Alerts tab)' : ''}`, false); SC.pa.rows = (SC.pa.rows || []).concat([r.alert]); scQueueDraw(); }
     else scMsg(r.msg || 'alert not set', true);
     scPaFetch();
   }
   async function scPaChartDel(id) {
     const r0 = (SC.pa.rows || []).find(x => x.id === id); if (!r0) return;
-    if (!confirm(`Delete the phone alert ${r0.label} ${r0.cond === '>=' ? '≥' : '≤'} ${scNum(r0.price)}?`)) return;
+    const what = `${r0.label} ${scPaC(r0.cond)} ${scNum(r0.price)}`;
+    if (r0.state === 'fired' && confirm(`${what} fired${r0.fired_at ? ' at ' + scT(r0.fired_at * 1000) : ''}.\nOK: arm it again at the same level. Cancel: other choices.`)) {
+      const r = await scPaApi('rearm', { id }); scMsg(r.ok ? `📱 Re-armed: ${r.alert.label} ${scPaC(r.alert.cond, 1)} ${scNum(r.alert.price)}` : (r.msg || 'not re-armed'), !r.ok); scPaFetch(); return;
+    }
+    if (!confirm(`Delete the phone alert ${what}?`)) return;
     await scPaApi('del', { id }); SC.pa.rows = (SC.pa.rows || []).filter(x => x.id !== id); scQueueDraw(); scPaFetch();
   }
   function scPaField(e, body) {

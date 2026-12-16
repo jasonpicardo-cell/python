@@ -6,8 +6,10 @@ Phone price alerts on the index (NIFTY 50, NIFTY BANK) and any CE / PE strike of
 the server on EVERY live tick (the Kite stream the dashboard already runs; no broker REST call once a contract is
 streaming), so they fire with the page closed.
 
-An alert fires once: the first tick at or through its level ("rises to" = last price >= level, "falls to" = <=;
-"auto" picks the side from the price when you set it). Delivery goes straight out on its own thread (no batching
+An alert fires once: the first tick at or through its level ("rises to" = last price >= level, "falls to" = <=,
+"crosses" = the last tick on one side and this one at or past it; "auto" = rises to / falls to from the price when you set
+it, crosses when the level is the price now). No check against the price now: a level already passed fires on the next
+tick. A fired alert stays (list and chart) until you delete it, and can be re-armed. Delivery goes straight out on its own thread (no batching
 wait) to every channel that is set up, in parallel:
 
   - ntfy (https://ntfy.sh): free push app for Android / iOS, no account. The page makes a random topic; you subscribe
@@ -47,9 +49,9 @@ def fmt_px(v: float) -> str:
 
 def alert_text(r: Dict[str, Any]) -> Dict[str, str]:
     """The phone message for a fired alert: title + body (plain text)."""
-    arrow = "≥" if r["cond"] == ">=" else "≤"
+    arrow, verb = {">=": ("≥", "rose to"), "<=": ("≤", "fell to"), "x": ("⇅", "crossed")}.get(r["cond"], ("", "reached"))
     title = f"{r['label']} {arrow} {fmt_px(r['price'])}"
-    body = f"{r['label']} at {fmt_px(r.get('fired_px') or 0)} ({'rose to' if r['cond'] == '>=' else 'fell to'} {fmt_px(r['price'])}) · {_ist(r.get('fired_at') or time.time())}"
+    body = f"{r['label']} at {fmt_px(r.get('fired_px') or 0)} ({verb} {fmt_px(r['price'])}) · {_ist(r.get('fired_at') or time.time())}"
     if r.get("note"):
         body += f"\n{r['note']}"
     return {"title": title, "body": body}
@@ -193,28 +195,44 @@ class PriceAlerts:
             return {"ok": False, "msg": "level must be a number"}
         if not price > 0:
             return {"ok": False, "msg": "level must be above zero"}
-        if cond == "auto":
-            if not ltp:
-                return {"ok": False, "msg": "no live price yet: choose rises to / falls to"}
-            if price == ltp:
-                return {"ok": False, "msg": f"the price is already {fmt_px(ltp)}"}
-            cond = ">=" if price > ltp else "<="
-        if cond not in (">=", "<="):
-            return {"ok": False, "msg": "condition must be >=, <= or auto"}
-        if ltp and ((cond == ">=" and ltp >= price) or (cond == "<=" and ltp <= price)):
-            return {"ok": False, "msg": f"already {'at or above' if cond == '>=' else 'at or below'} {fmt_px(price)} (now {fmt_px(ltp)})"}
+        if cond == "auto":                         # above the price now: rises to; below: falls to; at it (or no price yet): crosses
+            cond = self.auto_cond(price, ltp)
+        if cond not in (">=", "<=", "x"):
+            return {"ok": False, "msg": "condition must be >=, <=, x (crosses) or auto"}
+        # no check against the price now: a level already passed fires on the next tick, as you asked for it
         with self._lock:
             live = [r for r in self.rows if r.get("state") == "armed"]
             if len(live) >= MAX_ALERTS:
                 return {"ok": False, "msg": f"{MAX_ALERTS} armed alerts is the limit"}
             r = {"id": secrets.token_hex(4), "key": key, "label": label, "sym": sym, "typ": typ, "expiry": expiry,
                  "strike": strike, "cond": cond, "price": price, "ref": ltp, "note": str(note or "")[:120],
-                 "state": "armed", "t": self._clock()}
+                 "state": "armed", "t": self._clock(), "last": ltp}
             self.rows.append(r)
             self.rows = self.rows[-500:]
             self._rewatch()
         self.save()
         return {"ok": True, "alert": r}
+
+    @staticmethod
+    def auto_cond(price: float, ltp: Optional[float]) -> str:
+        return ">=" if ltp and price > ltp else "<=" if ltp and price < ltp else "x"
+
+    def rearm(self, aid: str, ltp: Optional[float] = None) -> Dict[str, Any]:
+        """Set a fired alert again at the same level, its side taken from the price now. Its history stays in the row."""
+        with self._lock:
+            r = next((x for x in self.rows if x.get("id") == aid), None)
+            if not r:
+                return {"ok": False, "msg": "no such alert"}
+            if r.get("state") == "expired":
+                return {"ok": False, "msg": "its contract has expired"}
+            if ltp:
+                r["cond"] = self.auto_cond(r["price"], ltp)
+            r.update(state="armed", ref=ltp, last=ltp, t=self._clock(), n_fired=int(r.get("n_fired") or 0) + (1 if r.get("fired_at") else 0))
+            for k in ("fired_at", "fired_px", "sent", "sent_lag_ms"):
+                r.pop(k, None)
+            self._rewatch()
+        self.save()
+        return {"ok": True, "alert": dict(r)}
 
     def delete(self, aid: str) -> int:
         with self._lock:
@@ -250,9 +268,15 @@ class PriceAlerts:
         hit = []
         with self._lock:
             for r in list(self._watch.get(key) or ()):
-                if (r["cond"] == ">=" and ltp >= r["price"]) or (r["cond"] == "<=" and ltp <= r["price"]):
-                    r.update(state="sending", fired_at=ts or self._clock(), fired_px=ltp)
-                    hit.append(r)
+                c, px = r["cond"], r["price"]
+                if c == "x":                           # crosses: the last tick on one side, this one at or past the level
+                    last, r["last"] = r.get("last"), ltp
+                    if last is None or not ((last < px <= ltp) or (last > px >= ltp)):
+                        continue
+                elif not ((c == ">=" and ltp >= px) or (c == "<=" and ltp <= px)):
+                    continue
+                r.update(state="sending", fired_at=ts or self._clock(), fired_px=ltp)
+                hit.append(r)
             if hit:
                 self._rewatch()
                 self._q.extend(hit)

@@ -6691,11 +6691,24 @@ def test_phone_price_alerts():
         pa = P.PriceAlerts(path=path, send=lambda t, b: (sent.append((t, b)), {"ntfy": {"ok": True, "ms": 210, "err": ""}})[1], clock=lambda: 1797400000.0, worker=False)
         a1 = pa.add("NFO:NIFTY26D2226000CE", "NIFTY 26000 CE 22 Dec", "auto", 120, ltp=100.0, sym="NIFTY", typ="CE", expiry="2026-12-22", strike=26000.0)
         a2 = pa.add("NSE:NIFTY 50", "NIFTY 50", "auto", 25900, ltp=26010.0, sym="NIFTY", typ="IDX")
-        bad = [pa.add("NSE:NIFTY 50", "NIFTY 50", ">=", 26000, ltp=26010.0), pa.add("X", "X", "auto", 50, ltp=None), pa.add("X", "X", "auto", 0, ltp=10.0),
-               pa.add("X", "X", "up", 10, ltp=None)]
-        check("phone alerts: auto picks the side from the price when set; a level already passed, no price for auto, zero and a bad condition are refused",
-              a1["ok"] and a1["alert"]["cond"] == ">=" and a2["ok"] and a2["alert"]["cond"] == "<=" and not any(b["ok"] for b in bad)
-              and "already at or above" in bad[0]["msg"], str(bad))
+        pav = P.PriceAlerts(path=os.path.join(tmp, "pav.json"), send=None, worker=False)
+        v = [pav.add("NSE:NIFTY 50", "NIFTY 50", ">=", 26000, ltp=26010.0), pav.add("X", "X", "auto", 50, ltp=None), pav.add("X", "X", "auto", 26010, ltp=26010.0)]
+        bad = [pav.add("X", "X", "auto", 0, ltp=10.0), pav.add("X", "X", "up", 10, ltp=None)]
+        pav.on_tick("NSE:NIFTY 50", 26011.0, 5.0)
+        check("phone alerts: auto picks the side from the price when set; no check against the price now (a level already passed is taken and fires on the next tick; at the price or with no price it is 'crosses'); zero and a bad condition are refused",
+              a1["ok"] and a1["alert"]["cond"] == ">=" and a2["ok"] and a2["alert"]["cond"] == "<=" and all(x["ok"] for x in v)
+              and v[1]["alert"]["cond"] == "x" and v[2]["alert"]["cond"] == "x" and not any(b["ok"] for b in bad)
+              and next(r for r in pav.view() if r["label"] == "NIFTY 50")["state"] == "sending", str((v, bad)))
+        pax = P.PriceAlerts(path=os.path.join(tmp, "pax.json"), send=None, worker=False)
+        xa = pax.add("K", "K", "auto", 100.0, ltp=100.0)["alert"]; xb = pax.add("J", "J", "x", 50.0, ltp=None)["alert"]
+        seq = []
+        for px in (100.0, 100.5, 101.0):
+            pax.on_tick("K", px, 1.0); seq.append(next(r for r in pax.view() if r["id"] == xa["id"])["state"])
+        pax.on_tick("K", 100.0, 2.0); seq.append(next(r for r in pax.view() if r["id"] == xa["id"])["state"])
+        pax.on_tick("J", 49.0, 1.0); pax.on_tick("J", 49.5, 1.0); s1 = next(r for r in pax.view() if r["id"] == xb["id"])["state"]
+        pax.on_tick("J", 50.2, 1.0); s2 = next(r for r in pax.view() if r["id"] == xb["id"])["state"]
+        check("phone alerts: 'crosses' fires only when a tick reaches the level from the other side (set at the price: not until it moves away and back; set with no price: the first tick only sets the side)",
+              seq == ["armed", "armed", "armed", "sending"] and s1 == "armed" and s2 == "sending", str((seq, s1, s2)))
         pa.on_tick("NFO:NIFTY26D2226000CE", 119.95, 1797400100.0); pa.on_tick("NSE:NIFTY BANK", 1.0, 1797400100.0)
         quiet = (pa.flush() == 0 and not sent)
         pa.on_tick("NFO:NIFTY26D2226000CE", 120.4, 1797400101.0)
@@ -6715,6 +6728,12 @@ def test_phone_price_alerts():
         check("phone alerts: alerts and their states survive a restart; an option alert expires after 15:30 on its expiry day",
               st.get("NIFTY 50") == "armed" and st.get("C") == "armed" and st.get("NIFTY 26000 CE 22 Dec") == "fired"
               and n0 == 0 and n1 == 1 and sorted(pa2.armed_keys()) == ["NSE:NIFTY 50"], str((st, n0, n1)))
+        fid = next(r["id"] for r in pa2.view() if r["label"] == "NIFTY 26000 CE 22 Dec")
+        rr = pa2.rearm(fid, ltp=130.0); rx = pa2.rearm(next(r["id"] for r in pa2.view() if r["label"] == "C"), ltp=60.0)
+        check("phone alerts: a fired alert stays until deleted and can be re-armed at the same level, its side from the price now; an expired one cannot",
+              rr["ok"] and rr["alert"]["state"] == "armed" and rr["alert"]["cond"] == "<=" and "fired_at" not in rr["alert"] and rr["alert"]["n_fired"] == 1
+              and "NFO:NIFTY26D2226000CE" in pa2.armed_keys() and not rx["ok"], str((rr, rx)))
+        pa2.on_tick("NFO:NIFTY26D2226000CE", 119.0, 1.0); pa2.flush()
         k = pa2.delete("done"); u = pa2.ntfy_new()
         pa3 = P.PriceAlerts(path=path)
         check("phone alerts: Clear removes fired and expired ones; the ntfy topic is random, long and kept in the store",
@@ -6850,23 +6869,25 @@ def test_phone_price_alerts():
           and "setTimeout(() => pp ? scPaChartAdd(v) : scPaChartDel(v), 0)" in d and "e.pointerType !== 'mouse' && SC.geom && !SC.pan" in d
           and ".sc-chartwrap svg .sc-paplus, .sc-chartwrap svg .sc-paplus *, .sc-chartwrap svg [data-pal], .sc-chartwrap svg [data-pal] * { pointer-events: all;" in d
           and '${ln.pa ? ` data-pal="${ln.pa}"' in d and "{ key: T.inst, price: lvl, cond: 'auto'" in d)
-    jl = "\n".join(_js_func(d, n) for n in ("scPaOn", "scPaLines"))
+    jl = "\n".join(_js_func(d, n) for n in ("scPaC", "scPaOn", "scPaLines"))
     jl = ("const SC = {pa: {}}; const state = {symbol: 'NIFTY'}; const SC_AMB = 'var(--sc-amber)'; const escapeHtml = s => String(s).replace(/</g,'&lt;');"
-          "const scNum = (v, d = 2) => (+v).toFixed(d);\n" + jl + r"""
+          "const scNum = (v, d = 2) => (+v).toFixed(d); const scT = ms => new Date(ms).toISOString().slice(11, 19);\n" + jl + r"""
 SC.pa.rows = [{id: 'a', key: 'NSE:NIFTY 50', sym: 'NIFTY', typ: 'IDX', cond: '>=', price: 26100, state: 'armed', note: '<b>'},
   {id: 'b', key: 'NFO:NIFTY26D2226000CE', sym: 'NIFTY', typ: 'CE', cond: '<=', price: 80, state: 'armed'},
-  {id: 'c', key: 'NFO:NIFTY26D2226000CE', sym: 'NIFTY', typ: 'CE', cond: '<=', price: 70, state: 'fired'},
+  {id: 'c', key: 'NFO:NIFTY26D2226000CE', sym: 'NIFTY', typ: 'CE', cond: '<=', price: 70, state: 'fired', fired_at: 1797413788},
+  {id: 'e', key: 'NFO:NIFTY26D2226000CE', sym: 'NIFTY', typ: 'CE', cond: 'x', price: 60, state: 'expired'},
   {id: 'd', key: 'NSE:NIFTY BANK', sym: 'BANKNIFTY', typ: 'IDX', cond: '<=', price: 59000, state: 'armed'}];
 const sp = scPaLines({kind: 'SPOT'}), op = scPaLines({kind: 'CE', inst: 'NIFTY26D2226000CE'}), fu = scPaLines({kind: 'FUT', inst: 'NIFTY26DECFUT'});
-console.log(JSON.stringify({sp: sp.map(l => [l.pa, l.price, l.label()]), op: op.map(l => [l.pa, l.label()]), fu: fu.length}));""")
+console.log(JSON.stringify({sp: sp.map(l => [l.pa, l.price, l.label()]), op: op.map(l => [l.pa, l.label(), l.col]), fu: fu.length}));""")
     r = subprocess.run(["node", "-e", jl], capture_output=True, text=True, timeout=30)
     try:
         o2 = _json.loads(r.stdout.strip().splitlines()[-1]); err2 = ""
     except Exception:  # noqa: BLE001
         o2, err2 = None, r.stderr[:600]
-    check("phone alerts: the chart draws only the armed alerts of what it shows (the index on the spot chart, the contract on its own chart), notes escaped",
-          o2 is not None and o2["sp"] == [["a", 26100, "🔔 ≥ 26100.0 · &lt;b>"]] and o2["op"] == [["b", "🔔 ≤ 80.00"]] and o2["fu"] == 0, err2 or str(o2))
-    js = "\n".join(_js_func(d, n) for n in ("scPaChHtml", "scPaListHtml"))
+    check("phone alerts: the chart draws the alerts of what it shows (the index on the spot chart, the contract on its own chart), fired ones kept, muted, with their time; expired ones not; notes escaped",
+          o2 is not None and o2["sp"] == [["a", 26100, "🔔 ≥ 26100.0 · &lt;b>"]] and o2["fu"] == 0 and len(o2["op"]) == 2
+          and o2["op"][0] == ["b", "🔔 ≤ 80.00", "var(--sc-amber)"] and o2["op"][1][1] == "🔔✓ ≤ 70.00 · fired 09:36" and o2["op"][1][2] == "var(--c-dim)", err2 or str(o2))
+    js = "\n".join(_js_func(d, n) for n in ("scPaC", "scPaChHtml", "scPaListHtml"))
     js = ("const SC = {pa: {}}; const escapeHtml = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');"
           "const scNum = (v, d = 2) => (v == null || !isFinite(v)) ? '–' : (+v).toFixed(d); const scT = ms => new Date(ms).toISOString().slice(11, 19);\n" + js + r"""
 SC.pa = {stream: true, ch: {ntfy: {on: true, url: 'https://ntfy.sh/1opt-xyz'}, telegram: {on: false, why: 'no bot token'}}, test: {ok: true, res: {ntfy: {ok: true, ms: 310}}},
@@ -6886,7 +6907,7 @@ console.log(JSON.stringify({a, b, c, e, g, h}));""")
     check("phone alerts: the tab shows the ntfy topic to subscribe to, the last test's time, each alert's delivery per channel, and says so when no channel or stream is set up",
           o is not None and "<code>1opt-xyz</code>" in o["a"] and "ntfy 0.31 s ✓" in o["a"] and "Telegram off" in o["a"]
           and "ntfy 0.28 s ✓ · Telegram ✗ HTTP 401" in o["b"] and "fired " in o["b"] and "at 120.40" in o["b"] and "<b>armed</b>" in o["b"] and "&lt;x&gt;" in o["b"]
-          and "Clear fired and expired" in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"]
+          and "Clear fired and expired" in o["b"] and 'data-pa="rearm" data-id="a"' in o["b"] and 'data-pa="rearm" data-id="b"' not in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"]
           and 'input data-tg type="password"' in o["a"] and 'data-pa="tg"' in o["a"] and "press Start" in o["a"]
           and "Telegram ✓ @desk_bot" in o["g"] and 'data-pa="tgoff"' in o["g"] and "(env file)" in o["h"] and "tgoff" not in o["h"], err or (o and o["b"][:400]))
 
