@@ -6785,6 +6785,35 @@ def test_phone_price_alerts():
     check("phone alerts: switching Telegram on does not bring back the old chain alerts (own switch, off) and they carry no bullish / bearish words",
           A.ALERT_CONFIG_TEMPLATE["chain_alerts"] is False and "bullish" not in al.lower() and "bearish" not in al.lower()
           and A.check_and_alert("NIFTY", {"pcr": 2}, {"enabled": True, "telegram_token": "t", "telegram_chat_id": "c"}) == [])
+    # Connect Telegram from the tab: token in, chat id found from the bot's updates, merged into alert_config.json
+    class R:
+        def __init__(self, o): self.o = o
+        def json(self): return self.o
+    def fake(updates, me_ok=True):
+        return lambda url: R({"ok": me_ok, "result": {"username": "desk_bot"}} if url.endswith("/getMe") else {"ok": True, "result": updates})
+    TOK = "7412345678:" + "A" * 35
+    f0 = A.telegram_find_chat("12345", get=fake([]))
+    f1 = A.telegram_find_chat(TOK, get=fake([], me_ok=False))
+    f2 = A.telegram_find_chat(TOK, get=fake([{"my_chat_member": {"chat": {"id": -100, "type": "group"}}}]))
+    f3 = A.telegram_find_chat(TOK, get=fake([{"message": {"chat": {"id": 11, "type": "private", "first_name": "Old"}}},
+                                             {"message": {"chat": {"id": 987654321, "type": "private", "first_name": "Jason", "last_name": "P"}}}]))
+    check("phone alerts: Connect Telegram refuses a malformed or refused token, says to press Start when the bot has no private message yet, and takes the latest private chat",
+          not f0["ok"] and not f1["ok"] and "refused the token" in f1["msg"] and not f2["ok"] and "open @desk_bot in Telegram, press Start" in f2["msg"]
+          and f3 == {"ok": True, "bot": "desk_bot", "chat_id": "987654321", "name": "Jason P"}, str((f0, f1, f2, f3)))
+    tmpc = tempfile.mkdtemp(); keepc = A.CONFIG_PATH
+    try:
+        import pathlib, stat as _stat
+        A.CONFIG_PATH = pathlib.Path(tmpc) / "alert_config.json"
+        A.CONFIG_PATH.write_text(_json.dumps({"enabled": False, "telegram_token": "", "pcr_extreme_high": 1.4, "custom": 7}))
+        A.save_config_keys({"enabled": True, "telegram_token": TOK, "telegram_chat_id": "987654321"})
+        cf = _json.loads(A.CONFIG_PATH.read_text()); mode = _stat.S_IMODE(os.stat(A.CONFIG_PATH).st_mode)
+    finally:
+        A.CONFIG_PATH = keepc; shutil.rmtree(tmpc, ignore_errors=True)
+    check("phone alerts: the token and chat id are merged into alert_config.json, other keys kept, file readable by the owner only",
+          cf == {"enabled": True, "telegram_token": TOK, "telegram_chat_id": "987654321", "pcr_extreme_high": 1.4, "custom": 7} and mode == 0o600, str((cf, oct(mode))))
+    check("phone alerts: the server's Connect route refuses when the env file sets Telegram, saves the bot name, never returns the token, and sends a confirmation",
+          'if act == "telegram":' in sv and '"telegram_bot": r["bot"]' in sv and "✅ 1OPTIONS connected" in sv and "change it there" in sv
+          and '"telegram_token": "", "telegram_chat_id": ""' in sv)
     gi = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), ".gitignore"), encoding="utf-8").read()
     try:
         tracked = subprocess.run(["git", "ls-files", "alert_config.json", "price_alerts.json"], cwd=HERE, capture_output=True, text=True, timeout=10).stdout.strip()
@@ -6806,8 +6835,10 @@ SC.pa = {stream: true, ch: {ntfy: {on: true, url: 'https://ntfy.sh/1opt-xyz'}, t
          {id: 'b', label: 'NIFTY 50', cond: '<=', price: 25900, ref: 26010, t: 1, state: 'armed', note: '<x>'}]};
 const a = scPaChHtml(), b = scPaListHtml();
 SC.pa.ch = {ntfy: {on: false}, telegram: {on: false, why: ''}}; const c = scPaChHtml();
-SC.pa.stream = false; const e = scPaChHtml();
-console.log(JSON.stringify({a, b, c, e}));""")
+SC.pa.stream = false; const e = scPaChHtml(); SC.pa.stream = true;
+SC.pa.ch = {ntfy: {on: false}, telegram: {on: true, bot: 'desk_bot', env: false}}; const g = scPaChHtml();
+SC.pa.ch.telegram.env = true; const h = scPaChHtml();
+console.log(JSON.stringify({a, b, c, e, g, h}));""")
     r = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=30)
     try:
         o = _json.loads(r.stdout.strip().splitlines()[-1]); err = ""
@@ -6816,7 +6847,9 @@ console.log(JSON.stringify({a, b, c, e}));""")
     check("phone alerts: the tab shows the ntfy topic to subscribe to, the last test's time, each alert's delivery per channel, and says so when no channel or stream is set up",
           o is not None and "<code>1opt-xyz</code>" in o["a"] and "ntfy 0.31 s ✓" in o["a"] and "Telegram off" in o["a"]
           and "ntfy 0.28 s ✓ · Telegram ✗ HTTP 401" in o["b"] and "fired " in o["b"] and "at 120.40" in o["b"] and "<b>armed</b>" in o["b"] and "&lt;x&gt;" in o["b"]
-          and "Clear fired and expired" in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"], err or (o and o["b"][:400]))
+          and "Clear fired and expired" in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"]
+          and 'input data-tg type="password"' in o["a"] and 'data-pa="tg"' in o["a"] and "press Start" in o["a"]
+          and "Telegram ✓ @desk_bot" in o["g"] and 'data-pa="tgoff"' in o["g"] and "(env file)" in o["h"] and "tgoff" not in o["h"], err or (o and o["b"][:400]))
 
 
 def test_desk_gaps_2026_12_16():

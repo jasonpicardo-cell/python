@@ -85,6 +85,60 @@ def ensure_config_file_exists() -> None:
         print(f"[i] Wrote a template alert_config.json to {CONFIG_PATH} — fill in your Telegram token/chat_id and set enabled:true to turn on alerts.")
 
 
+def save_config_keys(updates: dict) -> None:
+    """Merge keys into alert_config.json (atomic, owner-only permissions), keeping every other key as it is."""
+    cur = {}
+    if CONFIG_PATH.exists():
+        try:
+            cur = json.loads(CONFIG_PATH.read_text())
+        except Exception:
+            cur = {}
+    if not cur:
+        cur = dict(ALERT_CONFIG_TEMPLATE)
+    cur.update(updates)
+    tmp = CONFIG_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cur, indent=2))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, CONFIG_PATH)
+
+
+TOKEN_RE = r"^\d{5,12}:[A-Za-z0-9_-]{30,50}$"
+
+
+def telegram_find_chat(token: str, get=None) -> dict:
+    """From a BotFather token: the bot's name and the private chat that last messaged it (you must press Start and
+    send it anything first; a bot cannot message a phone number). {ok, bot, chat_id, name} or {ok: False, msg}."""
+    import re
+    token = (token or "").strip()
+    if not re.match(TOKEN_RE, token):
+        return {"ok": False, "msg": "that does not look like a BotFather token (digits:letters)"}
+    get = get or (lambda url: requests.get(url, timeout=10))
+    base = f"https://api.telegram.org/bot{token}"
+    try:
+        me = get(base + "/getMe").json()
+    except Exception as e:
+        return {"ok": False, "msg": f"Telegram not reachable: {type(e).__name__}"}
+    if not me.get("ok"):
+        return {"ok": False, "msg": "Telegram refused the token (copy it again from @BotFather)"}
+    bot = (me.get("result") or {}).get("username") or ""
+    try:
+        up = get(base + "/getUpdates?limit=100").json()
+    except Exception as e:
+        return {"ok": False, "msg": f"Telegram not reachable: {type(e).__name__}"}
+    if not up.get("ok"):
+        return {"ok": False, "msg": str(up.get("description") or "getUpdates failed")[:160]}
+    chats = []
+    for u in up.get("result") or []:
+        m = u.get("message") or u.get("edited_message") or u.get("my_chat_member") or {}
+        c = m.get("chat") or {}
+        if c.get("type") == "private" and c.get("id") is not None:
+            chats.append(c)
+    if not chats:
+        return {"ok": False, "bot": bot, "msg": f"no message yet: open @{bot} in Telegram, press Start, send it hi, then press Connect again"}
+    c = chats[-1]
+    return {"ok": True, "bot": bot, "chat_id": str(c["id"]), "name": " ".join(x for x in (c.get("first_name"), c.get("last_name")) if x)}
+
+
 def send_telegram_message(token: str, chat_id: str, text: str) -> bool:
     try:
         resp = requests.post(

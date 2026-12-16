@@ -2407,7 +2407,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-log { max-height: 260px; overflow: auto; font-size: 11px; line-height: 1.5; font-family: 'IBM Plex Mono', monospace; }
   .sc-log div { padding: 2px 0; border-bottom: 1px solid var(--border-soft); }
   .sc-anlctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 11px; } .sc-anlctl button.on { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 700; } .sc-anlctl .sep { width: 10px; }
-  .sc-paform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; font-size: 11px; } .sc-paform input { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 5px; font-size: 11.5px; } .sc-paform input[data-pf=px] { width: 90px; } .sc-paform input[data-pf=note] { width: 170px; }
+  .sc-paform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; font-size: 11px; } .sc-paform input { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 5px; font-size: 11.5px; } .sc-paform input[data-pf=px] { width: 90px; } .sc-paform input[data-pf=note] { width: 170px; } .sc-pach input { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px; font-size: 11px; }
   .sc-pach { border: 1px solid var(--border-soft); border-radius: 4px; padding: 6px 8px; margin: 0 0 10px; font-size: 11px; line-height: 1.7; } .sc-pach code { background: var(--sc-sunk); padding: 0 4px; border-radius: 3px; user-select: all; }   /* phone price alerts */
   .sc-tlive { border: 1px solid var(--border-soft); border-radius: 4px; padding: 6px 8px; margin: 0 0 12px; font-size: 11px; line-height: 1.6; } .sc-tlive .pg { display: inline-block; width: 90px; height: 6px; background: var(--sc-sunk); border-radius: 3px; vertical-align: middle; margin: 0 6px; overflow: hidden; } .sc-tlive .pg i { display: block; height: 100%; background: var(--accent); }   /* Analytics: range / mode picker and the trend rule's forward log */
   .sc-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px 14px; margin-bottom: 12px; }
@@ -37433,7 +37433,8 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     return `<div class="sc-pach"><b>Phone</b>${res}<br>` +
       (c.ntfy.on ? `ntfy ✓ · in the ntfy app: + → topic <code>${escapeHtml(topic)}</code> (server ntfy.sh), allow notifications. Sent as urgent. <button class="sc-btn sc-mini" data-pa="ntfy" title="A new random topic: the old one stops receiving">New topic</button> <button class="sc-btn sc-mini" data-pa="ntfyoff">Turn off</button>`
         : `ntfy off · free push app for Android / iOS, no account: <button class="sc-btn sc-mini" data-pa="ntfy">Set up ntfy</button>`) + '<br>' +
-      (c.telegram.on ? 'Telegram ✓' : `Telegram off · <span class="sc-dim">${escapeHtml(c.telegram.why || '')}</span>`) +
+      (c.telegram.on ? `Telegram ✓${c.telegram.bot ? ' @' + escapeHtml(c.telegram.bot) : ''}${c.telegram.env ? ' <span class="sc-dim">(env file)</span>' : ' <button class="sc-btn sc-mini" data-pa="tgoff" title="Forget the bot token and chat id">Disconnect</button>'}`
+        : `Telegram off · <span class="sc-dim">1. In Telegram, @BotFather → /newbot, copy the token. 2. Open your new bot, press Start, send it hi. 3. Paste the token:</span> <input data-tg type="password" autocomplete="off" placeholder="BotFather token" style="width:200px"> <button class="sc-btn sc-mini" data-pa="tg">Connect</button>`) +
       ` <button class="sc-btn sc-mini" data-pa="test"${c.ntfy.on || c.telegram.on ? '' : ' disabled'}>Send test</button>` +
       (c.ntfy.on || c.telegram.on ? '' : '<br><span class="neg-t">No channel set up: alerts fire on the server but only show here.</span>') + '</div>';
   }
@@ -37449,7 +37450,8 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   }
   function scPaRender(body) {
     if (!body.querySelector('#scPaForm')) { body._h = null; body.innerHTML = scPaShell(); scPaFill(body); }
-    scSet(body.querySelector('#scPaCh'), scPaChHtml());
+    const chEl = body.querySelector('#scPaCh');
+    if (!(document.activeElement && chEl.contains(document.activeElement) && document.activeElement.matches('input'))) scSet(chEl, scPaChHtml());     // never wipe a token being pasted
     scSet(body.querySelector('#scPaList'), scPaListHtml());
     scSet(body.querySelector('#scPaMsg'), SC.pa.msg ? `<div class="sc-dim" style="margin:-2px 0 8px">${escapeHtml(SC.pa.msg)}</div>` : '');
     if (SC.pa.rows == null && !SC.pa.busy) scPaFetch();
@@ -37466,6 +37468,18 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     } else if (a === 'del') await scPaApi('del', { id: b.dataset.id });
     else if (a === 'clear') await scPaApi('del', { id: 'done' });
     else if (a === 'test') { b.disabled = true; SC.pa.test = await scPaApi('test'); }
+    else if (a === 'tg' || a === 'tgoff') {
+      const inp = body.querySelector('#scPaCh input[data-tg]'), tok = inp ? inp.value.trim() : '';
+      if (a === 'tg' && !tok) { SC.pa.msg = 'Paste the token from @BotFather first.'; scPaRender(body); return; }
+      if (a === 'tgoff' && !confirm('Disconnect Telegram? Alerts will stop going there.')) return;
+      b.disabled = true;
+      const r = await scPaApi('telegram', a === 'tg' ? { token: tok } : { off: true });
+      b.disabled = false;
+      if (r.channels) SC.pa.ch = r.channels;
+      SC.pa.msg = r.ok ? (a === 'tg' ? `Telegram connected to @${r.bot}${r.name ? ' for ' + r.name : ''}${r.sent ? ': a confirmation was sent to your phone' : ' (the confirmation did not send)'}` : 'Telegram disconnected') : (r.msg || 'failed');
+      if (r.ok && inp) inp.value = '';
+      if (document.activeElement) document.activeElement.blur();
+    }
     else if (a === 'ntfy' || a === 'ntfyoff') {
       if (a === 'ntfy' && SC.pa.ch && SC.pa.ch.ntfy.on && !confirm('Make a new topic? The phone must subscribe to the new one.')) return;
       const r = await scPaApi('ntfy', { off: a === 'ntfyoff' }); if (r.channels) SC.pa.ch = r.channels;

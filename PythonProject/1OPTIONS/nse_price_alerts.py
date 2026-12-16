@@ -78,7 +78,9 @@ class Channels:
         tg_why = "" if tg_on else ("set enabled: true in alert_config.json" if cfg.get("telegram_token") and chat
                                    else "no bot token / chat id in alert_config.json")
         url = self._ntfy_fn()
-        return {"telegram": {"on": tg_on, "why": tg_why}, "ntfy": {"on": bool(url), "url": url or ""}}
+        env = bool(os.environ.get("NSE_TELEGRAM_TOKEN") or os.environ.get("NSE_TELEGRAM_CHAT_ID"))
+        return {"telegram": {"on": tg_on, "why": tg_why, "bot": str(cfg.get("telegram_bot") or ""), "env": env},
+                "ntfy": {"on": bool(url), "url": url or ""}}
 
     def _post(self, name: str, url: str, **kw):
         """POST with one retry on a dropped kept-alive connection."""

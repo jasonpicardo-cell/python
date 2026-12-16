@@ -7609,6 +7609,24 @@ def _pa_post(h, path, body):
         h._send_json({"ok": bool(res) and all(v.get("ok") for v in res.values()), "res": res,
                       "msg": "" if res else "no channel is set up"})
         return
+    if act == "telegram":
+        st = pa.channels.status()["telegram"]
+        if st.get("env"):
+            h._send_json({"ok": False, "msg": "Telegram is set by NSE_TELEGRAM_TOKEN / NSE_TELEGRAM_CHAT_ID in the env file: change it there"})
+            return
+        if body.get("off"):
+            nse_alerts.save_config_keys({"telegram_token": "", "telegram_chat_id": "", "telegram_bot": ""})
+            h._send_json({"ok": True, "channels": pa.channels.status()})
+            return
+        tok = str(body.get("token") or "").strip()
+        r = nse_alerts.telegram_find_chat(tok)
+        if not r.get("ok"):
+            h._send_json({"ok": False, "msg": r.get("msg"), "bot": r.get("bot", "")})
+            return
+        nse_alerts.save_config_keys({"enabled": True, "telegram_token": tok, "telegram_chat_id": r["chat_id"], "telegram_bot": r["bot"]})
+        sent = nse_alerts.send_telegram_message(tok, r["chat_id"], "✅ 1OPTIONS connected: price alerts and trade events will arrive here.")
+        h._send_json({"ok": True, "bot": r["bot"], "name": r.get("name", ""), "sent": sent, "channels": pa.channels.status()})
+        return
     if act == "ntfy":
         if body.get("off"):
             pa.ntfy_off()
