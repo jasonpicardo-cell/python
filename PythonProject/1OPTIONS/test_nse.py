@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6688,7 +6688,7 @@ def test_phone_price_alerts():
     try:
         path = os.path.join(tmp, "pa.json")
         sent = []
-        pa = P.PriceAlerts(path=path, send=lambda t, b: (sent.append((t, b)), {"ntfy": {"ok": True, "ms": 210, "err": ""}})[1], clock=lambda: 1797400000.0, worker=False)
+        pa = P.PriceAlerts(path=path, send=lambda t, b, ids=None: (sent.append((t, b)), {"ntfy": {"ok": True, "ms": 210, "err": ""}})[1], clock=lambda: 1797400000.0, worker=False)
         a1 = pa.add("NFO:NIFTY26D2226000CE", "NIFTY 26000 CE 22 Dec", "auto", 120, ltp=100.0, sym="NIFTY", typ="CE", expiry="2026-12-22", strike=26000.0)
         a2 = pa.add("NSE:NIFTY 50", "NIFTY 50", "auto", 25900, ltp=26010.0, sym="NIFTY", typ="IDX")
         pav = P.PriceAlerts(path=os.path.join(tmp, "pav.json"), send=None, worker=False)
@@ -6746,7 +6746,7 @@ def test_phone_price_alerts():
         check("phone alerts: a tick on an instrument without an alert costs well under a microsecond or two (200k ticks < 0.4 s)", dt < 0.4, f"{dt:.3f}s")
         # a real worker thread: fire -> sent without anyone calling flush
         ev = _th.Event()
-        pa4 = P.PriceAlerts(path=os.path.join(tmp, "pa4.json"), send=lambda t, b: (ev.set(), {})[1])
+        pa4 = P.PriceAlerts(path=os.path.join(tmp, "pa4.json"), send=lambda t, b, ids=None: (ev.set(), {})[1])
         pa4.add("K", "K", ">=", 10, ltp=9.0); pa4.on_tick("K", 10.0, 1.0)
         check("phone alerts: the server's own thread sends at once (no batching wait)", ev.wait(2.0))
         # channels
@@ -6760,12 +6760,13 @@ def test_phone_price_alerts():
         cfg = {"enabled": True, "telegram_token": "T0K", "telegram_chat_id": "42"}
         ch = P.Channels(lambda: cfg, lambda: "https://ntfy.sh/1opt-abc")
         ch._s = lambda nm: Sess(nm)
-        res = ch.send("NIFTY 50 ≥ 26,100.0", "a <b> & c")
+        res = ch.send("NIFTY 50 ≥ 26,100.0", "a <b> & c", ["ab12cd34"])
         tg = next(p for p in posts if p[0] == "telegram"); nf = next(p for p in posts if p[0] == "ntfy")
         st0 = P.Channels(lambda: {"telegram_token": "x", "telegram_chat_id": "1"}, lambda: "").status()
         check("phone alerts: ntfy gets JSON (UTF-8 safe) to the server root with the topic at urgent priority; Telegram gets HTML-escaped text; both report ok and time",
               res["ntfy"]["ok"] and res["telegram"]["ok"] and nf[1] == "https://ntfy.sh" and nf[2]["json"]["topic"] == "1opt-abc" and nf[2]["json"]["priority"] == 5
               and tg[1] == "https://api.telegram.org/botT0K/sendMessage" and "a &lt;b&gt; &amp; c" in tg[2]["json"]["text"] and tg[2]["json"]["chat_id"] == "42"
+              and tg[2]["json"]["reply_markup"]["inline_keyboard"] == [[{"text": "↻ Re-arm", "callback_data": "r:ab12cd34"}, {"text": "✕ Delete", "callback_data": "d:ab12cd34"}]]
               and not st0["telegram"]["on"] and "enabled: true" in st0["telegram"]["why"] and not st0["ntfy"]["on"], str((posts, st0)))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -6910,6 +6911,104 @@ console.log(JSON.stringify({a, b, c, e, g, h}));""")
           and "Clear fired and expired" in o["b"] and 'data-pa="rearm" data-id="a"' in o["b"] and 'data-pa="rearm" data-id="b"' not in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"]
           and 'input data-tg type="password"' in o["a"] and 'data-pa="tg"' in o["a"] and "press Start" in o["a"]
           and "Telegram ✓ @desk_bot" in o["g"] and 'data-pa="tgoff"' in o["g"] and "(env file)" in o["h"] and "tgoff" not in o["h"], err or (o and o["b"][:400]))
+
+
+def test_phone_bot():
+    """2026-12-16: the phone bot (nse_tgbot.py). It answers ONLY the saved chat id in a private chat (anyone else who
+    finds the public bot gets no reply), drops commands older than 2 minutes, sets / lists / deletes / re-arms alerts,
+    shows P&L, positions and status, and has one trading control: /kill <PIN> turns the kill switch ON (PIN from
+    alert_config.json, locked after 3 wrong PINs, the PIN message deleted). No orders, no closing, no kill OFF."""
+    import importlib
+    sys.path.insert(0, HERE)
+    B = importlib.import_module("nse_tgbot")
+    pa_ = B.parse_alert
+    got = [pa_("NIFTY 26100"), pa_("26100"), pa_("BN 59000"), pa_("26000CE 85 breakout here"), pa_("BN 59000 PE <120"), pa_("banknifty 59000pe > 80.5"),
+           pa_("26000 CE x85"), pa_("NIFTY"), pa_("26000CE abc"), pa_("NIFTY 0")]
+    check("phone bot: /alert reads the index (NIFTY default; BN / BANKNIFTY), the option (26000CE or 26000 CE), the level with > < x or none (auto) and a note",
+          got[0] == {"sym": "NIFTY", "typ": "IDX", "strike": None, "cond": "auto", "price": 26100.0, "note": ""} and got[1]["sym"] == "NIFTY" and got[1]["price"] == 26100.0
+          and got[2]["sym"] == "BANKNIFTY" and got[2]["typ"] == "IDX" and got[3] == {"sym": "NIFTY", "typ": "CE", "strike": 26000.0, "cond": "auto", "price": 85.0, "note": "breakout here"}
+          and got[4] == {"sym": "BANKNIFTY", "typ": "PE", "strike": 59000.0, "cond": "<=", "price": 120.0, "note": ""} and got[5]["cond"] == ">=" and got[5]["price"] == 80.5
+          and got[6]["cond"] == "x" and all("error" in g for g in got[7:]), str(got))
+    rows = [{"id": "a1a1a1a1", "label": "NIFTY 50", "cond": ">=", "price": 26100.0, "state": "armed", "note": "<b>"},
+            {"id": "b2b2b2b2", "label": "NIFTY 26000 CE 22 Dec", "cond": "<=", "price": 80.0, "state": "fired", "fired_at": 1797413788.0, "fired_px": 79.95},
+            {"id": "c3c3c3c3", "label": "NIFTY 25000 PE 15 Dec", "cond": "x", "price": 10.0, "state": "expired"}]
+    calls = []
+    def rearm(aid):
+        calls.append(("rearm", aid)); return {"ok": True, "alert": dict(next(r for r in rows if r["id"] == aid), state="armed", cond=">=")}
+    st = {"mode": "paper", "kill": False, "pnl": {"net": 1234.4, "realized": 1500, "unrealized": -265.6, "fees": 80, "trades": 3, "wins": 2, "losses": 1},
+          "positions": [{"inst": "NFO:X", "under": "NIFTY", "strike": 26000.0, "typ": "CE", "side": "long", "qty": 65, "avg": 120.5, "mark": 116.4, "pnl": -266.5,
+                         "eff_sl": 110.0, "exits": {"tp": 140.0}, "stale": False}]}
+    cfg = {"enabled": True, "telegram_token": "T", "telegram_chat_id": "42", "telegram_kill_pin": "4586"}
+    clk = [1797420000.0]
+    bot = B.TgBot(lambda: cfg, {"alert_add": lambda sp: (calls.append(("add", sp)), {"ok": True, "alert": {"id": "d4d4d4d4", "label": "NIFTY 50", "cond": ">=", "price": sp["price"], "ref": 26010.0, "note": sp["note"], "state": "armed"}})[1],
+                                "alerts": lambda: rows, "delete": lambda aid: calls.append(("del", aid)) or 1, "rearm": rearm, "state": lambda: st,
+                                "status": lambda: {"streaming": True, "tick_age": 0.4, "token": "valid, 14 h left", "mode": "PAPER", "armed": 1, "fired_today": 1, "channels": "telegram"},
+                                "kill": lambda: (calls.append(("kill",)), {"ok": True, "kill": True})[1]}, clock=lambda: clk[0])
+    a_txt, a_kb = bot.handle_text("42", "/alert NIFTY 26100 gap fill")
+    l_txt, l_kb = bot.handle_text("42", "/alerts")
+    d_txt, _ = bot.handle_text("42", "/del 1"); r_txt, _ = bot.handle_text("42", "/rearm 2"); bad, _ = bot.handle_text("42", "/del 9")
+    check("phone bot: /alert arms and offers buttons; /alerts numbers armed then fired (expired left out) with Re-arm only on fired; /del 1 and /rearm 2 act on that numbering",
+          "🔔 Armed: NIFTY 50 rises to ≥ <b>26,100.0</b> (now 26,010.0) · gap fill" in a_txt and a_kb["inline_keyboard"] == [[{"text": "✕ Delete", "callback_data": "d:d4d4d4d4"}]]
+          and l_txt.startswith("1. NIFTY 50 rises to ≥ <b>26,100.0</b> · armed · &lt;b&gt;\n2. NIFTY 26000 CE 22 Dec falls to ≤ <b>80.00</b> · fired 15:06 at 79.95") and "25000 PE" not in l_txt
+          and l_kb["inline_keyboard"][0] == [{"text": "✕ Delete 1", "callback_data": "d:a1a1a1a1"}] and l_kb["inline_keyboard"][1][0]["callback_data"] == "r:b2b2b2b2"
+          and ("del", "a1a1a1a1") in calls and ("rearm", "b2b2b2b2") in calls and "Deleted" in d_txt and "Re-armed" in r_txt and "Which one?" in bad, str((a_txt, l_txt, calls)))
+    p_txt = bot.handle_text("42", "/pnl")[0]; o_txt = bot.handle_text("42", "/pos")[0]; s_txt = bot.handle_text("42", "/status")[0]
+    check("phone bot: /pnl, /pos and /status read the engine and the feed",
+          "<b>Paper</b> · day net <b>₹+1,234</b>" in p_txt and "3 trades · 2W 1L" in p_txt and "long 65 NIFTY 26000 CE @ 120.50 → 116.40 · <b>₹-266</b> · stop 110.00 · target 140.00" in o_txt
+          and "NIFTY tick 0 s ago" in s_txt and "valid, 14 h left" in s_txt, str((p_txt, o_txt, s_txt)))
+    k0 = [bot.handle_text("42", "/kill")[0], bot.handle_text("42", "/kill 1111")[0], bot.handle_text("42", "/kill 2222")[0]]
+    ok_k = bot.handle_text("42", "/kill 4586")[0]
+    bot.handle_text("42", "/kill 3333"); locked = bot.handle_text("42", "/kill 4586")[0]
+    cfg2 = dict(cfg, telegram_kill_pin=""); bot2 = B.TgBot(lambda: cfg2, bot.h)
+    check("phone bot: /kill needs the PIN from alert_config.json, turns the kill switch ON only, and locks for an hour after 3 wrong PINs; no PIN configured = no /kill",
+          "Send /kill and your PIN" in k0[0] and "2 tries left" in k0[1] and "1 tries left" in k0[2] and "Kill switch ON" in ok_k and calls.count(("kill",)) == 1
+          and "locked for an hour" in locked and "/kill is off" in bot2.handle_text("42", "/kill 4586")[0], str((k0, ok_k, locked)))
+    # the network side: only your chat id, private, fresh; callbacks checked too; the PIN message deleted
+    sent = []
+    class Resp:
+        def __init__(self, o): self.o = o
+        def json(self): return self.o
+    class Http:
+        def post(self, url, json=None, timeout=None): sent.append((url.rsplit("/", 1)[-1], json)); return Resp({"ok": True})
+    bot3 = B.TgBot(lambda: cfg, bot.h, http=Http(), clock=lambda: clk[0])
+    msg = lambda chat, text, typ="private", age=1: {"update_id": 1, "message": {"message_id": 77, "date": clk[0] - age, "text": text, "chat": {"id": chat, "type": typ, "first_name": "X"}}}
+    bot3.dispatch(msg(999, "/pnl"), "T", "42"); bot3.dispatch(msg(42, "/pnl", typ="group"), "T", "42"); bot3.dispatch(msg(42, "/pnl", age=600), "T", "42")
+    stranger = len(sent)
+    bot3.dispatch({"update_id": 2, "callback_query": {"id": "q", "data": "d:a1a1a1a1", "from": {"id": 999}, "message": {"chat": {"id": 42}}}}, "T", "42")
+    stranger += len(sent)
+    bot3.dispatch(msg(42, "/pnl"), "T", "42")
+    bot3.dispatch({"update_id": 3, "callback_query": {"id": "q2", "data": "r:b2b2b2b2", "from": {"id": 42}, "message": {"chat": {"id": 42}}}}, "T", "42")
+    bot3.dispatch(msg(42, "/kill 4586"), "T", "42")
+    kinds = [k for k, _ in sent]
+    check("phone bot: another chat, a group, a command older than 2 minutes and a stranger's button press get nothing; yours get answers; the /kill message (PIN) is deleted",
+          stranger == 0 and bot3.ignored == 3 and kinds == ["sendMessage", "answerCallbackQuery", "sendMessage", "deleteMessage", "sendMessage"]
+          and sent[0][1]["chat_id"] == "42" and sent[3][1] == {"chat_id": "42", "message_id": 77} and bot3.last_private["id"] == "42", str(kinds))
+    src = open(os.path.join(HERE, "nse_tgbot.py"), encoding="utf-8").read()
+    check("phone bot: no command can place, change or close an order or turn the kill switch off (no such handler exists)",
+          not any(w in src for w in ('"/buy', '"/sell', '"/close', '"/flat', '"/exit', '"/unkill', "flatten=True", "set_kill(False")) and 'set(["kill"' not in src)
+    sv = open(SRV, encoding="utf-8").read(); al = open(os.path.join(HERE, "nse_alerts.py"), encoding="utf-8").read()
+    check("phone bot: the server starts it with the alert loop, wires kill ON without closing positions, falls back to the bot's last private chat on Connect, and the config has the switch and the PIN key",
+          "_tg_bot().start()" in sv and 'eng.set_kill(True, flatten=False, why="phone (/kill)")' in sv and 'lp.get("tok") == tok' in sv
+          and '"telegram_commands": True' in al and '"telegram_kill_pin": ""' in al)
+    # server: a phone option alert takes the current expiry and refuses a strike that is not listed
+    S = importlib.import_module("nse_chain_server"); P = importlib.import_module("nse_price_alerts")
+    import types, tempfile, shutil
+    tmp = tempfile.mkdtemp(); keep = (S._zmod, S.RUN_DATA_SOURCE, S._pa_obj)
+    try:
+        z = types.SimpleNamespace(_price_hook=None)
+        z.set_price_hook = lambda fn: setattr(z, "_price_hook", fn)
+        z.alert_contracts = lambda sym: {"expiries": ["2026-12-22", "2026-12-29"], "strikes": {"2026-12-22": [25950.0, 26000.0], "2026-12-29": [26000.0]}}
+        z.alert_key = lambda sym, typ, exp="", k=0: "NSE:NIFTY 50" if typ == "IDX" else f"NFO:{sym}{exp}{int(k)}{typ}"
+        z.alert_watch = lambda keys, price=True: {k: 100.0 for k in keys}
+        S._zmod, S.RUN_DATA_SOURCE = (lambda: z), "zerodha"
+        S._pa_obj = P.PriceAlerts(path=os.path.join(tmp, "pa.json"), send=None, worker=False)
+        r1 = S._pa_add_body({"sym": "NIFTY", "typ": "CE", "strike": 26000.0, "cond": "auto", "price": 85.0, "note": ""})[1]
+        r2 = S._pa_add_body({"sym": "NIFTY", "typ": "PE", "strike": 26010.0, "cond": "auto", "price": 85.0, "note": ""})[1]
+    finally:
+        S._zmod, S.RUN_DATA_SOURCE, S._pa_obj = keep; shutil.rmtree(tmp, ignore_errors=True)
+    check("phone bot: an option alert from the phone takes the current expiry; a strike that is not listed is refused with the expiry named",
+          r1.get("ok") and r1["alert"]["expiry"] == "2026-12-22" and r1["alert"]["label"] == "NIFTY 26000 CE 22 Dec" and r1["alert"]["cond"] == "<="
+          and not r2.get("ok") and "26010 PE is not listed for 22 Dec" in r2.get("msg", ""), str((r1, r2)))
 
 
 def test_desk_gaps_2026_12_16():

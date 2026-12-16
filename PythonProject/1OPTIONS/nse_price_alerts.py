@@ -92,11 +92,16 @@ class Channels:
             self._sess.pop(name, None)
             return self._s(name).post(url, timeout=8, **kw)
 
-    def _telegram(self, title: str, body: str, cfg: Dict[str, Any]):
+    def _telegram(self, title: str, body: str, cfg: Dict[str, Any], ids: Optional[List[str]] = None):
         chat = cfg.get("telegram_chat_id") or cfg.get("chat_id")
         txt = f"🔔 <b>{html.escape(title, quote=False)}</b>\n{html.escape(body, quote=False)}"
-        r = self._post("telegram", f"https://api.telegram.org/bot{cfg['telegram_token']}/sendMessage",
-                       json={"chat_id": chat, "text": txt, "parse_mode": "HTML"})
+        p = {"chat_id": chat, "text": txt, "parse_mode": "HTML"}
+        if ids:                                   # one tap to arm it again or delete it (the server's bot answers: nse_tgbot.py)
+            many = len(ids) > 1
+            p["reply_markup"] = {"inline_keyboard": [[{"text": f"↻ Re-arm{f' {n}' if many else ''}", "callback_data": f"r:{i}"},
+                                                      {"text": f"✕ Delete{f' {n}' if many else ''}", "callback_data": f"d:{i}"}]
+                                                     for n, i in enumerate(ids[:8], 1)]}
+        r = self._post("telegram", f"https://api.telegram.org/bot{cfg['telegram_token']}/sendMessage", json=p)
         return r.status_code == 200, "" if r.status_code == 200 else f"HTTP {r.status_code}"
 
     def _ntfy(self, title: str, body: str, url: str):
@@ -105,7 +110,7 @@ class Channels:
                                                           "priority": 5, "tags": ["rotating_light"]})
         return r.status_code == 200, "" if r.status_code == 200 else f"HTTP {r.status_code}"
 
-    def send(self, title: str, body: str) -> Dict[str, Dict[str, Any]]:
+    def send(self, title: str, body: str, ids: Optional[List[str]] = None) -> Dict[str, Dict[str, Any]]:
         """Send to every channel that is set up, in parallel. {channel: {ok, ms, err}}; {} when none is set up."""
         st, cfg = self.status(), self._cfg_fn()
         jobs = {}
@@ -118,7 +123,7 @@ class Channels:
                 ok, err = False, f"{type(e).__name__}: {str(e)[:80]}"
             return {"ok": ok, "ms": round((time.time() - t0) * 1000), "err": err}
         if st["telegram"]["on"]:
-            jobs["telegram"] = self._pool.submit(run, self._telegram, title, body, cfg)
+            jobs["telegram"] = self._pool.submit(run, self._telegram, title, body, cfg, ids)
         if st["ntfy"]["on"]:
             jobs["ntfy"] = self._pool.submit(run, self._ntfy, title, body, st["ntfy"]["url"])
         return {k: f.result() for k, f in jobs.items()}
@@ -309,7 +314,7 @@ class PriceAlerts:
         title = texts[0]["title"] if len(texts) == 1 else f"{len(texts)} price alerts"
         body = "\n".join(t["body"] for t in texts)
         try:
-            res = self._send(title, body) if self._send else {}
+            res = self._send(title, body, [r["id"] for r in batch]) if self._send else {}
         except Exception as e:  # noqa: BLE001
             res = {"error": {"ok": False, "ms": 0, "err": f"{type(e).__name__}: {e}"}}
         with self._lock:

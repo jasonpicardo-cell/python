@@ -7541,6 +7541,10 @@ def _pa_start():
         _zmod().set_price_hook(_pa().on_tick)
     except Exception as e:  # noqa: BLE001
         print(f"[price-alerts] hook not set: {e}")
+    try:
+        _tg_bot().start()                      # phone commands: polls Telegram, answers only your chat id
+    except Exception as e:  # noqa: BLE001
+        print(f"[tg-bot] not started: {e}")
     threading.Thread(target=_pa_tick_loop, name="price-alerts-keep", daemon=True).start()
 
 
@@ -7568,6 +7572,99 @@ def _pa_get(path, qs):
     return {"error": "unknown"}
 
 
+def _pa_add_body(body):
+    """Add one alert from the page (sym / typ / expiry / strike, or the chart's key) or the phone bot. (HTTP status, reply)."""
+    if RUN_DATA_SOURCE != "zerodha":
+        return 200, {"ok": False, "msg": "price alerts need DATA_SOURCE=zerodha (the Kite stream)"}
+    pa, z = _pa(), _zmod()
+    if body.get("key"):                         # from the chart's +: whatever is charted (index, option, future)
+        import re as _re_pa
+        if not _re_pa.match(r"^(NFO:|NSE:)?[A-Z0-9 ]{3,30}$", str(body["key"])):
+            return 400, {"ok": False, "msg": "bad instrument"}
+        m = z.alert_meta(str(body["key"]))
+        if not m:
+            return 200, {"ok": False, "msg": "alerts cover the indices and their options and futures"}
+        key, sym, typ, exp, k = m["key"], m["sym"], m["typ"], m["expiry"], m["strike"]
+    else:
+        sym, typ = str(body.get("sym") or "").upper(), str(body.get("typ") or "IDX").upper()
+        if sym not in ("NIFTY", "BANKNIFTY") or typ not in ("IDX", "CE", "PE"):
+            return 400, {"ok": False, "msg": "bad index or contract type"}
+        exp = str(body.get("expiry") or "") if typ != "IDX" else ""
+        try:
+            k = float(body.get("strike") or 0) if typ != "IDX" else None
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "msg": "bad strike"}
+        if typ != "IDX" and not exp:            # the phone: the current expiry
+            c = z.alert_contracts(sym) or {}
+            if not c.get("expiries"):
+                return 200, {"ok": False, "msg": "instrument list not available (Kite not connected?)"}
+            exp = c["expiries"][0]
+            if k not in (c.get("strikes") or {}).get(exp, []):
+                return 200, {"ok": False, "msg": f"{sym} {int(k) if k == int(k) else k} {typ} is not listed for {_pa_label(sym, 'FUT', exp).split(' FUT ')[-1]}"}
+        key = z.alert_key(sym, typ, exp, k or 0)
+    if not key:
+        return 200, {"ok": False, "msg": "that contract is not listed"}
+    ltp = (z.alert_watch([key]) or {}).get(key)
+    if getattr(z, "_price_hook", None) is None:
+        z.set_price_hook(pa.on_tick)
+    return 200, pa.add(key, _pa_label(sym, typ, exp, k), str(body.get("cond") or "auto"), body.get("price"), ltp=ltp,
+                       note="".join(ch for ch in str(body.get("note") or "")[:120] if ch.isprintable()), sym=sym, typ=typ, expiry=exp, strike=k)
+
+
+def _pa_rearm(aid):
+    pa = _pa()
+    r0 = next((x for x in pa.view() if x.get("id") == aid), None)
+    ltp = None
+    if r0 and RUN_DATA_SOURCE == "zerodha":
+        try:
+            ltp = (_zmod().alert_watch([r0["key"]]) or {}).get(r0["key"])
+        except Exception:  # noqa: BLE001
+            ltp = None
+    return pa.rearm(aid, ltp)
+
+
+_tg_bot_obj = None
+
+
+def _tg_status():
+    z, pa = _zmod(), _pa()
+    st = z.status() if RUN_DATA_SOURCE == "zerodha" else {}
+    ik = (getattr(z, "_idx_key", {}) or {}).get("NIFTY")
+    t = ((getattr(z, "_ticks", {}) or {}).get(ik) or {}).get("ts") if ik else None
+    tok = st.get("token") or {}
+    eng = _trade_engine()
+    today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
+    rows = pa.view()
+    ch = pa.channels.status()
+    return {"streaming": bool(st.get("streaming")), "tick_age": (time.time() - t) if t else None,
+            "token": (f"valid, {tok.get('expires_in_h')} h left" if tok.get("valid") else tok.get("reason") or "–"),
+            "mode": (eng.cfg.mode.upper() + (" · kill switch ON" if eng.kill else "") + (" · halted" if eng.halt else "")) if eng else "engine off",
+            "armed": sum(1 for r in rows if r.get("state") == "armed"),
+            "fired_today": sum(1 for r in rows if r.get("fired_at") and time.strftime("%Y-%m-%d", time.gmtime(r["fired_at"] + 19800)) == today),
+            "channels": " · ".join(k for k in ("telegram", "ntfy") if ch[k]["on"]) or "none"}
+
+
+def _tg_kill():
+    eng = _trade_engine()
+    if eng is None:
+        return {"ok": False, "msg": "the Scalping engine is not running"}
+    return eng.set_kill(True, flatten=False, why="phone (/kill)")
+
+
+def _tg_bot():
+    """The phone bot (nse_tgbot.py): alerts and read-only commands, plus /kill with the PIN. Your chat id only."""
+    global _tg_bot_obj
+    if _tg_bot_obj is None:
+        import nse_tgbot as _ntb
+        pa = _pa()
+        eng_state = lambda: (_trade_engine().state() if _trade_engine() is not None else None)        # noqa: E731
+        _tg_bot_obj = _ntb.TgBot(nse_alerts.load_config, {
+            "alert_add": lambda sp: _pa_add_body({"sym": sp["sym"], "typ": sp["typ"], "strike": sp["strike"], "cond": sp["cond"],
+                                                  "price": sp["price"], "note": sp["note"]})[1],
+            "alerts": pa.view, "delete": pa.delete, "rearm": _pa_rearm, "state": eng_state, "status": _tg_status, "kill": _tg_kill})
+    return _tg_bot_obj
+
+
 def _pa_post(h, path, body):
     """POST /api/palerts/{add,del,test,ntfy}: same-origin page only (Origin check + X-Trade-Intent)."""
     why = _trade_guard(h, False) or (None if h.headers.get("X-Trade-Intent") == "1" else "missing X-Trade-Intent header")
@@ -7578,55 +7675,14 @@ def _pa_post(h, path, body):
     _pa_start()
     act = path[len("/api/palerts/"):]
     if act == "add":
-        if RUN_DATA_SOURCE != "zerodha":
-            h._send_json({"ok": False, "msg": "price alerts need DATA_SOURCE=zerodha (the Kite stream)"})
-            return
-        z = _zmod()
-        if body.get("key"):                         # from the chart's +: whatever is charted (index, option, future)
-            import re as _re_pa
-            if not _re_pa.match(r"^(NFO:|NSE:)?[A-Z0-9 ]{3,30}$", str(body["key"])):
-                h._send_json({"ok": False, "msg": "bad instrument"}, status=400)
-                return
-            m = z.alert_meta(str(body["key"]))
-            if not m:
-                h._send_json({"ok": False, "msg": "alerts cover the indices and their options and futures"})
-                return
-            key, sym, typ, exp, k = m["key"], m["sym"], m["typ"], m["expiry"], m["strike"]
-        else:
-            sym, typ = str(body.get("sym") or "").upper(), str(body.get("typ") or "IDX").upper()
-            if sym not in ("NIFTY", "BANKNIFTY") or typ not in ("IDX", "CE", "PE"):
-                h._send_json({"ok": False, "msg": "bad index or contract type"}, status=400)
-                return
-            exp = str(body.get("expiry") or "") if typ != "IDX" else ""
-            try:
-                k = float(body.get("strike") or 0) if typ != "IDX" else None
-            except (TypeError, ValueError):
-                h._send_json({"ok": False, "msg": "bad strike"}, status=400)
-                return
-            key = z.alert_key(sym, typ, exp, k or 0)
-        if not key:
-            h._send_json({"ok": False, "msg": "that contract is not listed"})
-            return
-        ltp = (z.alert_watch([key]) or {}).get(key)
-        if typ == "IDX" and getattr(z, "_price_hook", None) is None:
-            z.set_price_hook(pa.on_tick)
-        r = pa.add(key, _pa_label(sym, typ, exp, k), str(body.get("cond") or "auto"), body.get("price"), ltp=ltp,
-                   note="".join(ch for ch in str(body.get("note") or "")[:120] if ch.isprintable()), sym=sym, typ=typ, expiry=exp, strike=k)
-        h._send_json(r)
+        st, r = _pa_add_body(body)
+        h._send_json(r, status=st)
         return
     if act == "del":
         h._send_json({"ok": True, "n": pa.delete(str(body.get("id") or ""))})
         return
     if act == "rearm":
-        aid = str(body.get("id") or "")
-        r0 = next((x for x in pa.view() if x.get("id") == aid), None)
-        ltp = None
-        if r0 and RUN_DATA_SOURCE == "zerodha":
-            try:
-                ltp = (_zmod().alert_watch([r0["key"]]) or {}).get(r0["key"])
-            except Exception:  # noqa: BLE001
-                ltp = None
-        h._send_json(pa.rearm(aid, ltp))
+        h._send_json(_pa_rearm(str(body.get("id") or "")))
         return
     if act == "test":
         res = pa.channels.send("Test alert", f"1OPTIONS phone alert test · {time.strftime('%H:%M:%S', time.gmtime(time.time() + 19800))}")
@@ -7644,6 +7700,9 @@ def _pa_post(h, path, body):
             return
         tok = str(body.get("token") or "").strip()
         r = nse_alerts.telegram_find_chat(tok)
+        lp = getattr(_tg_bot_obj, "last_private", None)
+        if not r.get("ok") and r.get("bot") and lp and lp.get("tok") == tok and time.time() - lp.get("t", 0) < 900:
+            r = {"ok": True, "bot": r["bot"], "chat_id": lp["id"], "name": lp.get("name", "")}      # the bot loop read your 'hi' first
         if not r.get("ok"):
             h._send_json({"ok": False, "msg": r.get("msg"), "bot": r.get("bot", "")})
             return

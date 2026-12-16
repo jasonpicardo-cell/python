@@ -56,6 +56,8 @@ ALERT_CONFIG_TEMPLATE = {
     "trade_events": True,      # the Scalping engine's exits, refusals, halts and stale prices: true, "live" (live only) or false
     "chain_alerts": False,     # the PCR / OI wall / max pain / VIX change messages below (off: they are context, not calls)
     "ntfy_url": "",            # optional: an ntfy topic URL for the price alerts; the page can make one (price_alerts.json)
+    "telegram_commands": True, # the bot answers your chat id: /alert /alerts /pnl /pos /status (nse_tgbot.py)
+    "telegram_kill_pin": "",   # /kill <PIN> from the phone switches the kill switch ON; empty = /kill off
 }
 
 # in-memory state: last-alerted values per symbol, so we only alert on
