@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot, test_level_eval):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot, test_level_eval, test_vwap_eval):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6911,6 +6911,37 @@ console.log(JSON.stringify({a, b, c, e, g, h}));""")
           and "Clear fired and expired" in o["b"] and 'data-pa="rearm" data-id="a"' in o["b"] and 'data-pa="rearm" data-id="b"' not in o["b"] and "No channel set up" in o["c"] and "Set up ntfy" in o["c"] and "DATA_SOURCE=zerodha" in o["e"]
           and 'input data-tg type="password"' in o["a"] and 'data-pa="tg"' in o["a"] and "press Start" in o["a"]
           and "Telegram ✓ @desk_bot" in o["g"] and 'data-pa="tgoff"' in o["g"] and "(env file)" in o["h"] and "tgoff" not in o["h"], err or (o and o["b"][:400]))
+
+
+def test_vwap_eval():
+    """2026-12-16: vwap_eval.py, distance from the equal-weight VWAP: back towards it or further away? The test of the
+    test: in a random walk both measures read nothing, and the t-statistic sums each date (a mean per date weighted days
+    by their future and showed +9 bp, t 15, in a random walk)."""
+    import importlib, random as _r, statistics as _st
+    from datetime import date, timedelta
+    sys.path.insert(0, HERE)
+    V = importlib.import_module("vwap_eval")
+    rng = _r.Random(1); rs = []
+    for k in range(300):
+        px, g = 20000.0, []
+        for m in range(375):
+            o = px; px += rng.gauss(0, 8); g.append((o, max(o, px), min(o, px), px))
+        rs += V.day_reads("NIFTY", date(2020, 1, 1) + timedelta(days=k), g, 14.0)
+    far = [r for r in rs if r["dsig"] >= 0.35]
+    m, t, n = V.per_date_t(far, "f30")
+    by = {}
+    for r in far:
+        by.setdefault(r["d"], []).append(r["f30"])
+    pm = [_st.fmean(v) for v in by.values()]
+    t_old = _st.fmean(pm) / (_st.pstdev(pm) / len(pm) ** 0.5)
+    yy = _st.fmean(r["y"] for r in far)
+    check("vwap_eval: in a random walk, far-from-VWAP reads show no pull (30-min move ~0, t within 3; back to VWAP first ~50%), where a mean per date would have shown one",
+          abs(t) < 3 and abs(m) < 2 and abs(yy - 0.5) < 0.04 and t_old > 4 and n > 200, f"m {m:.2f} t {t:.1f} old t {t_old:.1f} y {yy:.3f} n {n}")
+    vw = importlib.import_module("nse_autotrade").vwap_bands
+    g = [(100.0 + i, 101.0 + i, 99.0 + i, 100.0 + i) for i in range(40)]
+    r0 = V.day_reads("NIFTY", date(2020, 1, 1), g, 14.0)[0]
+    check("vwap_eval: reads start at the 09:20 close, use the page's equal-weight VWAP, and price above VWAP means towards = down",
+          r0["m"] == 5 and r0["s"] == -1 and abs(r0["dsig"] - (g[5][3] - vw([{"h": b[1], "l": b[2], "c": b[3]} for b in g])[0][5]) / (100.0 * 0.14 / 252 ** 0.5)) < 1e-9, str(r0))
 
 
 def test_level_eval():
