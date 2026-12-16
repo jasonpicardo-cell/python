@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6633,6 +6633,18 @@ console.log(JSON.stringify({ ev: coil([{ date: iso(0), label: 'RBI policy (10:00
           o is not None and o["mon"] == ["2026-12-29", "2027-1-25", "2027-2-23", "2027-3-30"] and o["fb"][0] == "2026-12-29" and o["fb"][1] == "2027-1-26", err or str(o and o["mon"]))
     check("widgets 18: the Murrey frame always covers the swing and the price; Ashtakavarga scores all 12 signs",
           o is not None and o["bad"] == 0 and len(o["bind"]) == 12 and sum(o["bind"]) == o["rules"] and sum(1 for x in o["bind"] if x) > 9, err or str(o)[:400])
+
+
+def test_controls_bar_steady():
+    """2026-12-16: on a 12.7-inch Chrome tablet (1280 px wide) the page jumped 19 px every poll. The ops strip's text
+    (age, ticks, latency) changed width by a few pixels, which wrapped the controls bar onto a second line and back.
+    The strip is a fixed-width, one-line box, so its text can never re-wrap the bar."""
+    d = open(DASH, encoding="utf-8").read()
+    m = re.search(r'<span id="opsStrip" style="([^"]*)"', d)
+    st = m.group(1) if m else ""
+    check("controls bar: the ops strip is a fixed-width one-line box (flex:none, width, nowrap, overflow hidden), so live text cannot wrap the bar",
+          all(x in st for x in ("display:inline-block", "flex:none", "width:300px", "white-space:nowrap", "overflow:hidden", "tabular-nums")), st)
+    check("controls bar: the clipped text stays readable in the strip's tooltip", "el.title = el.textContent +" in _js_func(d, "_opsTick"))
 
 
 if __name__ == "__main__":

@@ -2511,7 +2511,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       <button class="btn" id="audioUnlockBtn" style="font-size:9px;padding:1px 7px;margin-right:4px;" title="Chrome blocks speech until the page is clicked. Press this once on EVERY computer to enable audio there.">🔈 enable audio</button>
       <button class="btn" id="audioReportBtn" style="font-size:9px;padding:1px 7px;margin-right:4px;" title="Show the audio readiness of every connected system">🩺 systems</button>
       <button class="btn" id="voiceTestBtn" style="font-size:9px;padding:1px 7px;margin-right:6px;" title="Speak a test alert through the full path (claim + speech) and show exactly what happened on this machine">🔊 test</button>
-      <span id="opsStrip" style="font-size:9px;color:var(--muted,#789);margin:0 4px;" title="Data freshness"></span>
+      <span id="opsStrip" style="font-size:9px;color:var(--muted,#789);margin:0 4px;display:inline-block;flex:none;width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;vertical-align:middle;" title="Data freshness"></span>
       <button class="btn" id="backupBtn" style="font-size:9px;padding:2px 7px;" title="Download ALL app data (watchlist, journal, scorecard, alerts, settings) as JSON — do this weekly; it auto-reminds">💾</button>
       <button class="btn" id="restoreBtn" style="font-size:9px;padding:2px 7px;" title="Restore from a backup JSON">📥</button>
       <input type="file" id="restoreFile" accept="application/json" style="display:none;">
@@ -11953,7 +11953,9 @@ body.compact-esoteric .lore-decorative { display: none !important; }
       (lat ? ` · ⚡${lat}ms` : '') + cacheTxt +
       (err ? ` · <span style="color:var(--neg,#ef5350);">⚠${err}</span>` : '') ;
     el.style.color = stale ? 'var(--neg,#ef5350)' : 'var(--muted,#789)';
-    el.title = 'Data freshness: chain age · last fetch latency · error count this session' + (stale ? ' — STALE: check auto-refresh/server' : '');
+    // A fixed-width box (see the markup): this text changes every second, and when its width moved a few pixels the
+    // controls bar wrapped onto a second line and back, so the whole page jumped 19 px every poll at ~1280 px wide (tablets).
+    el.title = el.textContent + '\nData freshness: chain age · last fetch latency · error count this session' + (stale ? ' — STALE: check auto-refresh/server' : '');
   }
   setInterval(_opsTick, 1000);
 
