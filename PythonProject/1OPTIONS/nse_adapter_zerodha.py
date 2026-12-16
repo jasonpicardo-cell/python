@@ -1735,6 +1735,26 @@ def alert_key(symbol: str, typ: str, expiry: str = "", strike: float = 0) -> Opt
     return node.get(typ)
 
 
+def alert_meta(key: str) -> Optional[Dict[str, Any]]:
+    """What a stream key is, for an alert set from the chart: {key, sym, typ (IDX / CE / PE / FUT), expiry, strike};
+    None unless it is an index of _INDEX_SPEC or one of their options / futures. Instrument list only."""
+    if not key or not connect():
+        return None
+    k = key if ":" in key else "NFO:" + key
+    for sym, ik in list(_idx_key.items()):
+        if ik == k and sym in _INDEX_SPEC:
+            return {"key": k, "sym": sym, "typ": "IDX", "expiry": "", "strike": None}
+    m = _meta_of.get(k)
+    if m and m.get("under") in _WANT_NAMES:
+        return {"key": k, "sym": m["under"], "typ": m["typ"], "expiry": m["expiry"], "strike": float(m["strike"])}
+    if _kind.get(k) == "FUT":
+        for (_x, nm), lst in list(_futs.items()):
+            for e, kk in lst:
+                if kk == k and nm in _WANT_NAMES:
+                    return {"key": k, "sym": nm, "typ": "FUT", "expiry": e, "strike": None}
+    return None
+
+
 def alert_watch(keys: List[str], price: bool = True) -> Dict[str, Optional[float]]:
     """Stream these keys (no-op for those already streaming) and, with `price`, return their last price; a contract
     not yet streaming costs one quote call for its first price. Without `price` no REST call at all."""

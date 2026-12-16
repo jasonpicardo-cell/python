@@ -2408,6 +2408,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
   .sc-log div { padding: 2px 0; border-bottom: 1px solid var(--border-soft); }
   .sc-anlctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; font-size: 11px; } .sc-anlctl button.on { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 700; } .sc-anlctl .sep { width: 10px; }
   .sc-paform { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; font-size: 11px; } .sc-paform input { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 3px 5px; font-size: 11.5px; } .sc-paform input[data-pf=px] { width: 90px; } .sc-paform input[data-pf=note] { width: 170px; } .sc-pach input { background: var(--panel-3); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px; font-size: 11px; }
+  .sc-chartwrap svg .sc-paplus, .sc-chartwrap svg .sc-paplus *, .sc-chartwrap svg [data-pal], .sc-chartwrap svg [data-pal] * { pointer-events: all; cursor: pointer; } #scChart .sc-paplus:hover circle { stroke: var(--accent); stroke-width: 1.5; }   /* the chart's + (phone alert) and 🔔 labels take clicks; the rest of the drawing does not */
   .sc-pach { border: 1px solid var(--border-soft); border-radius: 4px; padding: 6px 8px; margin: 0 0 10px; font-size: 11px; line-height: 1.7; } .sc-pach code { background: var(--sc-sunk); padding: 0 4px; border-radius: 3px; user-select: all; }   /* phone price alerts */
   .sc-tlive { border: 1px solid var(--border-soft); border-radius: 4px; padding: 6px 8px; margin: 0 0 12px; font-size: 11px; line-height: 1.6; } .sc-tlive .pg { display: inline-block; width: 90px; height: 6px; background: var(--sc-sunk); border-radius: 3px; vertical-align: middle; margin: 0 6px; overflow: hidden; } .sc-tlive .pg i { display: block; height: 100%; background: var(--accent); }   /* Analytics: range / mode picker and the trend rule's forward log */
   .sc-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px 14px; margin-bottom: 12px; }
@@ -36728,6 +36729,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     for (const b of vis) { if (b.l < lo) lo = b.l; if (b.h > hi) hi = b.h; }
     const span = Math.max(hi - lo, (hi + lo) / 2 * 0.0008, 0.3);
     const lines = scLines(T); SC.lines = lines;
+    for (const ln of scPaLines(T)) lines.push(ln);                         // armed phone alerts on this instrument
     let flo = lo, fhi = hi;
     if (SC.drag && SC.drag.scale) { flo = SC.drag.scale.lo; fhi = SC.drag.scale.hi; }
     else {
@@ -36801,7 +36803,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       }
       const yy = y(price), w = txt.length * 6.1 + 12;
       s += `<line x1="${x0}" x2="${x1}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="${ln.col}" stroke-width="${ln.drag ? 1.4 : 1}"${ln.dash ? ` stroke-dasharray="${ln.dash}"` : ''} opacity="${ln.drag ? 1 : .85}"/>`;
-      s += `<g${ln.drag ? ` class="sc-h" data-h="${ln.id}"` : ''}>${ln.drag ? `<rect x="${x0}" y="${(yy - 8).toFixed(1)}" width="${x1 - x0}" height="16" fill="transparent"/>` : ''}` +
+      s += `<g${ln.drag ? ` class="sc-h" data-h="${ln.id}"` : ''}${ln.pa ? ` data-pal="${ln.pa}" style="cursor:pointer"` : ''}>${ln.drag ? `<rect x="${x0}" y="${(yy - 8).toFixed(1)}" width="${x1 - x0}" height="16" fill="transparent"/>` : ''}` +
            `<rect x="${x0 + 6}" y="${(yy - 9).toFixed(1)}" width="${w.toFixed(0)}" height="14" rx="3" fill="var(--c-chip)" stroke="${ln.col}"/>` +
            `<text x="${x0 + 12}" y="${(yy + 2).toFixed(1)}" fill="${ln.col}" font-size="10">${ln.drag ? '⇕ ' : ''}${txt}</text></g>`;
       s += `<rect x="${x1 + 1}" y="${(yy - 7).toFixed(1)}" width="${R - 3}" height="14" fill="${ln.col}"/><text x="${x1 + 5}" y="${(yy + 3).toFixed(1)}" fill="var(--c-ink)" font-size="10" font-weight="600">${price.toFixed(dec2)}</text>`;
@@ -36898,18 +36900,22 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     vis.forEach((b, i) => { if (i % every === 0) s += `<text x="${bx(i).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--c-time)" font-size="9.5">${scTLab(b.t, tf)}</text>`; });
     // crosshair + readout
     let rb = lastB, tipOn = false, tipPx = null;
-    const hv = SC.hover;
-    if (hv && !SC.drag && hv.x >= x0 && hv.x <= x1) {
+    const hv = SC.hover, onAxis = hv && !SC.drag && !SC.panDrag && hv.x > x1 && hv.x <= W;
+    if (hv && !SC.drag && (onAxis || (hv.x >= x0 && hv.x <= x1))) {
       const i = Math.max(0, Math.min(nv - 1, Math.floor((hv.x - x0) / step) - off));
       rb = vis[i]; const cx = bx(i);
-      s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/>`;
+      if (!onAxis) s += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${TOP}" y2="${H - BOT}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/>`;
+      if (hv.y >= TOP && hv.y <= TOP + pH && !SC.pan) {                   // + : a phone alert at this price (not while looking back)
+        const pv = flo + (fhi - flo) * (1 - (hv.y - TOP) / pH), px = Math.round(pv * 20) / 20, cy = hv.y.toFixed(1);
+        s += `<g class="sc-paplus" data-paplus="${px}"><title>Phone alert at ${px.toFixed(dec2)}</title><rect x="${x1 - 22}" y="${(hv.y - 9).toFixed(1)}" width="20" height="18" fill="transparent"/><circle cx="${x1 - 11}" cy="${cy}" r="8" fill="var(--c-xbg)" stroke="var(--c-mid)" stroke-width=".5"/><path d="M${x1 - 15} ${cy}h8M${x1 - 11} ${(hv.y - 4).toFixed(1)}v8" stroke="var(--c-xtx)" stroke-width="1.6"/></g>`;
+      }
       if (hv.y >= TOP && hv.y <= TOP + pH) {
         const pv = flo + (fhi - flo) * (1 - (hv.y - TOP) / pH);
         s += `<line x1="${x0}" x2="${x1}" y1="${hv.y.toFixed(1)}" y2="${hv.y.toFixed(1)}" stroke="var(--c-mid)" opacity=".35" stroke-dasharray="3,3"/><rect x="${x1 + 1}" y="${(hv.y - 7).toFixed(1)}" width="${R - 3}" height="14" rx="2" fill="var(--c-xbg)" stroke="var(--c-mid)" stroke-width=".5"/><text x="${x1 + 5}" y="${(hv.y + 3).toFixed(1)}" fill="var(--c-xtx)" font-size="10" font-weight="700">${pv.toFixed(dec2)}</text>`;   // crosshair price tag: bold white on a black chip in both themes (--c-xbg / --c-xtx)
         tipPx = pv;
       }
     }
-    if (hv && !SC.drag && hv.x >= x0 && hv.x <= x1 && rb && hv.cx != null) {
+    if (hv && !SC.drag && !onAxis && hv.x >= x0 && hv.x <= x1 && rb && hv.cx != null) {
       tipOn = true;
       _ohlcTip(_ohlcTipHtml((tf < SC_DAY && _ohlcTipDay(rb.t) ? _ohlcTipDay(rb.t) + ' · ' : '') + scTLab(rb.t, tf, true), rb.o, rb.h, rb.l, rb.c, dec2, tipPx), hv.cx, hv.cy);
     }
@@ -37379,6 +37385,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       for (const r of (was ? SC.pa.rows : [])) { const o = was.find(x => x.id === r.id); if (o && o.state === 'armed' && (r.state === 'fired' || r.state === 'sending')) showToast(`🔔 ${escapeHtml(r.label)} ${r.cond === '>=' ? '≥' : '≤'} ${scNum(r.price)} · at ${scNum(r.fired_px)}`); }
     } catch (_) { SC.pa.at = Date.now(); } finally { SC.pa.busy = false; }
     try { scRenderDock(); } catch (_) {}
+    try { scQueueDraw(); } catch (_) {}                                  // 🔔 lines follow the alerts
   }
   async function scPaCtr(sym) {
     if (SC.pa.ctr[sym] && Date.now() - SC.pa.ctr[sym].at < 600000) return SC.pa.ctr[sym];
@@ -37485,6 +37492,34 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       const r = await scPaApi('ntfy', { off: a === 'ntfyoff' }); if (r.channels) SC.pa.ch = r.channels;
     }
     await scPaFetch();
+  }
+  // the chart's side of the phone alerts: armed levels as 🔔 lines, + on the crosshair to add one, click a 🔔 label to delete
+  function scPaOn(r, T) {
+    if (!T || r.state !== 'armed') return false;
+    if (T.kind === 'SPOT') return r.typ === 'IDX' && r.sym === (state.symbol || 'NIFTY');
+    return !!T.inst && String(r.key).replace(/^NFO:/, '') === String(T.inst).replace(/^NFO:/, '');
+  }
+  function scPaLines(T) {
+    return (SC.pa.rows || []).filter(r => scPaOn(r, T)).map(r => ({ id: 'pa' + r.id, pa: r.id, price: r.price, col: SC_AMB, dash: '2,3', drag: false,
+      label: () => `🔔 ${r.cond === '>=' ? '≥' : '≤'} ${scNum(r.price, T.kind === 'SPOT' ? 1 : 2)}${r.note ? ' · ' + escapeHtml(r.note.slice(0, 30)) : ''}` }));
+  }
+  async function scPaChartAdd(px) {
+    const T = scChartTarget(); if (!T || !(px > 0)) return;
+    if (T.kind === 'SPOT' && !/^(NIFTY|BANKNIFTY)$/.test(state.symbol || 'NIFTY')) { scMsg('Phone alerts cover NIFTY and BANKNIFTY', true); return; }
+    const name = T.kind === 'SPOT' ? (state.symbol === 'BANKNIFTY' ? 'NIFTY BANK' : 'NIFTY 50') : (T.label || scNameOf(T.inst));
+    const v = prompt(`Phone alert: ${name} reaches (rises to it if above the price now, else falls to it).\nAdd a note after a space if you like.`, String(px));
+    if (v == null) return;
+    const m = /^\s*([\d.,]+)\s*(.*)$/.exec(v), lvl = m ? parseFloat(m[1].replace(/,/g, '')) : NaN;
+    if (!(lvl > 0)) { scMsg('Not a price: no alert set', true); return; }
+    const r = await scPaApi('add', T.kind === 'SPOT' ? { sym: state.symbol || 'NIFTY', typ: 'IDX', price: lvl, cond: 'auto', note: m[2] || '' } : { key: T.inst, price: lvl, cond: 'auto', note: m[2] || '' });
+    if (r.ok) { scMsg(`📱 Alert armed: ${r.alert.label} ${r.alert.cond === '>=' ? 'rises to ≥' : 'falls to ≤'} ${scNum(r.alert.price)}${SC.pa.ch && !SC.pa.ch.ntfy.on && !SC.pa.ch.telegram.on ? ' · no phone channel set up (📱 Alerts tab)' : ''}`, false); SC.pa.rows = (SC.pa.rows || []).concat([r.alert]); scQueueDraw(); }
+    else scMsg(r.msg || 'alert not set', true);
+    scPaFetch();
+  }
+  async function scPaChartDel(id) {
+    const r0 = (SC.pa.rows || []).find(x => x.id === id); if (!r0) return;
+    if (!confirm(`Delete the phone alert ${r0.label} ${r0.cond === '>=' ? '≥' : '≤'} ${scNum(r0.price)}?`)) return;
+    await scPaApi('del', { id }); SC.pa.rows = (SC.pa.rows || []).filter(x => x.id !== id); scQueueDraw(); scPaFetch();
   }
   function scPaField(e, body) {
     const el = e.target.closest('[data-pf]'); if (!el) return;
@@ -38092,6 +38127,12 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     // chart: drag a bracket line, hover for the crosshair, wheel to zoom
     const svg = $sc('scChart');
     svg.addEventListener('pointerdown', e => {
+      const pp = e.target.closest('[data-paplus]'), pl = e.target.closest('[data-pal]');
+      if ((pp || pl) && e.button === 0) { e.preventDefault(); e.stopPropagation(); const v = pp ? +pp.dataset.paplus : pl.dataset.pal; setTimeout(() => pp ? scPaChartAdd(v) : scPaChartDel(v), 0); return; }
+      if (e.pointerType !== 'mouse' && SC.geom && !SC.pan) {               // touch (tablet): no hover, so a tap on the price axis is the +
+        const G = SC.geom, rr = svg.getBoundingClientRect(), mx = e.clientX - rr.left, my = e.clientY - rr.top;
+        if (mx > G.x1 && my >= G.TOP && my <= G.TOP + G.pH) { e.preventDefault(); const pv = G.lo + (G.hi - G.lo) * (1 - (my - G.TOP) / G.pH); setTimeout(() => scPaChartAdd(Math.round(pv * 20) / 20), 0); return; }
+      }
       const g = e.target.closest('[data-h]');
       if (!g && SC.geom && e.button === 0) {                          // drag the chart sideways to look back
         SC.panDrag = { x: e.clientX, pan: SC.pan || 0, step: SC.geom.step };

@@ -7503,6 +7503,8 @@ def _pa_label(sym, typ, expiry="", strike=None):
         d = _dt.date.fromisoformat(expiry).strftime("%-d %b")
     except ValueError:
         d = expiry
+    if typ == "FUT":
+        return f"{sym} FUT {d}"
     k = float(strike or 0)
     return f"{sym} {int(k) if k == int(k) else k} {typ} {d}"
 
@@ -7579,18 +7581,29 @@ def _pa_post(h, path, body):
         if RUN_DATA_SOURCE != "zerodha":
             h._send_json({"ok": False, "msg": "price alerts need DATA_SOURCE=zerodha (the Kite stream)"})
             return
-        sym, typ = str(body.get("sym") or "").upper(), str(body.get("typ") or "IDX").upper()
-        if sym not in ("NIFTY", "BANKNIFTY") or typ not in ("IDX", "CE", "PE"):
-            h._send_json({"ok": False, "msg": "bad index or contract type"}, status=400)
-            return
-        exp = str(body.get("expiry") or "") if typ != "IDX" else ""
-        try:
-            k = float(body.get("strike") or 0) if typ != "IDX" else None
-        except (TypeError, ValueError):
-            h._send_json({"ok": False, "msg": "bad strike"}, status=400)
-            return
         z = _zmod()
-        key = z.alert_key(sym, typ, exp, k or 0)
+        if body.get("key"):                         # from the chart's +: whatever is charted (index, option, future)
+            import re as _re_pa
+            if not _re_pa.match(r"^(NFO:|NSE:)?[A-Z0-9 ]{3,30}$", str(body["key"])):
+                h._send_json({"ok": False, "msg": "bad instrument"}, status=400)
+                return
+            m = z.alert_meta(str(body["key"]))
+            if not m:
+                h._send_json({"ok": False, "msg": "alerts cover the indices and their options and futures"})
+                return
+            key, sym, typ, exp, k = m["key"], m["sym"], m["typ"], m["expiry"], m["strike"]
+        else:
+            sym, typ = str(body.get("sym") or "").upper(), str(body.get("typ") or "IDX").upper()
+            if sym not in ("NIFTY", "BANKNIFTY") or typ not in ("IDX", "CE", "PE"):
+                h._send_json({"ok": False, "msg": "bad index or contract type"}, status=400)
+                return
+            exp = str(body.get("expiry") or "") if typ != "IDX" else ""
+            try:
+                k = float(body.get("strike") or 0) if typ != "IDX" else None
+            except (TypeError, ValueError):
+                h._send_json({"ok": False, "msg": "bad strike"}, status=400)
+                return
+            key = z.alert_key(sym, typ, exp, k or 0)
         if not key:
             h._send_json({"ok": False, "msg": "that contract is not listed"})
             return

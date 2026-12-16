@@ -6768,6 +6768,23 @@ def test_phone_price_alerts():
         Z._opts.clear(); Z._opts.update(keep[3]); Z._idx_key.clear(); Z._idx_key.update(keep[4]); Z._tok2key.pop(987654321, None); Z._ticks.pop("NFO:TESTHOOKCE", None)
     check("phone alerts: the Kite stream hands every tick's last price to the alert hook; a failing hook does not stop the stream; strikes resolve to stream keys",
           got == [("NFO:TESTHOOKCE", 101.5)] and alive and kk[0] == "NFO:NIFTY26D2226000PE" and kk[1] is None and kk[2] == "NSE:NIFTY 50", str((got, kk)))
+    # chart alerts: what a stream key is (index, option, future of the indices; anything else refused)
+    keepm = (Z.connect, dict(Z._idx_key), dict(Z._meta_of), dict(Z._futs), dict(Z._kind))
+    try:
+        Z.connect = lambda: True
+        Z._idx_key["NIFTY"] = "NSE:NIFTY 50"
+        Z._meta_of["NFO:NIFTY26D2226000CE"] = {"under": "NIFTY", "typ": "CE", "strike": 26000.0, "expiry": "2026-12-22", "lot": 65, "ts": "x", "exch": "NFO"}
+        Z._meta_of["NFO:RELIANCE26DEC1500CE"] = {"under": "RELIANCE", "typ": "CE", "strike": 1500.0, "expiry": "2026-12-29", "lot": 1, "ts": "x", "exch": "NFO"}
+        Z._futs[("NFO", "NIFTY")] = [("2026-12-29", "NFO:NIFTY26DECFUT")]; Z._kind["NFO:NIFTY26DECFUT"] = "FUT"
+        mm = (Z.alert_meta("NSE:NIFTY 50"), Z.alert_meta("NIFTY26D2226000CE"), Z.alert_meta("NFO:NIFTY26DECFUT"), Z.alert_meta("NFO:RELIANCE26DEC1500CE"), Z.alert_meta("NSE:TCS"))
+    finally:
+        Z.connect = keepm[0]
+        for tgt, src in ((Z._idx_key, keepm[1]), (Z._meta_of, keepm[2]), (Z._futs, keepm[3]), (Z._kind, keepm[4])):
+            tgt.clear(); tgt.update(src)
+    check("phone alerts: the chart's + resolves what is charted: the index, an option (with or without NFO:), a future; stock options and stocks are refused",
+          mm[0] == {"key": "NSE:NIFTY 50", "sym": "NIFTY", "typ": "IDX", "expiry": "", "strike": None}
+          and mm[1] == {"key": "NFO:NIFTY26D2226000CE", "sym": "NIFTY", "typ": "CE", "expiry": "2026-12-22", "strike": 26000.0}
+          and mm[2] == {"key": "NFO:NIFTY26DECFUT", "sym": "NIFTY", "typ": "FUT", "expiry": "2026-12-29", "strike": None} and mm[3] is None and mm[4] is None, str(mm))
     # server
     S = importlib.import_module("nse_chain_server")
     class H:
@@ -6777,7 +6794,8 @@ def test_phone_price_alerts():
     S._pa_post(h1, "/api/palerts/del", {"id": "x"}); S._pa_post(h2, "/api/palerts/del", {"id": "x"})
     sv = open(SRV, encoding="utf-8").read()
     check("phone alerts: the server labels contracts, refuses cross-site and header-less posts, hooks the stream at startup and keeps armed contracts streaming without REST",
-          S._pa_label("NIFTY", "CE", "2026-12-22", 26000.0) == "NIFTY 26000 CE 22 Dec" and S._pa_label("BANKNIFTY", "IDX") == "NIFTY BANK"
+          S._pa_label("NIFTY", "CE", "2026-12-22", 26000.0) == "NIFTY 26000 CE 22 Dec" and S._pa_label("BANKNIFTY", "IDX") == "NIFTY BANK" and S._pa_label("NIFTY", "FUT", "2026-12-29") == "NIFTY FUT 29 Dec"
+          and 'm = z.alert_meta(str(body["key"]))' in sv
           and h1.out[0] == 403 and h2.out[0] == 403 and "_pa_start()                     # phone price alerts" in sv
           and "z.alert_watch(keys, price=False)" in sv and 'parsed.path.startswith("/api/palerts/")' in sv, str((h1.out, h2.out)))
     A = importlib.import_module("nse_alerts")
@@ -6827,6 +6845,27 @@ def test_phone_price_alerts():
     check("phone alerts: the Scalper dock has an Alerts tab (armed count) rendered without the engine, polled with the state, its CSS on palette variables only",
           "['alerts', '📱 Alerts', (SC.pa.rows || []).filter(r => r.state === 'armed').length]" in d and "if (tab === 'alerts') { scPaRender(body); return; }" in d
           and "scPaFetch();     // phone alerts" in d and "if (pa) { scPaClick(pa, body); return; }" in d and css and not any("#" in ln.split("/*")[0] for ln in css), str(css))
+    check("phone alerts: the Scalper chart shows a + beside the crosshair price (also over the price axis; a tap on the axis on touch screens), draws armed alerts as 🔔 lines, and both take clicks through the chart's pointer-events: none",
+          'data-paplus="${px}"' in d and "onAxis = hv && !SC.drag && !SC.panDrag && hv.x > x1 && hv.x <= W" in d and "for (const ln of scPaLines(T)) lines.push(ln);" in d
+          and "setTimeout(() => pp ? scPaChartAdd(v) : scPaChartDel(v), 0)" in d and "e.pointerType !== 'mouse' && SC.geom && !SC.pan" in d
+          and ".sc-chartwrap svg .sc-paplus, .sc-chartwrap svg .sc-paplus *, .sc-chartwrap svg [data-pal], .sc-chartwrap svg [data-pal] * { pointer-events: all;" in d
+          and '${ln.pa ? ` data-pal="${ln.pa}"' in d and "{ key: T.inst, price: lvl, cond: 'auto'" in d)
+    jl = "\n".join(_js_func(d, n) for n in ("scPaOn", "scPaLines"))
+    jl = ("const SC = {pa: {}}; const state = {symbol: 'NIFTY'}; const SC_AMB = 'var(--sc-amber)'; const escapeHtml = s => String(s).replace(/</g,'&lt;');"
+          "const scNum = (v, d = 2) => (+v).toFixed(d);\n" + jl + r"""
+SC.pa.rows = [{id: 'a', key: 'NSE:NIFTY 50', sym: 'NIFTY', typ: 'IDX', cond: '>=', price: 26100, state: 'armed', note: '<b>'},
+  {id: 'b', key: 'NFO:NIFTY26D2226000CE', sym: 'NIFTY', typ: 'CE', cond: '<=', price: 80, state: 'armed'},
+  {id: 'c', key: 'NFO:NIFTY26D2226000CE', sym: 'NIFTY', typ: 'CE', cond: '<=', price: 70, state: 'fired'},
+  {id: 'd', key: 'NSE:NIFTY BANK', sym: 'BANKNIFTY', typ: 'IDX', cond: '<=', price: 59000, state: 'armed'}];
+const sp = scPaLines({kind: 'SPOT'}), op = scPaLines({kind: 'CE', inst: 'NIFTY26D2226000CE'}), fu = scPaLines({kind: 'FUT', inst: 'NIFTY26DECFUT'});
+console.log(JSON.stringify({sp: sp.map(l => [l.pa, l.price, l.label()]), op: op.map(l => [l.pa, l.label()]), fu: fu.length}));""")
+    r = subprocess.run(["node", "-e", jl], capture_output=True, text=True, timeout=30)
+    try:
+        o2 = _json.loads(r.stdout.strip().splitlines()[-1]); err2 = ""
+    except Exception:  # noqa: BLE001
+        o2, err2 = None, r.stderr[:600]
+    check("phone alerts: the chart draws only the armed alerts of what it shows (the index on the spot chart, the contract on its own chart), notes escaped",
+          o2 is not None and o2["sp"] == [["a", 26100, "🔔 ≥ 26100.0 · &lt;b>"]] and o2["op"] == [["b", "🔔 ≤ 80.00"]] and o2["fu"] == 0, err2 or str(o2))
     js = "\n".join(_js_func(d, n) for n in ("scPaChHtml", "scPaListHtml"))
     js = ("const SC = {pa: {}}; const escapeHtml = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');"
           "const scNum = (v, d = 2) => (v == null || !isFinite(v)) ? '–' : (+v).toFixed(d); const scT = ms => new Date(ms).toISOString().slice(11, 19);\n" + js + r"""
