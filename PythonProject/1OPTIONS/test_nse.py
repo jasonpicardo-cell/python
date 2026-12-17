@@ -6202,7 +6202,7 @@ def main():
     for fn in (test_unproven_signals_removed, test_muted_price_alert_popup, test_header_spot_follows_ticks, test_index_switch_keeps_bars_apart, test_trend_rule, test_one_charge_table, test_structure, test_scope_js, test_scope_js_functions, test_scope_python, test_pcr_reading,
                test_wall_abandonment, test_delta, test_flow_delta_adjustment,
                test_pcr_bands_scale, test_iv_solver, test_no_shadowed_imports,
-               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot, test_level_eval, test_vwap_eval, test_desk_eval):
+               test_ist_offset, test_reset_defaults, test_http_transport, test_units, test_boxes, test_constituents, test_theme, test_true_black_widgets, test_watchdog, test_broker_refusals, test_zerodha_adapter, test_zerodha_watchdog_and_oi, test_zerodha_fixes_and_diagnostics, test_zerodha_subscribe_before_connect, test_diag_extras, test_broker_neutral_server, test_ctx_and_intervals, test_pcr_smooth, test_server_reachability, test_remote_access, test_trade_engine, test_auto_trade, test_auto_enhancements, test_auto_pro, test_scalping_tab, test_turn_times, test_trend_target_ribbon, test_ctx_clock, test_warmup_and_signals, test_day_swipe, test_render_performance, test_pd_premium_discount, test_full_width_layout, test_indicator_settings, test_squeeze_momentum, test_wavetrend, test_participant_oi, test_chart_ctx_interval, test_chart_ctx_actions, test_time_zoom, test_turn_blink, test_defaults_pvsra_pivots, test_index_weights, test_env, test_book_recorder_and_cleanup, test_pro_calibrate, test_guide_rules, test_pro_archive_live_risk, test_strategy_wizard, test_session_clock, test_trend_audit_fixes, test_drive_nine_years, test_widget_audit_fixes, test_controls_bar_steady, test_desk_gaps_2026_12_16, test_phone_price_alerts, test_phone_bot, test_level_eval, test_vwap_eval, test_desk_eval, test_orb_eval):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
@@ -6942,6 +6942,49 @@ def test_vwap_eval():
     r0 = V.day_reads("NIFTY", date(2020, 1, 1), g, 14.0)[0]
     check("vwap_eval: reads start at the 09:20 close, use the page's equal-weight VWAP, and price above VWAP means towards = down",
           r0["m"] == 5 and r0["s"] == -1 and abs(r0["dsig"] - (g[5][3] - vw([{"h": b[1], "l": b[2], "c": b[3]} for b in g])[0][5]) / (100.0 * 0.14 / 252 ** 0.5)) < 1e-9, str(r0))
+
+
+def test_orb_eval():
+    """2026-12-17: orb_eval.py, Jason's 5-minute opening-range break with a VWAP filter, on 9 years of 1-minute bars. Fills at
+    the next open, the target as a resting limit, the stop on closes (or at the touch), width limits only from earlier
+    sessions, and in a world with no trends the rule makes nothing."""
+    import importlib, random as _r
+    from datetime import date, timedelta
+    sys.path.insert(0, HERE)
+    O = importlib.import_module("orb_eval")
+    rng5 = [(100.0, 102.0, 100.0, 101.0)] * 5
+    up = [(103.0 + i, 104.0 + i, 102.5 + i, 103.5 + i) for i in range(370)]
+    cfg = O.cfg_of(stop="mid", vwap=True, exit=("tgt", 1.5), skip=None)
+    t = O.day_trades(rng5 + up, 10.0, cfg)
+    check("orb_eval: a close above the 5-min high goes long at the next open, stop at the middle, target 1.5R filled at the target",
+          len(t) == 1 and t[0]["m"] == 6 and t[0]["px"] == 104.0 and abs(t[0]["R"] - 3.0) < 1e-9 and t[0]["why"] == "target" and abs(t[0]["out"] - 108.5) < 1e-9, str(t))
+    dip = rng5 + [(102.0, 103.0, 101.5, 102.5), (103.0, 103.5, 100.5, 101.6), (101.6, 101.7, 100.0, 100.5), (100.2, 100.4, 99.0, 99.5)] + [(99.5,) * 4] * 370
+    a = O.day_trades(dip, 10.0, O.cfg_of(stop="mid", exit="eod", skip=None, vwap=False, once="first"))
+    b = O.day_trades(dip, 10.0, O.cfg_of(stop="mid", exit="eod", skip=None, vwap=False, once="first", fill="touch"))
+    check("orb_eval: the stop is read on the close and filled at the next open; with fill='touch' it is filled at the stop price in the bar that touches it",
+          a and a[0]["why"] == "stop" and a[0]["x"] == 8 and a[0]["out"] == 100.2 and b and b[0]["x"] == 6 and b[0]["out"] == 101.0, str((a, b)))
+    spike = rng5 + [(101.0, 200.0, 101.0, 101.5), (101.5, 103.0, 101.5, 102.5)] + [(102.5,) * 4] * 370
+    check("orb_eval: the VWAP filter blocks a long break that closes below VWAP (and nothing else blocks it)",
+          O.day_trades(spike, 10.0, O.cfg_of(skip=None, stop="mid")) == [] and len(O.day_trades(spike, 10.0, O.cfg_of(skip=None, stop="mid", vwap=False))) == 1)
+    wz = [float(i % 7) for i in range(100)]
+    l1 = O.limits(wz, 90)
+    wz2 = wz[:80] + [99.0] * 20
+    l2 = O.limits(wz2, 90)
+    check("orb_eval: 'small' and 'wide' ranges are percentiles of the sessions before the day only",
+          l1[59] is None and l1[60] is not None and all(l1[i] == l2[i] for i in range(81)) and l2[99] != l1[99], str((l1[80], l2[80], l1[99], l2[99])))
+    rng = _r.Random(5); days = []
+    for k in range(700):
+        px, g = 20000.0, []
+        for m in range(375):
+            o = px; px += rng.gauss(0, 9); g.append((o, max(o, px) + rng.random() * 3, min(o, px) - rng.random() * 3, px))
+        days.append((date(2018, 1, 1) + timedelta(days=k), g, 14.0))
+    r = O.play(O.Ctx(days), O.RULE)
+    n, m, tt, w = O.stat(r)
+    check("orb_eval: in a random walk the rule makes nothing (mean within 1.5 bp, t within 3)", n > 400 and abs(m) < 1.5 and abs(tt) < 3, f"n {n} {m:+.2f} bp t {tt:+.1f}")
+    g = rng5 + [(101.0, 103.0, 101.0, 102.5)] + [(103.0 + i * 0.01,) * 4 for i in range(370)]
+    at = O.autotrade_orb(g, date(2026, 12, 17), 15)
+    check("orb_eval: Auto Trade's shipped ORB is replayed from the side it wants at a close, filled at the next open, out at 15:15",
+          len(at) == 1 and at[0]["side"] == 1 and at[0]["m"] == 16 and at[0]["x"] == O.EXIT and at[0]["out"] == g[O.EXIT][0], str(at))
 
 
 def test_desk_eval():
