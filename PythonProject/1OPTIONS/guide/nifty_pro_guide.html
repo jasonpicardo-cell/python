@@ -349,7 +349,14 @@ m = sm.OLS(y, sm.add_constant(np.log(X[["d","w","m"]]).join(X.event)), missing="
 <tr><td>Costs as a flat ₹ per trade</td><td>STT, exchange fees, GST, stamp duty and slippage by strike and time of day.</td></tr>
 <tr><td>Expiry handled as the 15:30 tick</td><td>Settle on the 15:00–15:30 average (P1), except expiries from 3 Aug to 4 Dec 2026, which settled on the official auction close.</td></tr>
 <tr><td>Short-vol Sharpe taken at face value</td><td>Negative skew and fat tails inflate Sharpe; use the probabilistic Sharpe with skew and kurtosis.</td></tr>
-<tr><td>Parameter tuning on the whole sample</td><td>Walk forward, or purged and embargoed cross-validation (no training window overlapping the test window).</td></tr></table></div>
+<tr><td>Parameter tuning on the whole sample</td><td>Walk forward, or purged and embargoed cross-validation (no training window overlapping the test window).</td></tr>
+<tr><td>t-statistic on each date's mean</td><td>Sum each date's results, then test the daily sums. A mean per date weights days by their own future: on a pure random walk it showed +9 bp, t 15 (<code>vwap_eval.py</code>'s test).</td></tr>
+<tr><td>Filling an exit at the stop or signal price</td><td>Decide on a closed bar, fill at the next bar's open. Filling at the stop flattered the trend rule by 0.4 bp, a tenth of its edge.</td></tr>
+<tr><td>No control</td><td>Run the code on a world with no edge: random-sign minutes, random price levels, a coin for the side at the same entry times. It must read zero; if not, the test is wrong.</td></tr>
+<tr><td>One price a minute (chain snapshots)</td><td>Snapshots have no high or low, so stops and band touches never show. Use real 1-minute OHLC (Kite history) for rules with levels.</td></tr>
+<tr><td>Volume-weighted index VWAP from broker candles</td><td>Zerodha's index candles carry the near future's volume. Index VWAP is equal-weight.</td></tr>
+<tr><td>An index edge read as an option edge</td><td>Convert bp to points, then subtract decay over the hold, spread and charges for the instrument you will actually trade. The trend rule's +4.8 bp is about zero as an ATM option (base manual, <a href="nifty_trading_guide.html#nine-opt">from an index edge to an option trade</a>).</td></tr></table></div>
+<p class="mu">The direction tests run under these rules, and what survived, are in the base manual's <a href="nifty_trading_guide.html#nine">nine years of 1-minute bars</a>.</p>
 <div class="tool"><h4>Deflated Sharpe ratio (Bailey and López de Prado)</h4><div class="calc">
 <label>Annual Sharpe <input id="dsS" data-k="dsr" type="number" value="2" step="0.1"></label>
 <label>Years of data <input id="dsY" data-k="dsr" type="number" value="1.5" step="0.5"></label>

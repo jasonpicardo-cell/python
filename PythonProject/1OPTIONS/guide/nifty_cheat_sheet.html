@@ -82,26 +82,35 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 <div class="c"><h3>Order flow</h3><ul>
 <li><b>CVD</b> on near-month futures (the index has no volume). Price HH + CVD LH = absorption → fade at a level</li>
 <li>Large delta, no progress = absorber; trade with them once price leaves</li><li>Stacked imbalances (3+ levels ≥3:1) = initiative</li>
-<li><b>VWAP</b>: above + rising = long only; flat = fade ±2σ; anchored VWAP from swings/events</li>
+<li><b>VWAP</b>: frames the day, does not time it (side ≈49% at 5 min). Index VWAP equal-weight. ±2σ fades lost 2 bp a trade over 9 years; stretched price drifts further away, not back</li>
 <li><b>Profile</b>: POC fair value; VA 70%; LVN = fast travel; 80% rule on re-entry to the prior VA</li>
 <li><b>Book</b>: the level is noise, the 2-minute shift (z) is a weak timing hint (≈52% at 1 min, 50% after 3); pulled size = spoof, refilling = iceberg</li>
 <li>Futures premium shrinking in a rally = weak/spot-led</li></ul></div>
 
-<div class="c"><h3>Day type by 10:15</h3><table><tr><th>Trend day</th><th>Balance day</th></tr>
+<div class="c"><h3>Direction: 9 years of 1-minute bars</h3><ul>
+<li><b>Trend rule</b> (the page's verdict line): Nifty +4.8 bp a trade, t 5.8, 44% win, every year up; Bank Nifty +4.7, ≈+2.3 since 2024. From 09:45 only</li>
+<li>Best 5% of its trades = all the profit → no targets, no early exits; losing runs of 15 are normal</li>
+<li>As options: ATM ≈ 0, 300 ITM ≈ +2 to +6.5 pts (model), futures &lt; 0 after STT</li>
+<li>t = 2 needs ≈340 index trades, ≈850 as options: 100 live trades check execution, not edge</li>
+<li><b>No edge:</b> ORB (5/15/30 min, VWAP filter, targets), opening drive (53%), VWAP fades (−2 bp), "back to VWAP", S/R holds (levels lean to break), gap-and-go, VIX change, yesterday's close / direction, lead-lag</li>
+<li><b>Lean at the cost line:</b> small gaps back to PDC first 53–58%</li></ul></div>
+
+<div class="c"><h3>Day type by 10:15 (context, no edge)</h3><table><tr><th>Trend day</th><th>Balance day</th></tr>
 <tr><td>Open outside prior VA, open-drive</td><td>Open inside prior VA</td></tr><tr><td>IB extension in the 1st hour</td><td>Overlapping bars, IB inside</td></tr>
 <tr><td>Sloping VWAP, CVD aligned</td><td>Flat VWAP, CVD oscillates</td></tr><tr><td>VER at 11:00 in the top third</td><td>VER at 11:00 in the bottom third</td></tr>
-<tr><td><b>Buy pullbacks, don't sell premium against it</b></td><td><b>Fade 2σ, sell premium</b></td></tr></table>
-<p style="margin:3px 0 0"><b>Clock:</b> 09:15–30 discovery · 09:30–10:15 IB · 10:15–11:30 best pullbacks · 11:30–13:00 lull · Europe 13:30 winter / 12:30 summer · 14:30–15:00 expiry gamma · 15:00–15:30 settlement VWAP · 15:30–15:45 hedges only</p>
+<tr><td><b>Don't sell premium against it</b></td><td><b>Sell premium if VER agrees; don't fade 2σ</b></td></tr></table>
+<p style="margin:3px 0 0">The opening drive held to 15:15 on 53% of days (t 0.9): describes the morning, never a reason to trade.</p>
+<p style="margin:3px 0 0"><b>Clock:</b> 09:15–30 discovery · 09:30–10:15 IB · 10:15–11:30 pullbacks (untested) · 11:30–13:00 lull · Europe 13:30 winter / 12:30 summer · 14:30–15:00 expiry gamma · 15:00–15:30 settlement VWAP · 15:30–15:45 hedges only</p>
 <p style="margin:3px 0 0"><b>Expiry after 15:00:</b> expected settlement ≈ (avg so far × min elapsed + index now × min left)/30</p></div>
 
 <div class="c"><h3>Playbooks (one line each; backtest first)</h3><ol>
 <li><b>Expiry harvest:</b> 09:30–10:00 iron fly on the heavy-OI ATM; wings ≈ 1.2× straddle; SL +30% or spot beyond BE; flat by 15:00</li>
 <li><b>Expiry gamma break:</b> after 13:30 compression near a big strike → OTM long in the break direction (CVD + book); ≤0.3% risk; out by 15:10</li>
-<li><b>ORB + flow:</b> 15-minute range break + 1.5× volume + CVD new extreme + VWAP side → 0.65Δ ITM; stop at range mid; ½ at 1R</li>
-<li><b>VWAP fade:</b> balance day only; 2σ touch + CVD divergence → credit spread; target VWAP</li>
+<li><b>ORB + flow:</b> NO EDGE: every testable version lost on 9 years (−0.5 to −2.8 bp); removed from Auto Trade</li>
+<li><b>VWAP fade:</b> NO EDGE: ±2σ fades lost 2 bp a trade (7,564 trades)</li>
 <li><b>Monthly IC:</b> 30–45 DTE, 0.15–0.2Δ shorts, credit ≥ ⅓ width; TP 50%; roll at 0.30Δ; exit 21 DTE</li>
 <li><b>Event:</b> implied move &lt; history → buy the IV ramp, exit before; &gt; history → sell the fly into it</li>
-<li><b>Gap:</b> under 0.5% → about 60% fill the same day, fade on failure; ≥1% outside the prior range → 17% fill, do not fade; &gt;1.2% → no selling before 10:00</li></ol></div>
+<li><b>Gap:</b> under 0.5% → about 60% fill the same day, fade on failure (back to PDC first 53–58%, ≈ costs); ≥1% outside the prior range → 17% fill, do not fade; &gt;1.2% → no selling before 10:00</li></ol></div>
 
 <div class="c"><h3>Scalping maths</h3><ul>
 <li>Round trip in index points, 100 ITM: 1 lot 2.5 · 2 lots 1.9 · 5 lots 1.6</li><li>Win rate needed = (stop + cost) / (target + stop). 5/5 → 69% · 10/10 → 60% · 20/10 → 40%</li>
@@ -125,7 +134,7 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 
 <div class="c"><h3>Pre-market checklist</h3><ol>
 <li>GIFT Nifty vs fair premium → gap estimate</li><li>US close/futures, Asia, crude, USDINR, US10Y</li><li>Participant OI (FII long ratio), FII/DII cash</li>
-<li>Chain: OI walls and shifts, PCR trend, IV percentile, term structure, skew</li><li>Levels: PDH/PDL/PDC, VA/POC, weekly H/L, CPR width, round numbers</li>
+<li>Chain: OI walls and shifts, PCR trend, IV percentile, term structure, skew</li><li>Levels: PDH/PDL/PDC, VA/POC, weekly H/L, round numbers: where you are wrong, not where price turns (they break slightly more than they hold)</li>
 <li>Events today (RBI, US data, heavyweight results)</li><li>Plan A/B/C for gap up/flat/down; today's max loss</li></ol></div>
 
 <div class="c"><h3>Do NOT trade when…</h3><ul>
@@ -138,5 +147,5 @@ table{font-size:11.5px;margin:2px 0}th,td{padding:2px 5px}td svg{display:inline-
 <li>Expiry settles on a 30-minute average (from 8 Dec 2026) → late moves pay less</li><li>Weekend theta is priced on Friday</li><li>Puts beat calls as directional longs (IV tailwind)</li>
 <li>After STT 2026, ITM options are a cheaper delta than futures intraday</li><li>OTM strangles earn early, ATM straddles earn late</li>
 <li>Three stocks (HDFCBANK, ICICIBANK, RELIANCE) ≈ 29% of Nifty</li>
-<li>Pre-Sep-2025 backtests come from a different market (Thursday expiry, other lots); so do expiry closes of 3 Aug – 4 Dec 2026</li><li>Clients are the net option writers, FIIs the net buyers (42 of 42 sessions, Oct–Dec 2026)</li></ul></div>
+<li>Pre-Sep-2025 backtests come from a different market (Thursday expiry, other lots); so do expiry closes of 3 Aug – 4 Dec 2026</li><li>Clients are the net option writers, FIIs the net buyers (42 of 42 sessions, Oct–Dec 2026)</li><li>An index edge in bp is not an option edge: subtract the instrument's cost first</li><li>Always sum per date: a mean per date makes a random walk look like t 15</li><li>Many edges faded after 2023: judge on 2024 on</li></ul></div>
 </div></main></body></html>

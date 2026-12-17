@@ -5543,6 +5543,16 @@ def test_guide_rules():
         bad += [f"{n}->{f}#{h}" for f, h in _re.findall(r'href="(nifty_[a-z_]+\.html)#([^"]+)"', t) if f in txt and f'id="{h}"' not in txt[f]]
         bad += [f"{n}<{tag}>" for tag in ("div", "table", "tr", "td", "ul", "ol") if len(_re.findall(rf"<{tag}[\s>]", t)) != t.count(f"</{tag}>")]
     check("guide: links resolve and tags balance", not bad, str(bad))
+    import importlib as _il
+    TR = _il.import_module("nse_trend").TESTED["NIFTY"]
+    pro = txt["nifty_pro_guide.html"]
+    check("guide 2026-12-17: the nine-year evidence is in the manual (trend rule figures = nse_trend.TESTED), ORB / VWAP fades / day type / levels say no edge, and the cheat sheet and Pro volume no longer advise them",
+          all(f'id="{x}"' in man for x in ("nine", "nine-opt", "nine-n", "nine-lessons"))
+          and f"+{TR['bp']} bp a trade (t {TR['t']})" in man and f"{TR['win']}% winners" in man
+          and "Tested: no edge." in man and "Tested: it loses." in man and "fade the bands <span class=\"ev evu\">Untested</span>" not in man
+          and "Fade the VWAP 2σ bands, sell premium" not in man and "planned ORB" not in man and "Level hierarchy (strongest first)" not in man
+          and "flat = fade ±2σ" not in sheet and "Fade 2σ, sell premium" not in sheet and "ORB + flow:</b> NO EDGE" in sheet
+          and "t-statistic on each date's mean" in pro and "nifty_trading_guide.html#nine" in pro)
 
 
 def test_pro_archive_live_risk():
