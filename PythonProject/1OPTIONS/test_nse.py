@@ -4777,15 +4777,7 @@ console.log(JSON.stringify(out));"""
     check("auto+ drive: threshold is 0.6 x VIX's first-hour sigma, 0.3% of the open without VIX",
           abs(A.drive_threshold(25000) - 75) < 1e-9 and abs(A.drive_threshold(25000, 20) - 0.6 * 25000 * 0.2 * math.sqrt(0.41 / 252)) < 1e-9
           and ref is not None and abs(ref[0]["thr20"] - A.drive_threshold(25000, 20)) < 1e-9 and abs(ref[0]["thr0"] - 75) < 1e-9)
-    # 2. ORB: break of the 15-minute range, once per side, flat through the middle
-    orb = [105 + (5 if i % 2 else -5) * 0.9 for i in range(15)] + [112, 113, 104, 103, 98, 97, 112, 113, 104, 101, 99]
-    ob = mk(orb); sg = A.orb_series(ob, 15, 1)
-    check("auto+ ORB: a close above the 09:15-09:30 range goes long, back through its middle goes flat, a close below goes short",
-          sg[15] == 1 and sg[16] == 1 and sg[17] == 0 and sg[19] == -1, str(sg[15:]))
-    check("auto+ ORB: once per side per day (a second break the same way is not traded)", sg[21] == 0 and sg[22] == 0 and -1 not in sg[23:], str(sg[15:]))
-    late = mk([105 + (5 if i % 2 else -5) * 0.9 for i in range(15)] + [104] * 100 + [130])
-    check("auto+ ORB: no new break after 11:00", A.orb_series(late, 15, 1)[-1] == 0)
-    check("auto+ ORB: nothing without the 09:15 bar loaded", set(A.orb_series(mk(orb, T0 + 600), 15, 1)) == {0})
+    # 2. ORB: removed 2026-12-17 (no edge, orb_eval.py); test_orb_eval checks it stays out
     # 3. PDH/PDL trap: yesterday 90-120; today pokes above 120 and closes back under it, above VWAP -> short; flat at VWAP
     yday = mk([100, 120, 90, 110], T0 - 86400)
     today = mk([112, 114, 116, 118, 117])
@@ -4928,34 +4920,34 @@ console.log(JSON.stringify(out));"""
     e, a = held(dip); a._manage(dip)
     check("auto+ exit: all exits off by default (nothing closes)", bool(e.pos))
     # a setup strategy goes flat on its own signal
-    ob2 = mk([105 + (5 if i % 2 else -5) * 0.9 for i in range(15)] + [104, 104, 112, 113, 114, 104, 104, 104], T0)
-    clkv[0] = ob2[0]["t"]
+    tb2 = mk([100, 120, 90] + [110] * 60, T0 - 86400) + today                     # yesterday long enough to warm the trader up
+    clkv[0] = today[0]["t"]
     e = N.Engine(Feed(), None, N.Config(env={"NSE_TRADE_MODE": "paper"}), clock=clk, async_exits=False, sleep=lambda s: None)
-    warm = mk([105] * 40, T0 - 86400)
-    a = A.AutoTrader(e, lambda sym, tf: warm + [b for b in ob2 if b["t"] <= clkv[0]], pick, None, clock=clk)
-    a.configure(dict(base, strategy="ORB"))
+    a = A.AutoTrader(e, lambda sym, tf: [b for b in tb2 if b["t"] <= clkv[0]], pick, None, clock=clk)
+    a.configure(dict(base, strategy="TRAP"))
     log = []
-    for i in range(len(ob2)):
+    for b_ in today:
         for dt in (62, 66, 70):
-            clkv[0] = ob2[i]["t"] + dt; a.step()
+            clkv[0] = b_["t"] + dt; a.step()
         log.append(len(e.pos))
-    check("auto+ ORB trade: enters on the break and exits when the signal goes flat", log[17] == 1 and log[-1] == 0 and "ORB 15m exit" in e.trades[-1]["why"], f"{log} {e.trades[-1:]}")
+    check("auto+ trap trade: enters on the failed break and exits when the signal goes flat (a setup strategy goes flat on its own signal)",
+          1 in log and log[-1] == 0 and "PDH/PDL trap exit" in e.trades[-1]["why"], f"{log} {e.trades[-1:]}")
     # delta strike, settings, state
     e, a = build(fb); a.configure(dict(base, strike="DELTA", delta=0.55)); clkv[0] = fb[i_up]["t"] + 62
     a.configure(dict(base, strike="DELTA", delta=0.55, action="start"))
     check("auto+ strike by delta: the pick asks for the target delta", picks[-1] == 0.55 and len(e.pos) == 1, str(picks[-3:]))
-    bad = [{"strategy": "MACD"}, {"orb_min": 20}, {"time_stop": -1}, {"time_stop": 500}, {"strike": "ITM"}, {"delta": 1.2}]
-    check("auto+ settings: bad strategy / ORB minutes / time stop / strike mode / delta are refused", not any(a.configure(b_)["ok"] for b_ in bad))
+    bad = [{"strategy": "MACD"}, {"strategy": "ORB"}, {"time_stop": -1}, {"time_stop": 500}, {"strike": "ITM"}, {"delta": 1.2}]
+    check("auto+ settings: bad strategy (ORB is gone) / time stop / strike mode / delta are refused", not any(a.configure(b_)["ok"] for b_ in bad))
     st = a.state()
     check("auto+ state: every new setting and the filter readings are reported to the tab",
-          all(k in st["cfg"] for k in ("orb_min", "gate_day", "gate_gex", "gate_book", "gate_vwap", "gate_lead", "flat_exit", "time_stop", "scale_out", "strike", "delta"))
+          all(k in st["cfg"] for k in ("gate_day", "gate_gex", "gate_book", "gate_vwap", "gate_lead", "flat_exit", "time_stop", "scale_out", "strike", "delta"))
           and {"day", "book", "gex", "style"} <= set(st["ctx"]))
     check("auto+ defaults: every filter and exit is off, strikes by offset (existing behaviour unchanged)",
           A.AutoTrader(None, None, None).cfg["strike"] == "OFFSET" and not any(A.AutoTrader(None, None, None).cfg[k] for k in A.GATES + ("flat_exit", "time_stop", "scale_out")))
     # tab and server wiring
-    check("auto+ tab: ORB / VWAP sigma / trap strategies, filter and exit checkboxes, delta strike, sent to the server",
-          all(f'id="{x}"' in d for x in ("scAutoOrb", "scAutoVw", "scAutoTrap", "scAutoOrbM", "scAutoDel", "scAutoDv", "scAutoGDay", "scAutoGGex", "scAutoGBook", "scAutoGVwap", "scAutoGLead", "scAutoFlat", "scAutoTS", "scAutoScale"))
-          and "for (const [, k, sk] of SC_AUTO_FLAGS) if (sk) body[sk] = !!P[k];" in d and "strike: P.byDelta ? 'DELTA' : 'OFFSET'" in d and "orb_min:" in d)
+    check("auto+ tab: VWAP sigma / trap strategies, filter and exit checkboxes, delta strike, sent to the server",
+          all(f'id="{x}"' in d for x in ("scAutoVw", "scAutoTrap", "scAutoDel", "scAutoDv", "scAutoGDay", "scAutoGGex", "scAutoGBook", "scAutoGVwap", "scAutoGLead", "scAutoFlat", "scAutoTS", "scAutoScale"))
+          and "for (const [, k, sk] of SC_AUTO_FLAGS) if (sk) body[sk] = !!P[k];" in d and "strike: P.byDelta ? 'DELTA' : 'OFFSET'" in d)
     check("auto+ server: the trader gets dealer gamma and book samples from memory, delta strikes from the cached chain, _BF from the dashboard",
           "gex_fn=_auto_gex, book_fn=_auto_book" in sv and "def _auto_chain(" in sv and "_auto_mod.pick_by_delta(_auto_chain(sym)" in sv and "_auto_mod.bf_from_html(" in sv
           and "z.book_totals(" in sv[sv.index("def _auto_book("):sv.index("def _auto_pick(")])
@@ -6981,10 +6973,12 @@ def test_orb_eval():
     r = O.play(O.Ctx(days), O.RULE)
     n, m, tt, w = O.stat(r)
     check("orb_eval: in a random walk the rule makes nothing (mean within 1.5 bp, t within 3)", n > 400 and abs(m) < 1.5 and abs(tt) < 3, f"n {n} {m:+.2f} bp t {tt:+.1f}")
-    g = rng5 + [(101.0, 103.0, 101.0, 102.5)] + [(103.0 + i * 0.01,) * 4 for i in range(370)]
-    at = O.autotrade_orb(g, date(2026, 12, 17), 15)
-    check("orb_eval: Auto Trade's shipped ORB is replayed from the side it wants at a close, filled at the next open, out at 15:15",
-          len(at) == 1 and at[0]["side"] == 1 and at[0]["m"] == 16 and at[0]["x"] == O.EXIT and at[0]["out"] == g[O.EXIT][0], str(at))
+    A = importlib.import_module("nse_autotrade")
+    d = open(DASH, encoding="utf-8").read(); ae = open(os.path.join(HERE, "auto_eval.py"), encoding="utf-8").read()
+    check("orb_eval: Auto Trade's ORB is removed (no edge): not a strategy, no orb_series / orb_min, no ORB box or range picker in the tab, not in auto_eval.py",
+          "ORB" not in A.STRATEGIES and not hasattr(A, "orb_series") and "orb_min" not in A.AutoTrader(None, None, None).cfg
+          and not A.AutoTrader(None, None, None).configure({"strategy": "ORB"})["ok"] and "scAutoOrb" not in d and "orb_min" not in d
+          and "'ORB'" not in d and '"ORB"' not in ae)
 
 
 def test_desk_eval():

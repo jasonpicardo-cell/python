@@ -1,7 +1,7 @@
 """Opening-range breakout (ORB) with a VWAP filter, tested on Kite's 1-minute index bars since 2018 (archive/minutes_kite/).
 
     python3 orb_eval.py            # everything, a few minutes
-    python3 orb_eval.py --quick    # the rule, one change at a time, width buckets, Auto Trade's ORB; no walk-forward
+    python3 orb_eval.py --quick    # the rule, one change at a time, width buckets, options; no walk-forward
 
 The rule (Jason's, 2026-12-17):
   * the range is the first `orm` minutes (5: 09:15-09:19 bars, i.e. 09:15-09:20).
@@ -30,8 +30,8 @@ RESULT (2026-12-17, 2018-01 to 2026-12-11; 2018-2023 | 2024 on, bp a trade befor
   never sees a later one. Skipping wide days does not help: by width, no bucket is reliably positive. Targets hurt; the
   only versions above zero hold to 15:15 (NIFTY +1.7 | +1.7, t 1.2-1.4) or use a 15/30-minute range, all under t 2 and
   below costs. Walk-forward over 144 settings picks a 15-min range, stop only, out 15:15: +3.4 bp (t 2.0) to 2023,
-  +0.5 (t 0.4) NIFTY / +0.7 (t 0.4) BANKNIFTY since 2024. Auto Trade's shipped ORB 15 / 30: +2 to +5 bp to 2023,
-  +0.6 to +2.1 (t 0.4-1.3) since 2024: no tested edge either. The trend rule (from 09:45) is almost never in by then
+  +0.5 (t 0.4) NIFTY / +0.7 (t 0.4) BANKNIFTY since 2024. Auto Trade's ORB 15 / 30 (nse_autotrade.orb_series, replayed
+  here): +2 to +5 bp to 2023, +0.6 to +2.1 (t 0.4-1.3) since 2024: no tested edge either, so it was removed the same day. The trend rule (from 09:45) is almost never in by then
   (11 of 2,500 trades), so the two hardly overlap. No-trend world: -0.9 to +0.3 bp (the test reads zero when it should).
   Verdict: no edge; do not add ORB entry marks.
 """
@@ -46,7 +46,7 @@ from datetime import date, datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import nse_autotrade as A  # noqa: E402
+import nse_autotrade as A  # noqa: E402  (vwap_bands, the page's equal-weight VWAP)
 import nse_trend as T  # noqa: E402
 import trend_eval as E  # noqa: E402
 
@@ -166,23 +166,6 @@ def play(ctx, cfg):
     return out
 
 
-def autotrade_orb(g, d, orm):
-    """Auto Trade's ORB (nse_autotrade.orb_series, the shipped code): the side it wants at each close, held from the next
-    bar's open; out at 15:15."""
-    t0 = int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp()) - T.IST + T.OPEN * 60
-    want = A.orb_series([{"t": t0 + 60 * m, "o": b[0], "h": b[1], "l": b[2], "c": b[3]} for m, b in enumerate(g[:EXIT])], orb_min=orm)
-    out, cur = [], None
-    for m in range(1, EXIT + 1):
-        p = want[m - 1] if m < EXIT else 0
-        if cur and cur["side"] != p:
-            cur.update(x=m, out=g[m][0], why="15:15" if m == EXIT else "mid")
-            out.append(cur)
-            cur = None
-        if p and cur is None:
-            cur = {"m": m, "px": g[m][0], "side": p, "R": None}
-    return out
-
-
 def stat(rows):
     """rows [(date, bp, ...)] -> (n, mean, t on per-date sums, win %)."""
     if len(rows) < 3:
@@ -269,12 +252,6 @@ def report(sym, ctx, trend_side=None):
             if a is not None and b is not None and a <= wz < b:
                 sel.append(x)
         line(f"    width pct {lo_p}-{min(hi_p, 100)}", sel)
-    for orm in (15, 30):
-        ar = []
-        for i, (d, g, vix) in enumerate(ctx.days):
-            if i >= ROLL_MIN:
-                ar += [(d, (t["out"] - t["px"]) * t["side"] / g[0][0] * 1e4, t, i) for t in autotrade_orb(g, d, orm)]
-        line(f"AUTO TRADE ORB {orm} (shipped orb_series)", ar)
     for itm in (0, 300):
         line(f"the rule as {itm} ITM options (model)", [(x[0], E.option(sym, ctx.days, x, itm)) for x in base], "pt")
     if trend_side is not None:

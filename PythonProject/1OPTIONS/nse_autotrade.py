@@ -9,7 +9,7 @@ Rules
   * Signals are read from CLOSED candles only (a flip never appears mid-bar and vanishes).
   * BUY mode:  bull -> buy CE, bear -> buy PE.   SELL mode: bear -> sell CE, bull -> sell PE.
   * A flip closes the auto position (CE bought is sold, CE sold is bought back) and opens the other.
-    The setup strategies (ORB, VWAP, TRAP) also go flat: their signal returns to 0 and the position is closed.
+    The setup strategies (VWAP, TRAP) also go flat: their signal returns to 0 and the position is closed.
   * Filters (all off by default) only hold back an ENTRY; they never close a position. A held-back entry
     waits up to CONFIRM_BARS more candles for the filters to agree, then is skipped. START ignores them.
   * Exits (all off by default): flat exit (close back through the ribbon midline / slow EMA), time stop
@@ -47,7 +47,7 @@ DEV_LEN, DEV_MULT = 34, 0.65
 SLOPE_LEN, SLOPE_MIN = 3, 0.08
 ATR_LEN = 14
 
-STRATEGIES = ("RIBBON", "EMA", "ORB", "VWAP", "TRAP", "TREND", "PREMIUM")
+STRATEGIES = ("RIBBON", "EMA", "VWAP", "TRAP", "TREND", "PREMIUM")       # ORB removed 2026-12-17: no edge (orb_eval.py)
 CLASSIC = ("RIBBON", "EMA")                 # always in a direction once warmed up; 0 only before that
 GATES = ("gate_day", "gate_gex", "gate_book", "gate_vwap", "gate_lead", "gate_vol", "gate_flow", "gate_oi")
 FLOW_MIN = 0.10                             # futures 5-min taker imbalance needed with the trade
@@ -243,37 +243,6 @@ def day_type_series(cs, vw=None, sd=None, vix=None):
 
 
 # ── setup strategies: per-bar wanted side (+1 / -1 / 0 = flat) ──
-def orb_series(bars, orb_min=15, tf=1, until=11 * 60):
-    """Opening-range break: the range is 09:15 + orb_min. A close beyond it goes that way (once per side per day,
-    only before `until`); a close back through the range's middle goes flat."""
-    out = [0] * len(bars)
-    i0 = today_start(bars)
-    if i0 is None or ist_min(bars[i0]["t"]) > OPEN_MIN:
-        return out
-    end = OPEN_MIN + orb_min
-    rng = [b for b in bars[i0:] if ist_min(b["t"]) + tf <= end]
-    if not rng:
-        return out
-    hi, lo = max(b["h"] for b in rng), min(b["l"] for b in rng)
-    mid = (hi + lo) / 2
-    side, fired = 0, set()
-    for i in range(i0, len(bars)):
-        b = bars[i]
-        m = ist_min(b["t"])
-        if m + tf <= end:
-            continue
-        c = b["c"]
-        if (side > 0 and c < mid) or (side < 0 and c > mid):
-            side = 0
-        if not side and m < until:
-            if c > hi and 1 not in fired:
-                side = 1; fired.add(1)
-            elif c < lo and -1 not in fired:
-                side = -1; fired.add(-1)
-        out[i] = side
-    return out
-
-
 def vwap_series(bars, vix=None, fades=False):
     """The VWAP sigma playbook, by day type (read at 10:15 from the opening drive, as the chart's badge):
        trend day:  buy a pullback that holds +1 sigma (sell one that fails at -1 sigma); flat on a close through VWAP.
@@ -347,8 +316,6 @@ def signal_series(cfg, bars, vix=None):
     s = cfg.get("strategy") or "RIBBON"
     if s == "EMA":
         return ema_trend(bars, cfg["ema_fast"], cfg["ema_slow"]), "trend"
-    if s == "ORB":
-        return orb_series(bars, cfg.get("orb_min", 15), cfg.get("tf", 1)), "trend"
     if s == "VWAP":
         sides, sty = vwap_series(bars, vix)
         return sides, (sty[-1] if sty and sty[-1] else "trend")
@@ -591,7 +558,7 @@ class AutoTrader:
         self.act = threading.RLock()        # one decision at a time: the loop, START and EXIT never overlap
         self.cfg = {"sym": "NIFTY", "tf": 1, "mode": "BUY", "ce_off": -300, "pe_off": 300,
                     "start": 9 * 60 + 20, "end": 15 * 60 + 15, "lots": 2, "max_trades": 5, "max_loss": 5000,
-                    "strategy": "RIBBON", "ema_fast": 5, "ema_slow": 15, "orb_min": 15,
+                    "strategy": "RIBBON", "ema_fast": 5, "ema_slow": 15,
                     "gate_day": False, "gate_gex": False, "gate_book": False, "gate_vwap": False, "gate_lead": False,
                     "flat_exit": False, "time_stop": 0, "scale_out": False, "strike": "OFFSET", "delta": 0.5,
                     "gate_vol": False, "vol_ratio": 0.8, "gate_flow": False, "gate_oi": False,
@@ -706,9 +673,6 @@ class AutoTrader:
                 if sym not in ("NIFTY", "BANKNIFTY"):
                     return {"ok": False, "msg": "the trend rule is tested on NIFTY and BANKNIFTY only"}
                 tf = 1                                          # it is decided on 1-minute closes whatever the chart shows
-            orb_min = int(body.get("orb_min", c["orb_min"]))
-            if orb_min not in (15, 30):
-                return {"ok": False, "msg": "opening range must be 15 or 30 minutes"}
             flags = {k: bool(body.get(k, c[k])) for k in GATES + ("flat_exit", "scale_out")}
             time_stop = body.get("time_stop", c["time_stop"])
             if not isinstance(time_stop, int) or isinstance(time_stop, bool) or not 0 <= time_stop <= 120:
@@ -751,12 +715,12 @@ class AutoTrader:
         with self.lock:
             if self.holding() and (sym != c["sym"] or tf != c["tf"]):
                 return {"ok": False, "msg": "an auto position is open - close it before changing the index or timeframe"}
-            changed = (sym, tf, strategy, ema_fast, ema_slow, orb_min) != (c["sym"], c["tf"], c["strategy"], c["ema_fast"], c["ema_slow"], c["orb_min"])
+            changed = (sym, tf, strategy, ema_fast, ema_slow) != (c["sym"], c["tf"], c["strategy"], c["ema_fast"], c["ema_slow"])
             if sym != c["sym"]:
                 self.shift, self.book_z = Shift(), None
             self.cfg = {"sym": sym, "tf": tf, "mode": mode, "ce_off": ce_off, "pe_off": pe_off, "start": start, "end": end, "lots": lots,
                         "max_trades": max_trades, "max_loss": max_loss,
-                        "strategy": strategy, "ema_fast": ema_fast, "ema_slow": ema_slow, "orb_min": orb_min,
+                        "strategy": strategy, "ema_fast": ema_fast, "ema_slow": ema_slow,
                         **flags, "time_stop": time_stop, "strike": strike, "delta": delta, "vol_ratio": vol_ratio, **tm,
                         "lock_at": lock_at, "lock_give": lock_give, "prem_kind": prem_kind, "prem_center": prem_center,
                         "prem_wing": prem_wing, "prem_sl_pct": prem_sl_pct, "prem_tp_pct": prem_tp_pct}
@@ -1014,7 +978,7 @@ class AutoTrader:
 
     def _sname(self):
         c = self.cfg
-        return {"EMA": f"EMA {c['ema_fast']}/{c['ema_slow']} cross", "ORB": f"ORB {c['orb_min']}m", "VWAP": "VWAP sigma",
+        return {"EMA": f"EMA {c['ema_fast']}/{c['ema_slow']} cross", "VWAP": "VWAP sigma",
                 "TRAP": "PDH/PDL trap", "TREND": "trend rule", "PREMIUM": f"premium {c['prem_kind'].lower()}"}.get(c["strategy"], "ribbon")
 
     def _wanted(self, trend):

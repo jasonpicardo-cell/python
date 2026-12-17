@@ -3428,7 +3428,6 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                   <label class="sc-chk sc-inl" title="Signal: the fast EMA crossing the slow EMA of the close. Only one strategy can be selected."><input type="checkbox" id="scAutoEma"> EMA crossover</label>
                 </div>
                 <div class="sc-row" style="margin-top:0;">
-                  <label class="sc-chk sc-inl" title="Opening-range break: a close beyond the 09:15 range (15 or 30 min) goes that way, once per side, before 11:00. A close back through the range's middle goes flat. Only one strategy can be selected."><input type="checkbox" id="scAutoOrb"> ORB</label>
                   <label class="sc-chk sc-inl" title="VWAP sigma playbook by the day type (opening drive, read at 10:15). Trend day: buy a pullback that holds +1σ (sell one that fails at −1σ), flat on a close through VWAP. Range day: no trades (the ±2σ fades it used to take lost about 2 bp a trade before costs since 2018, drive_eval.py). The pullbacks made about 3.5 bp before costs, about nothing after. Only one strategy can be selected."><input type="checkbox" id="scAutoVw"> VWAP σ</label>
                   <label class="sc-chk sc-inl" title="Failed break of yesterday's high / low: trades above PDH but closes back below it (above VWAP) = short; the mirror at PDL = long. Once per side, before 14:30. Flat beyond the trap bar's extreme (stop) or at VWAP (target). Only one strategy can be selected."><input type="checkbox" id="scAutoTrap"> PDH/PDL trap</label>
                   <label class="sc-chk sc-inl" title="Premium selling, not directional: sells an iron fly (or straddle) at the pin strike on a range day with dealers long gamma, or on expiry day after 13:30. Combined stop / target as a % of the credit; closed when the index leaves the tent (half the wing from the centre). Buy / Sell and the CE / PE strikes do not apply. Only one strategy can be selected."><input type="checkbox" id="scAutoPrem"> Premium sell</label>
@@ -3439,7 +3438,6 @@ body.compact-esoteric .lore-decorative { display: none !important; }
                   <span class="sc-dim" title="Combined stop: loss as % of the credit taken in">Stop %</span><input id="scAutoPSL" type="number" min="10" max="300" step="5" value="50" class="sc-n" style="width:44px;">
                   <span class="sc-dim" title="Combined target: profit as % of the credit taken in">Tgt %</span><input id="scAutoPTP" type="number" min="10" max="100" step="5" value="50" class="sc-n" style="width:44px;">
                   <label class="sc-chk sc-inl" title="On expiry day, from 13:30, sell at the pin even on a trend day (dealers must still be long gamma)"><input type="checkbox" id="scAutoPX" checked> Expiry pin</label></div>
-                <div class="sc-row" id="scAutoOrbRow" style="display:none;"><span class="sc-dim">Opening range</span><select id="scAutoOrbM" class="sc-sel"><option value="15">15 min</option><option value="30">30 min</option></select></div>
                 <div class="sc-row" id="scAutoEmaRow" style="display:none;"><span class="sc-dim">Fast EMA</span><input id="scAutoEF" type="number" min="1" max="199" step="1" value="5" class="sc-n" style="width:44px;">
                   <span class="sc-dim">Slow EMA</span><input id="scAutoES" type="number" min="2" max="200" step="1" value="15" class="sc-n" style="width:44px;"></div>
                 <div class="sc-seg sc-seg-s" id="scAutoMode" title="Buy: bull buys a call, bear buys a put.  Sell: bear sells a call, bull sells a put."></div>
@@ -11896,7 +11894,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
     lvlMaster: 'THE summary panel: every level system on this tab (and option-market walls, on index) merged into one ladder, scored by how many systems agree. A price where 3-4 different methods stack up is a stronger zone than any single method. Start here.',
     lvlStats: 'How often price has respected each level type recently — a running scorecard so you can see which systems have actually been working.',
     lvlAvwap: 'Volume-weighted average price anchored to a date — the average price real money paid since then. Above it = buyers since the anchor are in profit. Index only (needs recorded intraday data).',
-    lvlGapOrb: 'Today\'s opening gap and the first-hour range (ORB). Breaks of the first-hour high/low are a classic momentum trigger — this is real, widely-used intraday structure.',
+    lvlGapOrb: 'Today\'s opening gap and the first-hour range (ORB). Context only: trading opening-range breaks had no edge 2018-2026 (orb_eval.py).',
     lvlCpr: 'Central Pivot Range — three lines from yesterday\'s prices. Narrow CPR → market often trends that day; wide → often stays rangebound. Price above = bullish lean, below = bearish, inside = undecided. Hugely watched in India, so it partly works because everyone watches it.',
     lvlCamarilla: 'Reversal lines (H3/L3) and breakout lines (H4/L4) from yesterday\'s range. The standard read: fade moves at H3/L3, go with moves through H4/L4. Same "everyone watches it" power as CPR.',
     lvlMurrey: 'Divides the recent range into eighths with rule-of-thumb meanings (8/8 = hard ceiling, 4/8 = pivot). A cousin of Gann eighths with a fixed frame.',
@@ -15005,7 +15003,7 @@ body.compact-esoteric .lore-decorative { display: none !important; }
         <span class="lvl-dist">${r.gap_filled === true ? 'filled ✓' : r.gap_filled === false ? 'unfilled ✗' : ''} · ORB ${fmtInt(r.orb_range)}pt ${r.held_hi ? '↑held' : r.held_lo ? '↓held' : r.broke_hi || r.broke_lo ? 'broke' : 'inside'}</span>
       </div>`).join('');
       out.innerHTML = cards + rows +
-        '<div class="oc-sub" style="margin-top:4px;">Gap-fill rate: how often an opening gap trades back to prior close same-day. ORB break→hold: of days breaking the first-15-min range, how many closed beyond it (trend-day signal). Your data, your edge.</div>';
+        '<div class="oc-sub" style="margin-top:4px;">Gap-fill rate: how often an opening gap trades back to prior close same-day. ORB break→hold: of days breaking the first-15-min range, how many closed beyond it. A description of past days, not a signal: trading the break had no edge 2018-2026 (orb_eval.py).</div>';
     } catch (e) { out.innerHTML = `<span class="oc-sub">Unavailable (${escapeHtml(e.message)}) — update server.</span>`; }
   });
 
@@ -37607,10 +37605,10 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   // ── Auto Trade: the server runs it (nse_autotrade.py); this tab only sets it up and shows it ──
   const SC_AUTO_KEY = 'scalpAutoV2';
   SC.auto = { pref: { mode: 'B', ce: -300, pe: 300, start: '09:20', end: '15:15', lots: 2, maxT: 5, maxL: 5000, strat: 'RIBBON', emaF: 5, emaS: 15,
-    orbM: 15, gDay: false, gGex: false, gBook: false, gVwap: false, gLead: false, flat: false, ts: 0, scale: false, byDelta: false, dlt: 0.5,
+    gDay: false, gGex: false, gBook: false, gVwap: false, gLead: false, flat: false, ts: 0, scale: false, byDelta: false, dlt: 0.5,
     gVol: false, vr: 0.8, gFlow: false, gOi: false, slA: 0, trA: 0, beA: 0, re: false, lockAt: 0, give: 50,
     pK: 'FLY', pC: 'PIN', pW: 300, pSl: 50, pTp: 50, pX: true }, synced: false, busy: false };
-  const SC_AUTO_STRATS = [['scAutoRib', 'RIBBON'], ['scAutoEma', 'EMA'], ['scAutoOrb', 'ORB'], ['scAutoVw', 'VWAP'], ['scAutoTrap', 'TRAP'], ['scAutoTrend', 'TREND'], ['scAutoPrem', 'PREMIUM']];
+  const SC_AUTO_STRATS = [['scAutoRib', 'RIBBON'], ['scAutoEma', 'EMA'], ['scAutoVw', 'VWAP'], ['scAutoTrap', 'TRAP'], ['scAutoTrend', 'TREND'], ['scAutoPrem', 'PREMIUM']];
   // [input id, pref, server key, min, max, default, snap to hundreds]
   const SC_AUTO_NUMS = [['scAutoVR', 'vr', 'vol_ratio', 0.2, 3, 0.8, false], ['scAutoSL', 'slA', 'tm_sl_atr', 0, 10, 0, false], ['scAutoTR', 'trA', 'tm_trail_atr', 0, 10, 0, false],
     ['scAutoBE', 'beA', 'tm_be_atr', 0, 10, 0, false], ['scAutoLock', 'lockAt', 'lock_at', 0, 1e9, 0, false], ['scAutoGive', 'give', 'lock_give', 5, 95, 50, false],
@@ -37620,7 +37618,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
   const SC_AUTO_FLAGS = [['scAutoGDay', 'gDay', 'gate_day'], ['scAutoGGex', 'gGex', 'gate_gex'], ['scAutoGBook', 'gBook', 'gate_book'], ['scAutoGVwap', 'gVwap', 'gate_vwap'],
     ['scAutoGLead', 'gLead', 'gate_lead'], ['scAutoFlat', 'flat', 'flat_exit'], ['scAutoScale', 'scale', 'scale_out'], ['scAutoDel', 'byDelta', null],
     ['scAutoGVol', 'gVol', 'gate_vol'], ['scAutoGFlow', 'gFlow', 'gate_flow'], ['scAutoGOi', 'gOi', 'gate_oi'], ['scAutoRe', 're', 'reentry'], ['scAutoPX', 'pX', 'prem_expiry']];
-  const scAutoName = c => ({ EMA: `EMA ${c.ema_fast}/${c.ema_slow}`, ORB: `ORB ${c.orb_min || 15}m`, VWAP: 'VWAP σ', TRAP: 'PDH/PDL trap', TREND: 'trend rule', PREMIUM: `premium ${String(c.prem_kind || 'FLY').toLowerCase() === 'fly' ? 'iron fly' : 'straddle'}` })[c.strategy] || 'ribbon';
+  const scAutoName = c => ({ EMA: `EMA ${c.ema_fast}/${c.ema_slow}`, VWAP: 'VWAP σ', TRAP: 'PDH/PDL trap', TREND: 'trend rule', PREMIUM: `premium ${String(c.prem_kind || 'FLY').toLowerCase() === 'fly' ? 'iron fly' : 'straddle'}` })[c.strategy] || 'ribbon';
   try { Object.assign(SC.auto.pref, JSON.parse(localStorage.getItem(SC_AUTO_KEY) || '{}') || {}); } catch (_) {}
   const scAutoSave = () => { try { localStorage.setItem(SC_AUTO_KEY, JSON.stringify(SC.auto.pref)); } catch (_) {} };
   const scAutoOff = o => `ATM${o === 0 ? '' : (o > 0 ? '+' : '\u2212') + Math.abs(o)}`;
@@ -37631,7 +37629,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const body = { enabled, sym: keep ? undefined : (state.symbol || 'NIFTY').toUpperCase(), tf: keep || !autoTf ? undefined : Math.round(SC.pref.tf / 60), mode: P.mode === 'S' ? 'SELL' : 'BUY',
       ce_off: +P.ce, pe_off: +P.pe, start: P.start, end: P.end, lots: Math.max(1, P.lots | 0), max_trades: Math.max(1, P.maxT | 0), action: action || undefined, max_loss: Math.max(100, +P.maxL || 5000),
       strategy: SC_AUTO_STRATS.some(x => x[1] === P.strat) ? P.strat : 'RIBBON', ema_fast: Math.max(1, P.emaF | 0), ema_slow: Math.max(2, P.emaS | 0),
-      orb_min: +P.orbM === 30 ? 30 : 15, time_stop: Math.max(0, Math.min(120, P.ts | 0)), strike: P.byDelta ? 'DELTA' : 'OFFSET', delta: Math.max(0.05, Math.min(0.95, +P.dlt || 0.5)) };
+      time_stop: Math.max(0, Math.min(120, P.ts | 0)), strike: P.byDelta ? 'DELTA' : 'OFFSET', delta: Math.max(0.05, Math.min(0.95, +P.dlt || 0.5)) };
     for (const [, k, sk] of SC_AUTO_FLAGS) if (sk) body[sk] = !!P[k];
     for (const n of SC_AUTO_NUMS) body[n[2]] = scAutoNum(n, P[n[1]]);
     for (const [, k, sk, vals] of SC_AUTO_SELS) body[sk] = vals.includes(P[k]) ? P[k] : vals[0];
@@ -37648,7 +37646,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     if (A && A.enabled && !SC.auto.synced) {                    // page opened while the server is already running it: show ITS settings
       SC.auto.synced = true; const c = A.cfg || {};
       P.mode = c.mode === 'SELL' ? 'S' : 'B'; P.ce = c.ce_off ?? P.ce; P.pe = c.pe_off ?? P.pe; P.start = c.start || P.start; P.end = c.end || P.end; P.lots = c.lots ?? P.lots; P.maxT = c.max_trades ?? P.maxT; P.maxL = c.max_loss ?? P.maxL; P.strat = c.strategy || P.strat; P.emaF = c.ema_fast ?? P.emaF; P.emaS = c.ema_slow ?? P.emaS;
-      P.orbM = c.orb_min ?? P.orbM; P.ts = c.time_stop ?? P.ts; P.dlt = c.delta ?? P.dlt; if (c.strike) P.byDelta = c.strike === 'DELTA';
+      P.ts = c.time_stop ?? P.ts; P.dlt = c.delta ?? P.dlt; if (c.strike) P.byDelta = c.strike === 'DELTA';
       for (const [, k, sk] of SC_AUTO_FLAGS) if (sk && sk in c) P[k] = !!c[sk];
       for (const n of SC_AUTO_NUMS) if (n[2] in c) P[n[1]] = c[n[2]];
       for (const [, k, sk] of SC_AUTO_SELS) if (c[sk]) P[k] = c[sk];
@@ -37658,7 +37656,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const chk = $sc('scAutoOn'); if (chk && !SC.auto.busy) chk.checked = on;
     const strat = SC_AUTO_STRATS.some(x => x[1] === P.strat) ? P.strat : 'RIBBON';
     for (const [id, k] of SC_AUTO_STRATS) $sc(id).checked = strat === k;
-    $sc('scAutoEmaRow').style.display = strat === 'EMA' ? '' : 'none'; $sc('scAutoOrbRow').style.display = strat === 'ORB' ? '' : 'none';
+    $sc('scAutoEmaRow').style.display = strat === 'EMA' ? '' : 'none';
     $sc('scAutoPremRow').style.display = strat === 'PREMIUM' ? '' : 'none';
     for (const n of SC_AUTO_NUMS) { const i = $sc(n[0]); if (i && act !== i && String(i.value) !== String(P[n[1]])) i.value = P[n[1]]; }
     for (const [id, k] of SC_AUTO_SELS) { const i = $sc(id); if (i && act !== i && i.value !== P[k]) i.value = P[k]; }
@@ -37674,7 +37672,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
       scSet(sel, offs.map(x => `<option value="${x.o}">${scAutoOff(x.o)}${x.k ? ' \u00b7 ' + x.k : ''}</option>`).join(''));
       sel.value = String(+P[typ]);
     }
-    for (const [id, v] of [['scAutoStart', P.start], ['scAutoEnd', P.end], ['scAutoLots', P.lots], ['scAutoMaxT', P.maxT], ['scAutoMaxL', P.maxL], ['scAutoEF', P.emaF], ['scAutoES', P.emaS], ['scAutoOrbM', P.orbM], ['scAutoTS', P.ts], ['scAutoDv', P.dlt]]) { const i = $sc(id); if (i && act !== i && String(i.value) !== String(v)) i.value = v; }
+    for (const [id, v] of [['scAutoStart', P.start], ['scAutoEnd', P.end], ['scAutoLots', P.lots], ['scAutoMaxT', P.maxT], ['scAutoMaxL', P.maxL], ['scAutoEF', P.emaF], ['scAutoES', P.emaS], ['scAutoTS', P.ts], ['scAutoDv', P.dlt]]) { const i = $sc(id); if (i && act !== i && String(i.value) !== String(v)) i.value = v; }
     const msg = $sc('scAutoMsg'), log = $sc('scAutoLog');
     if (!A) { scSet(msg, 'Needs the server in Zerodha mode.'); scSet(log, ''); return; }
     if (SC.auto.busy) return;
@@ -37709,7 +37707,6 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     const pick = k => { if (P.strat !== k) { P.strat = k; scAutoRender(); resend(); } else scAutoRender(); };      // exactly one is always selected
     for (const [id, k] of SC_AUTO_STRATS) $sc(id).addEventListener('change', () => pick(k));
     for (const [id, k] of SC_AUTO_FLAGS) $sc(id).addEventListener('change', e => { P[k] = e.target.checked; scAutoRender(); resend(); });
-    $sc('scAutoOrbM').addEventListener('change', e => { P.orbM = +e.target.value === 30 ? 30 : 15; resend(); });
     for (const n of SC_AUTO_NUMS) $sc(n[0]).addEventListener('change', e => { P[n[1]] = scAutoNum(n, e.target.value); e.target.value = P[n[1]]; resend(); });
     for (const [id, k, , vals] of SC_AUTO_SELS) $sc(id).addEventListener('change', e => { P[k] = vals.includes(e.target.value) ? e.target.value : vals[0]; resend(); });
     $sc('scAutoTS').addEventListener('change', e => { P.ts = Math.max(0, Math.min(120, parseInt(e.target.value, 10) || 0)); e.target.value = P.ts; resend(); });
@@ -38390,7 +38387,7 @@ ${Math.round(lo)} - ${Math.round(hi)}  ·  ${Math.round(hi - lo)} pts${done ? ''
     'trail-dd':          '<strong>Trailing Drawdown Alert</strong>Tracks the peak live P&amp;L of your position this session and alerts when you\'ve given back more than this ₹ amount from the peak. Catches the classic "it was green an hour ago" failure — locking a partial win is a decision, and this makes sure you actively make it.',
     'iv-alert':          '<strong>IV Spike / Crush Alert</strong>Fires when ATM IV moves ≥5% (relative) within 15 minutes. Spikes = event fear building (long premium gains, shorts bleed vega). Crush = premium deflating faster than theta — silently lethal for long options. 10-min cooldown between alerts.',
     'velo-burst':        '<strong>Velocity Burst Detector</strong>Spot speed in points/min over the last 2 minutes (pill in the nav bar). Alerts on bursts ≥0.08% of spot per minute (~19 pts/min on Nifty 24k). Context-aware: a burst in a −GEX regime tends to extend (dealers chase); in +GEX it\'s a fade candidate (dealers absorb).',
-    'orb':               '<strong>Opening Range Breakout (ORB)</strong>First 15-min and 30-min session high/low, added as pivot-bar levels once each window completes. Classic NIFTY intraday structure: a clean break + hold outside the OR sets directional bias; repeated failures at the OR edge mark a range day. Uses 5s spot samples, so levels are approximate vs true tick data.',
+    'orb':               '<strong>Opening Range Breakout (ORB)</strong>First 15-min and 30-min session high/low, added as pivot-bar levels once each window completes. Levels only, not a signal: trading the break (5, 15 or 30-min range, with or without VWAP, targets or trails) had no edge on NIFTY or BANKNIFTY 2018-2026 (orb_eval.py), and the range edges hold or break like a coin (level_eval.py). Uses 5s spot samples, so levels are approximate vs true tick data.',
     'theta-clock':       '<strong>Theta Clock</strong>Your position\'s remaining theta for TODAY: day-theta scaled by the fraction of the trading session left (9:15–15:30 IST). For premium sellers it\'s "what\'s still on the table if spot goes nowhere"; for buyers it\'s the rent still due. Note: real decay isn\'t linear intraday — it clusters near open and close — so treat this as a first-order estimate.',
     'paper-stats':       '<strong>Performance Statistics</strong>Computed from your closed paper trades: win rate, expectancy (avg ₹ per trade you should expect), profit factor (gross wins ÷ gross losses, &gt;1 = profitable system), and max losing streak (size your risk so the historical worst streak wouldn\'t break you). Needs ≥2 closed trades; the more trades, the more these numbers mean.',
     'leg-ltp-chart':     '<strong>Leg LTP Chart</strong>1-minute price history of this specific strike since the server started sampling (📈 toggles it). Gold dashed line = your entry price. Shows what the current LTP hides: did that short call spike and mean-revert, or is it grinding steadily against you? Requires the updated nse_chain_server.py.',
